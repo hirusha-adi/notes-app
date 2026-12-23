@@ -41,6 +41,8 @@ class ReaderTest : public QObject {
         QVERIFY(table);
         QCOMPARE(table->format().borderBrush().color(), Ui::colors().border);
         QCOMPARE(table->cellAt(0, 0).format().background().color(), Ui::colors().surface);
+        QCOMPARE(table->cellAt(0, 0).firstCursorPosition().block().text(), "A");
+        QCOMPARE(table->cellAt(0, 1).firstCursorPosition().block().text(), "B");
         QCOMPARE(view.viewport()->x(), 0);
         QCOMPARE(view.document()->documentMargin(), 0);
         QVERIFY(view.viewport()->width() > 900);

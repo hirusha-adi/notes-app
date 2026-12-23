@@ -150,7 +150,9 @@ void inlineExtensions(const QTextFragment &fragment, const QTextCharFormat &base
     }
 }
 
-void styleTables(QTextFrame *root) {
+enum class Pass { Render, Restyle };
+
+void styleTables(QTextFrame *root, Pass pass) {
     const auto &colors = Ui::colors();
     for (auto *frame : root->childFrames()) {
         if (auto *table = qobject_cast<QTextTable *>(frame)) {
@@ -165,6 +167,20 @@ void styleTables(QTextFrame *root) {
             style.setBottomMargin(12);
             if (style != table->format())
                 table->setFormat(style);
+            // Qt may leave an empty paragraph in the first header cell after
+            // a code fence. Markdown headers cannot contain paragraph breaks.
+            if (pass == Pass::Render) {
+                const auto first = table->cellAt(0, 0);
+                auto cursor = first.firstCursorPosition();
+                if (cursor.block().length() == 1 &&
+                    cursor.position() < first.lastCursorPosition().position()) {
+                    cursor.deleteChar();
+                    cursor.setPosition(first.lastCursorPosition().position(), QTextCursor::KeepAnchor);
+                    QTextCharFormat bold;
+                    bold.setFontWeight(QFont::Bold);
+                    cursor.mergeCharFormat(bold);
+                }
+            }
             // Markdown tables always have a header row.
             for (int i = 0; i < table->columns(); ++i) {
                 auto cell = table->cellAt(0, i);
@@ -187,8 +203,6 @@ void scaleText(QTextCharFormat &style, int bodyPixels, int level, bool code) {
         style.setProperty(QTextFormat::FontPixelSize, EditorPreferences::headingSize(level, bodyPixels));
     }
 }
-
-enum class Pass { Render, Restyle };
 
 void formatDocument(QTextDocument *doc, Pass pass, bool extensions = false) {
     const auto &colors = Ui::colors();
@@ -288,7 +302,7 @@ void formatDocument(QTextDocument *doc, Pass pass, bool extensions = false) {
         cursor.setPosition(it->end, QTextCursor::KeepAnchor);
         cursor.insertText(it->text, it->format);
     }
-    styleTables(doc->rootFrame());
+    styleTables(doc->rootFrame(), pass);
     cursor.endEditBlock();
 }
 
