@@ -11,6 +11,7 @@ class Explorer;
 class SearchPanel;
 class QListWidget;
 class QTabBar;
+class TabStrip;
 class QLineEdit;
 class QSplitter;
 class QMenu;
@@ -88,6 +89,7 @@ class Window final : public QMainWindow {
     SearchPanel *search;
     QStackedWidget *documents;
     QTabBar *tabs;
+    TabStrip *tabStrip;
     QListWidget *toc;
     QToolButton *liveButton, *sourceButton, *readButton, *markdownButton, *back, *forward, *modeButton;
     QToolButton *saveIndicator;

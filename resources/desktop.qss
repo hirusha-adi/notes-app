@@ -84,6 +84,13 @@ QScrollBar::handle { background: @border@; border-radius: 4px; min-height: 24px;
 QScrollBar::handle:hover { background: @faint@; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QScrollBar#tabScroll:horizontal { height: 8px; }
+QScrollBar#tabScroll::handle:horizontal { background: @faint@; min-width: 32px; min-height: 0;
+    border-radius: 2px; margin: 2px 0; }
+QScrollBar#tabScroll::handle:horizontal:hover, QScrollBar#tabScroll::handle:horizontal:pressed {
+    background: @accent@; margin: 1px 0; border-radius: 3px; }
+QScrollBar#tabScroll::sub-page:horizontal, QScrollBar#tabScroll::add-page:horizontal {
+    background: @border@; margin: 3px 0; }
 QListWidget#outline { padding: 0 8px; }
 QToolButton#historyButton { font-size: 13px; font-weight: 500; }
 QToolButton#closeTab { background: transparent; }

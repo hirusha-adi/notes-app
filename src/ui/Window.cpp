@@ -1,6 +1,7 @@
 #include "Window.h"
 #include "Explorer.h"
 #include "SearchPanel.h"
+#include "TabStrip.h"
 #include "Theme.h"
 #include "editor/Editor.h"
 #include "workspace/Vault.h"
@@ -143,7 +144,7 @@ QWidget *Window::centerPane() {
     auto *strip = new QFrame;
     strip->setObjectName("strip");
     auto *tabsRow = makeLayout<QHBoxLayout>(strip, 0, 3);
-    tabsRow->setContentsMargins(8, 5, 9, 5);
+    tabsRow->setContentsMargins(8, 0, 9, 0);
     strip->setFixedHeight(49);
     tool(tabsRow, "panel-left", "Toggle left sidebar  Ctrl+\\", [this] { toggleLeft(); }, 17);
     tabsRow->addSpacing(3);
@@ -153,9 +154,7 @@ QWidget *Window::centerPane() {
     tabs->setExpanding(false);
     tabs->setDrawBase(false);
     tabs->setElideMode(Qt::ElideRight);
-    tabs->setUsesScrollButtons(true);
     tabs->setSelectionBehaviorOnRemove(QTabBar::SelectPreviousTab);
-    tabs->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     connect(tabs, &QTabBar::currentChanged, this, &Window::activate);
     connect(tabs, &QTabBar::tabBarDoubleClicked, this, [this](int i) {
         if (i == -1)
@@ -171,7 +170,8 @@ QWidget *Window::centerPane() {
         tabs->setCurrentIndex(index);
         actionsMenu();
     });
-    tabsRow->addWidget(tabs);
+    tabStrip = new TabStrip(tabs);
+    tabsRow->addWidget(tabStrip);
     tool(tabsRow, "plus", "New note  Ctrl+N", [this] { newNote(); });
     tabsRow->addStretch();
     tool(

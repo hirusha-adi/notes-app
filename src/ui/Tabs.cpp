@@ -1,5 +1,6 @@
 #include "Explorer.h"
 #include "SearchPanel.h"
+#include "TabStrip.h"
 #include "Theme.h"
 #include "Window.h"
 #include "editor/Editor.h"
@@ -7,7 +8,6 @@
 #include <QCloseEvent>
 #include <QDir>
 #include <QLabel>
-#include <QLayout>
 #include <QSettings>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -45,9 +45,6 @@ void Window::addTab(const QString &path) {
     x->setObjectName("closeTab");
     x->setFixedSize(24, 22);
     tabs->setTabButton(index, QTabBar::RightSide, x);
-    // Qt 6.5 scrolls a newly selected tab into the old, narrower tab bar.
-    // Give the strip its final width first so earlier tabs remain reachable.
-    tabs->parentWidget()->layout()->activate();
     connect(x, &QToolButton::clicked, this, [this, x] {
         for (int i = 0; i < tabs->count(); ++i)
             if (tabs->tabButton(i, QTabBar::RightSide) == x) {
@@ -81,6 +78,7 @@ void Window::openNote(const QString &path, qint64 offset, const QString &term) {
 void Window::activate(int index) {
     if (restoring)
         return;
+    tabStrip->revealCurrent();
     if (active())
         active()->cancelSearch();
     if (index < 0) {
