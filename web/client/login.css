@@ -1,0 +1,42 @@
+@font-face {font-family: Inter; src:url('/fonts/Inter.ttf'); font-weight:100 900; font-display:swap}
+html, body {margin:0; min-height:100%; background:#191919}
+#login, #login * {box-sizing:border-box; font-family:Inter, system-ui, sans-serif}
+#login {
+    color-scheme:dark;
+    color:#dadada;
+    width:min(392px, calc(100vw - 32px));
+    padding:clamp(23px, 6vw, 36px);
+    margin:auto;
+    background:#242424;
+    border:1px solid #393939;
+    border-radius:16px;
+    box-shadow:0 16px 54px #0003;
+}
+#login::backdrop {background:#191919}
+#login .identity {display:flex; align-items:center; gap:9px; margin-left:-4px; font-size:22px; font-weight:660; letter-spacing:-.65px; color:#fafafa}
+#login h1 {font-size:16px; font-weight:500; margin:26px 0 22px; letter-spacing:-.3px}
+#login label {display:block; font-size:13px; font-weight:500; margin-bottom:8px}
+#login input {
+    display:block;
+    width:100%;
+    padding:10px 12px;
+    height:42px;
+    background:#191919;
+    color:#f5f5f5;
+    border:1px solid #454545;
+    border-radius:8px;
+    font-size:15px;
+}
+#login input:focus {outline:0; border-color:#a78bfa; box-shadow:0 0 0 3px #a78bfa1f}
+#login #username {margin-bottom:18px}
+#login .secret {position:relative}
+#login #password {padding-right:44px}
+#login button {display:flex; align-items:center; justify-content:center; cursor:pointer; border:0; border-radius:8px; font:600 14px Inter,system-ui,sans-serif}
+#login button:focus-visible {outline:2px solid #b69bff; outline-offset:2px}
+#reveal {position:absolute; top:4px; right:4px; color:#b3b3b3; background:transparent; height:34px; width:34px}
+#reveal:hover, #reveal[aria-pressed=true] {color:white; background:#353535}
+#login #notice {margin:15px 0 0; color:#ffaaaa; font-size:13px; line-height:1.5}
+#login #notice:empty {display:none}
+#login #submit {gap:8px; background:#a78bfa; color:#181818; height:43px; width:100%; margin-top:25px}
+#login #submit:hover {background:#ba9eff}
+#login #submit:disabled {opacity:.65;cursor:progress}
