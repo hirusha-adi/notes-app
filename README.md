@@ -85,11 +85,11 @@ The Linux staging tree in `dist/linux-Release` uses your installed Qt libraries.
 
 ## Using Vesper
 
-Without an argument, Vesper reopens the last workspace. On first launch it creates **Vesper Notes** in your system Documents folder with three editable notes if the folder does not exist. Opening an existing workspace skips the starter files. Use the folder button or the workspace name at the bottom left to switch folders.
+Without an argument, Vesper reopens the last workspace. On first launch it creates **Vesper Notes** in your system Documents folder with three editable notes if the folder does not exist. Opening an existing workspace skips the starter files. Click the workspace name at the top left to open, create or reveal a workspace.
 
 - Select a note to open it in a tab. Drag tabs to reorder them. Right-click a file or folder to create, rename or move it to the system trash.
 - **New note** and **New folder** use the folder selected in the sidebar. Click empty space in the file list to clear the selection. With no folder selected, new items go in the open note’s folder, or at the workspace root if no note is open. The same rule applies to **Ctrl+N** and **Ctrl+Shift+N**.
-- Live Preview reveals Markdown syntax on the active line. Click checkboxes to toggle tasks. The book button switches to a separate read-only view with rendered tables, lists and links. The status bar and note menus offer all four views.
+- Live Preview reveals Markdown syntax on the active line. Click checkboxes to toggle tasks. The book button switches to a separate read-only view with rendered tables, lists and links. The buttons above the note switch between Live Preview, Source, Markdown only and Reading view. The status bar shows save state, counts and the current view.
 - Press **Ctrl+Shift+M** or click **`</>`** beside the book icon to edit in **Markdown only**. This view uses plain monospace text and highlights the current line number. Blank lines count, and each wrapped line gets a single number. All markup, links, checkboxes and image references remain visible. Enter inserts a newline without continuing a list. The shortcut toggles back to Live Preview. Source mode keeps syntax styling if you prefer it.
 - Choose **Settings → General → Default view for new tabs → Markdown only** to start new tabs in this mode. Each tab remembers its own view. Ctrl+E opens the rendered view and returns to your previous editor when pressed again.
 - Link notes with `[[Note title]]`, `[[Folder/Note|display text]]` or standard relative Markdown links. Ctrl+click a link while editing, or click it in reading view. Explicit web and email links open in the system handler. Remote images and raw HTML are disabled.
@@ -97,9 +97,18 @@ Without an argument, Vesper reopens the last workspace. On first launch it creat
 - All four views use the full width of the note pane by default, including workspaces with the old width limit saved. Markdown only reserves space for its line numbers. Choose **Settings → Editor → Text width** to center a 740, 960 or 1,200 pixel column, or select **Full width** to remove the side margins.
 - The sidebar shows file extensions by default. Toggle **Show file extensions** under **General**. The **Editor** page controls text size, Markdown only line numbers, indentation and list continuation.
 
+### Color schemes
+
+Open **Settings → Appearance**, click the palette beside Settings or search for **Appearance** in the command palette. Select a preview to try it across the entire window, including open notes. Use **Apply** or **Done** to save the choice in the workspace’s `config.json`. **Escape** or **Cancel** returns to the last saved scheme.
+
+- **Iris** pairs violet accents with charcoal surfaces. It’s the default for new workspaces.
+- **AMOLED** uses true black (`#000000`) for the editor, reading view, sidebars and tab strip.
+- **Harbor** uses deep blue with teal accents. **Ember** uses warm brown with copper accents.
+- **Porcelain** combines white with violet. **Parchment** pairs cream with green.
+
 ### Workspaces and settings
 
-Use **New workspace** in the left ribbon or press **Ctrl+P** and choose that command. Enter a name and select the parent folder. A new workspace starts with a local Git repository on `main`, an initial commit, a root `config.json` and hourly backups. This also applies to a newly created starter workspace.
+Choose **New workspace** from the workspace menu at the top left or press **Ctrl+P** and choose that command. Enter a name and select the parent folder. A new workspace starts with a local Git repository on `main`, an initial commit, a root `config.json` and hourly backups. This also applies to a newly created starter workspace.
 
 **Already cloned your notes from GitHub?** Choose **Open workspace** with **Ctrl+Shift+O** and select the cloned folder containing `.git`, or run `notes-app "path to cloned folder"`. Vesper uses the checked-out branch, history and existing `origin` automatically. There is no setup step. An empty clone works too. Open the repository root so the workspace includes all its notes. Vesper never adopts a parent repository when you open a subfolder.
 
@@ -109,7 +118,7 @@ Opening a clone and browsing **Settings → Git history** leaves the working fil
 
 ### Backups and recovery
 
-Click the history icon on the left or choose **Settings → Backups**. **Back up now** makes a manual copy. The default schedule keeps the latest **24 hourly backups**. You can disable it, choose an interval of 1–8,760 whole hours or keep 1–1,000 scheduled copies. The first automatic backup is due after one interval. Pruning runs after a successful scheduled backup. Manual copies and pre-restore safety copies remain until you explicitly delete them.
+Click **Backups** in the sidebar or choose **Settings → Backups**. **Back up now** makes a manual copy. The default schedule keeps the latest **24 hourly backups**. You can disable it, choose an interval of 1–8,760 whole hours or keep 1–1,000 scheduled copies. The first automatic backup is due after one interval. Pruning runs after a successful scheduled backup. Manual copies and pre-restore safety copies remain until you explicitly delete them.
 
 - Each copy in `_backups` contains ordinary files under `files/` and a SHA-256 integrity manifest. It includes notes, images, settings, hidden files, Git-ignored files and empty folders. Git metadata and the root `_backups` directory are excluded. Links, junctions and special files are skipped.
 - Select a backup and click **Verify**, **Restore** or **Delete**. Restore saves pending edits, checks the selected copy and verifies an independent safety copy before replacing workspace files. Files added since the selected backup leave the working folder. Git metadata stays in place. Open tabs reload from disk. To undo a restore, restore the **Before restore** copy.
@@ -118,7 +127,7 @@ Click the history icon on the left or choose **Settings → Backups**. **Back up
 
 ### Git history and push
 
-Open **Settings → Git history** or find **Git history and push** with **Ctrl+P**. In a clean clone, the first saved edit starts local commits on the checked-out branch. Vesper commits after about five idle seconds, checks for other changes about once a minute after the first commit and finishes pending commits when you leave. Use **Commit changes** for a custom message or turn automatic commits off. Vesper uses your Git identity if configured, with a local fallback.
+Click **Git history** in the sidebar, open **Settings → Git history** or find **Git history and push** with **Ctrl+P**. In a clean clone, the first saved edit starts local commits on the checked-out branch. Vesper commits after about five idle seconds, checks for other changes about once a minute after the first commit and finishes pending commits when you leave. Use **Commit changes** for a custom message or turn automatic commits off. Vesper uses your Git identity if configured, with a local fallback.
 
 If a repository already has uncommitted changes when first opened, automatic commits and scheduled pushes pause. Review the files, then use **Commit changes** to include them, or finish your work in Git and reopen the clean workspace. Automatic commits also stop if another tool has staged changes. Manual commits and **Push now** include staged, unstaged and new files.
 
