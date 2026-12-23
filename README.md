@@ -147,7 +147,7 @@ Vesper checks file contents before applying, undoing or redoing a replacement. I
 
 Open **Settings → Appearance**, click the palette beside Settings or search for **Appearance** in the command palette. Select a preview to try it across the entire window, including open notes. Use **Apply** or **Done** to save the choice in the workspace’s `config.json`. **Escape** or **Cancel** returns to the last saved scheme.
 
-- **Iris** pairs violet accents with charcoal surfaces. It’s the default for new workspaces.
+- **Iris** is the default. It uses a dark gray editor (`#1e1e1e`), slightly lighter sidebars (`#262626`) and flat violet accents for links and controls.
 - **AMOLED** uses true black (`#000000`) for the editor, reading view, sidebars and tab strip.
 - **Harbor** uses deep blue with teal accents. **Ember** uses warm brown with copper accents.
 - **Porcelain** combines white with violet. **Parchment** pairs cream with green.
