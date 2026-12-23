@@ -1,0 +1,290 @@
+#include "MarkdownLayout.h"
+
+#include <QFontDatabase>
+#include <QRegularExpression>
+#include <QTextDocument>
+
+namespace {
+
+using Formats = QList<QTextLayout::FormatRange>;
+const QColor accent("#b39afa");
+const QColor muted("#88858e");
+
+QTextCharFormat monospace() {
+    static const auto family = QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+    QTextCharFormat format;
+    format.setFontFamilies({family});
+    format.setProperty(QTextFormat::FontPixelSize, 15);
+    return format;
+}
+
+QTextCharFormat marker(bool hide) {
+    QTextCharFormat format;
+    format.setForeground(hide ? Qt::transparent : muted);
+    if (hide) {
+        format.setProperty(QTextFormat::FontPixelSize, 1);
+        format.setFontLetterSpacingType(QFont::PercentageSpacing);
+        format.setFontLetterSpacing(1);
+    }
+    return format;
+}
+
+void formatCode(Formats &formats, const QString &line, bool fence) {
+    auto base = monospace();
+    base.setBackground(QColor("#29292d"));
+    base.setForeground(fence ? accent : QColor("#d8d8dc"));
+    formats.append({0, int(line.size()), base});
+    if (fence || line.size() > 16384)
+        return;
+
+    // Lightweight language-independent highlighting for common fenced snippets.
+    static const QRegularExpression tokens(
+        R"re((//.*|#\s.*|--\s.*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(\d+(?:\.\d+)?|true|false|null|None|True|False)\b|\b(as|async|await|break|case|class|const|continue|def|do|else|enum|export|fn|for|from|function|if|import|in|let|new|return|static|struct|switch|throw|try|type|var|void|while|yield)\b|\b(\w+)(?=\s*\())re");
+    auto matches = tokens.globalMatch(line);
+    const QColor colors[]{muted, QColor("#a8cf97"), QColor("#edb586"), accent, QColor("#80bee9")};
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        QTextCharFormat format;
+        format.setForeground(colors[match.lastCapturedIndex() - 1]);
+        formats.append({int(match.capturedStart()), int(match.capturedLength()), format});
+    }
+}
+
+void formatInline(Formats &formats, const QString &line, bool hide, int start) {
+    if (line.size() > 16384)
+        return;
+    static const QRegularExpression tokens(
+        R"re((?<!\\)(`[^`]+`|\[\[[^\]]+\]\]|!?\[[^\]]*\]\([^)]+\)|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|==[^=]+==|\*[^*\s][^*]*\*|(?<!\w)_[^_\s][^_]*_(?!\w)|(?<!\w)#[\p{L}\p{N}_/-]+))re");
+    auto matches = tokens.globalMatch(line, start);
+    const auto delimiter = marker(hide);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        const auto token = match.capturedView();
+        const int pos = match.capturedStart();
+        const int length = token.size();
+        int left = 1, right = 1;
+        QTextCharFormat format;
+        if (token.startsWith(u'`')) {
+            format = monospace();
+            format.setBackground(QColor("#313033"));
+            format.setForeground(QColor("#e7ac96"));
+        } else if (token.startsWith(u'#')) {
+            left = right = 0;
+            format.setForeground(accent);
+            format.setBackground(QColor("#362d4b"));
+        } else if (token.startsWith(u'[') || token.startsWith(u'!')) {
+            QString target;
+            if (token.startsWith(u"[[")) {
+                const auto wiki = token.sliced(2, length - 4);
+                const int pipe = wiki.indexOf('|');
+                left = pipe < 0 ? 2 : 3 + pipe;
+                right = 2;
+                target = wiki.first(pipe < 0 ? wiki.size() : pipe).toString();
+            } else {
+                left = token.startsWith(u'!') ? 2 : 1;
+                const int split = token.indexOf(u"](");
+                right = length - split;
+                target = token.sliced(split + 2, right - 3).toString();
+                if (split == left || left == 2)
+                    left = right = 0;
+            }
+            format.setAnchor(true);
+            format.setAnchorHref(target);
+            format.setFontUnderline(true);
+            format.setForeground(accent);
+        } else if (token.startsWith(u"~~")) {
+            left = right = 2;
+            format.setFontStrikeOut(true);
+            format.setForeground(muted);
+        } else if (token.startsWith(u"==")) {
+            left = right = 2;
+            format.setBackground(QColor("#645018"));
+        } else if (token.startsWith(u"**") || token.startsWith(u"__")) {
+            left = right = 2;
+            format.setFontWeight(QFont::Bold);
+            format.setForeground(QColor("#f0eff3"));
+        } else {
+            format.setFontItalic(true);
+        }
+
+        if (left)
+            formats.append({pos, left, delimiter});
+        if (right)
+            formats.append({pos + length - right, right, delimiter});
+        formats.append({pos + left, length - left - right, format});
+    }
+}
+
+Formats highlight(MarkdownBlock &style, const QString &line) {
+    Formats formats;
+    if (line.isEmpty())
+        return formats;
+    if (style.code || style.fence) {
+        formatCode(formats, line, style.fence);
+        return formats;
+    }
+
+    const bool hide = style.preview && !style.active;
+    const int length = line.size();
+    if (style.preview && (style.image = Images::parse(line))) {
+        auto format = style.active ? monospace() : marker(true);
+        if (style.active)
+            format.setForeground(accent);
+        formats.append({0, length, format});
+        return formats;
+    }
+
+    int start = 0;
+    static const QRegularExpression heading(R"(^(#{1,6})\s+)");
+    static const QRegularExpression list(R"(^(\s*)([-*+]|\d+[.)])\s+(?:\[([xX ])\]\s+)?)");
+    static const QRegularExpression divider(R"(^\s*(?:-{3,}|\*{3,}|_{3,})\s*$)");
+    if (const auto match = heading.match(line); match.hasMatch()) {
+        static const int sizes[] = {30, 24, 20, 18, 17, 16};
+        const int size = sizes[match.capturedLength(1) - 1];
+        start = match.capturedLength();
+        QTextCharFormat text;
+        text.setProperty(QTextFormat::FontPixelSize, size);
+        text.setFontWeight(QFont::Bold);
+        text.setForeground(QColor("#efeff1"));
+        formats.append({0, length, text});
+        formats.append({0, start, marker(hide)});
+    } else if (const auto item = list.match(line); item.hasMatch()) {
+        start = item.capturedLength();
+        style.markerStart = item.capturedStart(2);
+        const bool task = item.capturedStart(3) != -1;
+        const bool bullet = item.capturedLength(2) == 1;
+        QTextCharFormat prefix;
+        prefix.setForeground(muted);
+        if (task)
+            style.taskPosition = item.capturedStart(3);
+        if (hide && (task || bullet)) {
+            const bool checked = task && item.capturedView(3) != u" ";
+            style.marker =
+                task ? checked ? MarkdownBlock::Done : MarkdownBlock::Task : MarkdownBlock::Dot;
+            prefix.setForeground(Qt::transparent);
+            if (task) {
+                // Reserve the same gutter as a bullet, regardless of marker syntax.
+                formats.append({style.markerStart + 1, start - style.markerStart - 2, marker(true)});
+            }
+            if (checked) {
+                QTextCharFormat done;
+                done.setFontStrikeOut(true);
+                done.setForeground(muted);
+                formats.append({start, length - start, done});
+            }
+        }
+        formats.append({style.markerStart, start - style.markerStart, prefix});
+    } else if (line.startsWith('>')) {
+        start = 1;
+        style.marker = hide ? MarkdownBlock::Quote : MarkdownBlock::None;
+        QTextCharFormat prefix;
+        prefix.setForeground(hide ? Qt::transparent : accent);
+        formats.append({0, 1, prefix});
+        QTextCharFormat quote;
+        quote.setForeground(QColor("#b9b6c0"));
+        formats.append({1, length - 1, quote});
+    } else if (divider.match(line).hasMatch()) {
+        style.marker = hide ? MarkdownBlock::Rule : MarkdownBlock::None;
+        formats.append({0, length, marker(hide)});
+        return formats;
+    }
+    formatInline(formats, line, hide, start);
+    return formats;
+}
+
+} // namespace
+
+MarkdownLayout::MarkdownLayout(QTextDocument *doc) : QPlainTextDocumentLayout(doc) {
+    connect(doc, &QTextDocument::contentsChange, this, [this, doc](int from) {
+        const int first = std::max(0, doc->findBlock(from).blockNumber());
+        scanned = std::min(first, scanned);
+        while (!fences.empty() && fences.back().block >= first)
+            fences.pop_back();
+    });
+}
+
+void MarkdownLayout::scanTo(int blockNumber) const {
+    if (blockNumber < scanned)
+        return;
+    // Only fence transitions need to be remembered to jump to arbitrary scroll positions.
+    auto block = document()->findBlockByNumber(scanned);
+    while (block.isValid() && scanned <= blockNumber) {
+        if (block.length() >= 4) {
+            const auto line = block.text();
+            auto trimmed = QStringView(line).trimmed();
+            if (trimmed.startsWith(u"```") || trimmed.startsWith(u"~~~")) {
+                if (fences.isEmpty() || fences.back().delimiter.isEmpty()) {
+                    int count = 3;
+                    while (count < trimmed.size() && trimmed[count] == trimmed[0])
+                        ++count;
+                    fences.append({scanned, trimmed.first(count).toString()});
+                } else if (trimmed.startsWith(fences.back().delimiter) &&
+                           trimmed.count(trimmed.front()) == trimmed.size()) {
+                    fences.append(Fence{scanned, {}});
+                }
+            }
+        }
+        block = block.next();
+        ++scanned;
+    }
+}
+
+const MarkdownBlock *MarkdownLayout::prepare(QTextBlock block) const {
+    const int number = block.blockNumber();
+    scanTo(number);
+    const auto next =
+        std::upper_bound(fences.cbegin(), fences.cend(), number,
+                         [](int number, const Fence &fence) { return number < fence.block; });
+    const bool fence = next != fences.cbegin() && (next - 1)->block == number;
+    const bool code = next != fences.cbegin() && !(next - 1)->delimiter.isEmpty();
+    const bool active = live && activeBlock == number;
+    if (const auto *cache = data(block); cache && cache->preview == live && cache->active == active &&
+                                         cache->revision == block.revision() && cache->fence == fence &&
+                                         cache->code == code)
+        return cache;
+
+    auto *style = new MarkdownBlock;
+    style->revision = block.revision();
+    style->preview = live;
+    style->active = active;
+    style->code = code;
+    style->fence = fence;
+    block.setUserData(style);
+    auto *layout = block.layout();
+    auto formats = highlight(*style, block.text());
+    if (layout->formats() != formats) {
+        layout->setFormats(formats);
+        layout->clearLayout();
+    }
+    return style;
+}
+
+QRectF MarkdownLayout::blockBoundingRect(const QTextBlock &block) const {
+    if (!block.isValid() || !block.isVisible())
+        return {};
+    const auto *style = prepare(block);
+    auto rect = QPlainTextDocumentLayout::blockBoundingRect(block);
+    auto *layout = block.layout();
+    const int count = layout->lineCount();
+    if (!count)
+        return rect;
+
+    // QPlainTextEdit normally stacks lines without any paragraph leading.
+    const qreal leading = block.length() == 1 ? 0 : 5;
+    if (layout->lineAt(0).y() != leading / 2) {
+        qreal y = leading / 2;
+        for (int i = 0; i < count; ++i) {
+            auto line = layout->lineAt(i);
+            line.setPosition({line.x(), y});
+            y += line.height() + leading;
+        }
+    }
+    const auto last = layout->lineAt(count - 1);
+    qreal height = last.y() + last.height() + leading / 2;
+    if (style->image && imageSize) {
+        const auto size = imageSize(*style->image);
+        height = (style->active ? height : 0) + size.height() + 18;
+    }
+    rect.setHeight(height + (!block.next().isValid() ? document()->documentMargin() : 0));
+    return rect;
+}
