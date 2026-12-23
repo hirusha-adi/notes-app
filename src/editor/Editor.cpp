@@ -72,6 +72,7 @@ void Editor::setContext(const QString &workspace, const QString &path) {
     root = workspace;
     note = path;
     previews.clear();
+    imageDimensions.clear();
     selectedImage = {};
     visibleImages.clear();
     tasks.clear();

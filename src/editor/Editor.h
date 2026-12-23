@@ -52,7 +52,7 @@ class Editor final : public QPlainTextEdit {
 
     void startImport(QStringList paths, QImage image = {});
     void applyImports();
-    void requestPreview(const QString &url);
+    void requestPreview(const Images::Reference &ref);
     QSize imageSize(const Images::Reference &ref) const;
     void paintImage(QPainter &painter, const QTextBlock &block, QRectF area);
     bool imagePressed(QPoint point);
@@ -77,7 +77,12 @@ class Editor final : public QPlainTextEdit {
     MarkdownLayout *markdown;
     QString root, note;
     QQueue<PendingImport> imports;
-    QCache<QString, QImage> previews{20 * 1024}; // KiB
+    struct Preview {
+        QImage image;
+        int decodeWidth;
+    };
+    QCache<QString, Preview> previews{24 * 1024}; // KiB
+    QHash<QString, QSize> imageDimensions;
     QFutureWatcher<QImage> *loading = nullptr;
     QList<ImageArea> visibleImages;
     QList<QPair<QRect, int>> tasks;

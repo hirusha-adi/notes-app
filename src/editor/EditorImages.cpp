@@ -32,35 +32,47 @@ void drawToolbar(QPainter &painter, QRect bar, Qt::Alignment alignment) {
 }
 } // namespace
 
-void Editor::requestPreview(const QString &url) {
+void Editor::requestPreview(const Images::Reference &ref) {
     // Only decode visible images, one at a time. Scrolling past a long note
     // should never enqueue work for every image on the way down.
-    if (loading || previews.contains(url))
+    const QString &url = ref.url;
+    if (loading || (imageDimensions.contains(url) && imageDimensions.value(url).isEmpty()))
+        return;
+    const int bound = ref.width > 0 ? qBound(128, ref.width * 2, 1480) : 1480;
+    if (auto *cached = previews.object(url); cached && cached->decodeWidth >= bound)
         return;
     loading = new QFutureWatcher<QImage>(this);
-    connect(loading, &QFutureWatcherBase::finished, this, [this, url, path = note, workspace = root] {
-        if (path == note && workspace == root) {
-            auto *image = new QImage(loading->result());
-            previews.insert(url, image, qMax<qsizetype>(1, image->sizeInBytes() / 1024));
-        }
-        loading->deleteLater();
-        loading = nullptr;
-        viewport()->update();
-    });
-    loading->setFuture(QtConcurrent::run([root = root, note = note, url] {
-        auto path = Images::resolve(root, note, url);
-        return path.isEmpty() ? QImage{} : Images::preview(path, 1480, 1800);
+    connect(loading, &QFutureWatcherBase::finished, this,
+            [this, url, bound, path = note, workspace = root] {
+                if (path == note && workspace == root) {
+                    const auto image = loading->result();
+                    // Remember geometry even after eviction, so scrolling back never
+                    // collapses an image while its pixels are decoded again.
+                    imageDimensions.insert(url, image.size());
+                    if (!image.isNull())
+                        previews.insert(url, new Preview{image, bound}, 1 + image.sizeInBytes() / 1024);
+                }
+                loading->deleteLater();
+                loading = nullptr;
+                viewport()->update();
+            });
+    loading->setFuture(QtConcurrent::run([root = root, note = note, url, bound] {
+        const auto path = Images::resolve(root, note, url);
+        auto image = path.isEmpty() ? QImage{} : Images::preview(path, bound, 2048);
+        if (image.depth() > 32)
+            image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        return image;
     }));
 }
 
 QSize Editor::imageSize(const Images::Reference &ref) const {
     const int available = qMax(1, viewport()->width() - 20);
-    auto *image = previews.object(ref.url);
-    if (!image || image->isNull())
+    const auto original = imageDimensions.value(ref.url);
+    if (original.isEmpty())
         return {available, 32};
-    const int width = qMin(available, ref.width > 0 ? ref.width : image->width());
+    const int width = qMin(available, ref.width > 0 ? ref.width : original.width());
     const int height = qMax(160, viewport()->height() - 48);
-    return image->size().scaled(width, height, Qt::KeepAspectRatio).expandedTo({1, 1});
+    return original.scaled(width, height, Qt::KeepAspectRatio).expandedTo({1, 1});
 }
 
 void Editor::paintImage(QPainter &painter, const QTextBlock &block, QRectF area) {
@@ -82,16 +94,18 @@ void Editor::paintImage(QPainter &painter, const QTextBlock &block, QRectF area)
                                  (!block.next().isValid() ? document()->documentMargin() : 0));
     const QRect rect(QPoint(left, top), size);
 
-    auto *image = previews.object(ref.url);
-    if (!image || image->isNull()) {
-        requestPreview(ref.url);
+    requestPreview(*style->image);
+    auto *preview = previews.object(ref.url);
+    if (!preview) {
+        const bool missing =
+            imageDimensions.contains(ref.url) && imageDimensions.value(ref.url).isEmpty();
         painter.setPen(QColor("#96959b"));
         painter.drawText(rect, Qt::AlignLeft | Qt::AlignVCenter,
-                         image ? tr("Image unavailable · %1").arg(ref.alt) : tr("Loading image…"));
+                         missing ? tr("Image unavailable · %1").arg(ref.alt) : tr("Loading image…"));
         return;
     }
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.drawImage(rect, *image);
+    painter.drawImage(rect, preview->image);
     visibleImages.append({rect, block.blockNumber()});
     if (!selected)
         return;
