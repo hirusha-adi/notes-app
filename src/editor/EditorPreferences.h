@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QVariantMap>
+
 struct EditorPreferences {
     int fontSize = 16;
     int monoSize = 15;
@@ -8,7 +10,7 @@ struct EditorPreferences {
     bool readableWidth = true;
     bool continueLists = true;
 
-    static EditorPreferences load();
+    static EditorPreferences fromSettings(const QVariantMap &settings);
 
     // Relative to the body font in both the editor and the reading view.
     static int headingSize(int level, int bodyPixels) {

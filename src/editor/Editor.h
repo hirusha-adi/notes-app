@@ -16,7 +16,7 @@ class Editor final : public QPlainTextEdit {
 
   public:
     explicit Editor(QWidget *parent = nullptr);
-    void applyPreferences();
+    void applyPreferences(const QVariantMap &settings = {});
     void setPlainText(const QString &text);
     void setContext(const QString &root, const QString &note);
     EditingMode editingMode() const;

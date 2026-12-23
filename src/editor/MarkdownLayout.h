@@ -16,6 +16,7 @@ struct MarkdownBlock final : QTextBlockUserData {
     bool fence = false;
     int revision = -1;
     int length = 0;
+    int bodyPixels = 16;
     bool formatted = false;
     bool preview = false;
     bool active = false;

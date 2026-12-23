@@ -11,6 +11,96 @@
 class EditorTest : public QObject {
     Q_OBJECT
   private slots:
+    void applyingPreferencesPreservesEditingState() {
+        Editor editor;
+        editor.resize(1200, 520);
+        editor.setPlainText("# Heading\n\nSelectable words\n");
+        editor.show();
+        editor.moveCursor(QTextCursor::End);
+        editor.insertPlainText("added");
+        auto selected = editor.document()->find("words");
+        const auto end = selected.position();
+        selected.setPosition(end);
+        selected.setPosition(end - 5, QTextCursor::KeepAnchor);
+        editor.setTextCursor(selected);
+        editor.grab();
+        const auto originalWidth = editor.viewport()->width();
+        const auto text = editor.toPlainText();
+        const int undoSteps = editor.document()->availableUndoSteps();
+        QSignalSpy changed(&editor, &QPlainTextEdit::textChanged);
+        QVariantMap config;
+        config.insert("editor/fontSize", 20);
+        config.insert("editor/monoSize", 18);
+        config.insert("editor/tabWidth", 3);
+        config.insert("editor/readableWidth", false);
+        config.insert("editor/lineNumbers", false);
+        editor.applyPreferences(config);
+        editor.grab();
+        QCOMPARE(editor.font().pixelSize(), 20);
+        QCOMPARE(editor.document()->defaultFont().pixelSize(), 20);
+        QVERIFY(editor.viewport()->width() > originalWidth);
+        const auto heading = editor.document()->begin().layout()->formats();
+        QVERIFY(!heading.isEmpty());
+        QCOMPARE(heading.first().format.intProperty(QTextFormat::FontPixelSize), 38);
+        QCOMPARE(editor.tabStopDistance(), QFontMetricsF(editor.font()).horizontalAdvance(' ') * 3);
+        editor.setEditingMode(EditingMode::MarkdownOnly);
+        editor.grab();
+        QCOMPARE(editor.font().pixelSize(), 18);
+        QCOMPARE(editor.tabStopDistance(), QFontMetricsF(editor.font()).horizontalAdvance(' ') * 3);
+        auto *gutter = editor.findChild<QWidget *>("lineNumbers");
+        QVERIFY(!gutter || !gutter->isVisible());
+        config.insert("editor/lineNumbers", true);
+        config.insert("editor/monoSize", 24);
+        editor.applyPreferences(config);
+        editor.grab();
+        gutter = editor.findChild<QWidget *>("lineNumbers");
+        QVERIFY(gutter && gutter->isVisible());
+        QCOMPARE(gutter->font().pixelSize(), 22);
+        config.insert("editor/lineNumbers", false);
+        editor.applyPreferences(config);
+        QVERIFY(!gutter->isVisible());
+        QCOMPARE(editor.textCursor().anchor(), selected.anchor());
+        QCOMPARE(editor.textCursor().position(), selected.position());
+        QCOMPARE(editor.textCursor().selectedText(), "words");
+        QCOMPARE(editor.toPlainText(), text);
+        QCOMPARE(editor.document()->availableUndoSteps(), undoSteps);
+        QCOMPARE(changed.count(), 0);
+        editor.undo();
+        QVERIFY(!editor.toPlainText().contains("added"));
+        editor.applyPreferences(config);
+        editor.redo();
+        QCOMPARE(editor.toPlainText(), text);
+    }
+
+    void preferenceBoundsAndListCommands() {
+        QVariantMap config;
+        config.insert("editor/tabWidth", 2);
+        config.insert("editor/continueLists", false);
+        config.insert("editor/fontSize", 90);
+        config.insert("editor/monoSize", -1);
+        Editor editor;
+        editor.applyPreferences(config);
+        QCOMPARE(editor.font().pixelSize(), 24);
+        editor.setPlainText("- item");
+        editor.moveCursor(QTextCursor::End);
+        QTest::keyClick(&editor, Qt::Key_Return);
+        QCOMPARE(editor.toPlainText(), "- item\n");
+        editor.setPlainText("first\nsecond");
+        editor.selectAll();
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QCOMPARE(editor.toPlainText(), "  first\n  second");
+        QTest::keyClick(&editor, Qt::Key_Backtab);
+        QCOMPARE(editor.toPlainText(), "first\nsecond");
+        config.insert("editor/continueLists", true);
+        editor.applyPreferences(config);
+        editor.setEditingMode(EditingMode::MarkdownOnly);
+        QCOMPARE(editor.font().pixelSize(), 11);
+        editor.setPlainText("- text");
+        editor.moveCursor(QTextCursor::End);
+        QTest::keyClick(&editor, Qt::Key_Return);
+        QCOMPARE(editor.toPlainText(), "- text\n");
+    }
+
     void formattingPreservesSource() {
         Editor editor;
         editor.resize(800, 500);

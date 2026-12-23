@@ -35,8 +35,8 @@ Editor::Editor(QWidget *parent) : QPlainTextEdit(parent) {
     connect(doc, &QTextDocument::contentsChange, this, [this] { viewport()->update(); });
 }
 
-void Editor::applyPreferences() {
-    preferences = EditorPreferences::load();
+void Editor::applyPreferences(const QVariantMap &settings) {
+    preferences = EditorPreferences::fromSettings(settings);
     updateTypography();
 }
 

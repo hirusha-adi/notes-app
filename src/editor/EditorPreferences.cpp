@@ -1,10 +1,6 @@
 #include "EditorPreferences.h"
 
-#include <QSettings>
-
-EditorPreferences EditorPreferences::load() {
-    QSettings settings;
-    settings.beginGroup("editor");
+EditorPreferences EditorPreferences::fromSettings(const QVariantMap &settings) {
     auto number = [&](const QString &key, int defaultValue, int minimum, int maximum) {
         bool valid;
         const int value = settings.value(key, defaultValue).toInt(&valid);
@@ -12,11 +8,11 @@ EditorPreferences EditorPreferences::load() {
     };
 
     EditorPreferences prefs;
-    prefs.fontSize = number("fontSize", prefs.fontSize, 12, 24);
-    prefs.monoSize = number("monoSize", prefs.monoSize, 11, 24);
-    prefs.tabWidth = number("tabWidth", prefs.tabWidth, 2, 8);
-    prefs.lineNumbers = settings.value("lineNumbers", prefs.lineNumbers).toBool();
-    prefs.readableWidth = settings.value("readableWidth", prefs.readableWidth).toBool();
-    prefs.continueLists = settings.value("continueLists", prefs.continueLists).toBool();
+    prefs.fontSize = number("editor/fontSize", prefs.fontSize, 12, 24);
+    prefs.monoSize = number("editor/monoSize", prefs.monoSize, 11, 24);
+    prefs.tabWidth = number("editor/tabWidth", prefs.tabWidth, 2, 8);
+    prefs.lineNumbers = settings.value("editor/lineNumbers", prefs.lineNumbers).toBool();
+    prefs.readableWidth = settings.value("editor/readableWidth", prefs.readableWidth).toBool();
+    prefs.continueLists = settings.value("editor/continueLists", prefs.continueLists).toBool();
     return prefs;
 }

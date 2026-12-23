@@ -1,4 +1,5 @@
 #include "MarkdownLayout.h"
+#include "EditorPreferences.h"
 
 #include <QFontDatabase>
 #include <QRegularExpression>
@@ -10,11 +11,11 @@ using Formats = QList<QTextLayout::FormatRange>;
 const QColor accent("#b39afa");
 const QColor muted("#88858e");
 
-QTextCharFormat monospace() {
+QTextCharFormat monospace(int bodyPixels) {
     static const auto family = QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
     QTextCharFormat format;
     format.setFontFamilies({family});
-    format.setProperty(QTextFormat::FontPixelSize, 15);
+    format.setProperty(QTextFormat::FontPixelSize, bodyPixels - 1);
     return format;
 }
 
@@ -29,8 +30,8 @@ QTextCharFormat marker(bool hide) {
     return format;
 }
 
-void formatCode(Formats &formats, const QString &line, bool fence) {
-    auto base = monospace();
+void formatCode(Formats &formats, const QString &line, bool fence, int bodyPixels) {
+    auto base = monospace(bodyPixels);
     base.setBackground(QColor("#29292d"));
     base.setForeground(fence ? accent : QColor("#d8d8dc"));
     formats.append({0, int(line.size()), base});
@@ -50,8 +51,8 @@ void formatCode(Formats &formats, const QString &line, bool fence) {
     }
 }
 
-void formatInline(Formats &formats, const QString &line, bool hide, int start, int offset = 0,
-                  int depth = 0) {
+void formatInline(Formats &formats, const QString &line, bool hide, int bodyPixels, int start,
+                  int offset = 0, int depth = 0) {
     if (line.size() > 16384)
         return;
     static const QRegularExpression tokens(
@@ -66,7 +67,7 @@ void formatInline(Formats &formats, const QString &line, bool hide, int start, i
         int left = 1, right = 1;
         QTextCharFormat format;
         if (token.startsWith(u'`')) {
-            format = monospace();
+            format = monospace(bodyPixels);
             format.setBackground(QColor("#313033"));
             format.setForeground(QColor("#e7ac96"));
         } else if (token.startsWith(u'#')) {
@@ -119,7 +120,8 @@ void formatInline(Formats &formats, const QString &line, bool hide, int start, i
         // Nested markup such as **[[Agenda]]** should still be interactive.
         // Keep code spans and link targets literal.
         if (depth < 3 && left && !format.isAnchor() && !token.startsWith(u'`')) {
-            formatInline(formats, token.sliced(left, body).toString(), hide, 0, pos + left, depth + 1);
+            formatInline(formats, token.sliced(left, body).toString(), hide, bodyPixels, 0, pos + left,
+                         depth + 1);
         }
     }
 }
@@ -129,14 +131,14 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
     if (line.isEmpty())
         return formats;
     if (style.code || style.fence) {
-        formatCode(formats, line, style.fence);
+        formatCode(formats, line, style.fence, style.bodyPixels);
         return formats;
     }
 
     const bool hide = style.preview && !style.active;
     const int length = line.size();
     if (style.preview && (style.image = Images::parse(line))) {
-        auto format = style.active ? monospace() : marker(true);
+        auto format = style.active ? monospace(style.bodyPixels) : marker(true);
         if (style.active)
             format.setForeground(accent);
         formats.append({0, length, format});
@@ -148,8 +150,7 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
     static const QRegularExpression list(R"(^(\s*)([-*+]|\d+[.)])\s+(?:\[([xX ])\]\s+)?)");
     static const QRegularExpression divider(R"(^\s*(?:-{3,}|\*{3,}|_{3,})\s*$)");
     if (const auto match = heading.match(line); match.hasMatch()) {
-        static const int sizes[] = {30, 24, 20, 18, 17, 16};
-        const int size = sizes[match.capturedLength(1) - 1];
+        const int size = EditorPreferences::headingSize(match.capturedLength(1), style.bodyPixels);
         start = match.capturedLength();
         QTextCharFormat text;
         text.setProperty(QTextFormat::FontPixelSize, size);
@@ -195,7 +196,7 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
         formats.append({0, length, marker(hide)});
         return formats;
     }
-    formatInline(formats, line, hide, start);
+    formatInline(formats, line, hide, style.bodyPixels, start);
     return formats;
 }
 
@@ -257,14 +258,16 @@ const MarkdownBlock *MarkdownLayout::prepare(QTextBlock block) const {
     const bool fence = next != fences.cbegin() && (next - 1)->block == number;
     const bool code = next != fences.cbegin() && !(next - 1)->delimiter.isEmpty();
     const bool active = live && activeBlock == number;
-    if (const auto *cache = data(block); cache && cache->preview == live && cache->active == active &&
-                                         cache->revision == block.revision() && cache->fence == fence &&
-                                         cache->code == code && cache->length == block.length() &&
-                                         cache->formatted == !block.layout()->formats().isEmpty())
+    const int bodyPixels = document()->defaultFont().pixelSize();
+    if (const auto *cache = data(block);
+        cache && cache->bodyPixels == bodyPixels && cache->preview == live && cache->active == active &&
+        cache->revision == block.revision() && cache->fence == fence && cache->code == code &&
+        cache->length == block.length() && cache->formatted == !block.layout()->formats().isEmpty())
         return cache;
 
     auto *style = new MarkdownBlock;
     style->revision = block.revision();
+    style->bodyPixels = bodyPixels;
     style->length = block.length();
     style->preview = live;
     style->active = active;
