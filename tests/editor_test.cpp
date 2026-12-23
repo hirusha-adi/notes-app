@@ -453,8 +453,9 @@ class EditorTest : public QObject {
         Ui::applyTheme();
         Editor editor;
         editor.resize(860, 560);
-        const QString body = "# Heading\n> Quoted\n[[Link]] `code` ==highlight==\n- [x] Completed\n"
-                             "```js\nconst x = \"value\"; // comment\n```\nKeep this selection";
+        const QString body =
+            "# Heading\n> Quoted\n[[Link]] `code` ==highlight== #work\n- [x] Completed\n"
+            "```js\nconst x = \"value\"; // comment\n```\nKeep this selection";
         editor.setPlainText(body);
         editor.show();
         editor.moveCursor(QTextCursor::End);
@@ -489,6 +490,7 @@ class EditorTest : public QObject {
             QCOMPARE(styleAt(2, "Link").foreground().color(), c.link);
             QCOMPARE(styleAt(2, "code").foreground().color(), c.code);
             QCOMPARE(styleAt(2, "highlight").background().color(), c.highlight);
+            QCOMPARE(styleAt(2, "#work").background().color(), c.surface);
             QCOMPARE(styleAt(3, "Completed").foreground().color(), c.muted);
             QCOMPARE(styleAt(5, "const").foreground().color(), c.accent);
             QCOMPARE(styleAt(5, "value").foreground().color(), c.green);

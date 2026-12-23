@@ -84,6 +84,21 @@ class SettingsTest : public QObject {
         Ui::applyTheme();
     }
 
+    void neutralIrisSurfaces() {
+        Ui::applyTheme();
+        QCOMPARE(Ui::scheme(), "iris");
+        const auto &c = Ui::colors();
+        QCOMPARE(c.paper, QColor("#1e1e1e"));
+        QCOMPARE(c.sidebar, QColor("#262626"));
+        for (const auto &color : {c.chrome, c.surface, c.hover, c.selection, c.border, c.codeBg}) {
+            QCOMPARE(color.red(), color.green());
+            QCOMPARE(color.green(), color.blue());
+        }
+        QCOMPARE(qApp->palette().color(QPalette::Base), c.paper);
+        QCOMPARE(qApp->palette().color(QPalette::Window), c.sidebar);
+        QCOMPARE(qApp->palette().color(QPalette::Highlight), c.selection);
+    }
+
     void applyWorkspacePreferences() {
         QTemporaryDir root;
         write(root.filePath("Today.md"), "My notes");
