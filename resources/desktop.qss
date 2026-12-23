@@ -41,6 +41,7 @@ QTreeView::item:hover, QListView::item:hover { background: @hover@; }
 QTreeView::item:selected, QListView::item:selected { background: @selection@; color: @heading@; }
 QTreeView#files { selection-background-color: @sidebar@; }
 QTreeView::branch { background: transparent; }
+QTreeView#files::branch { background: @sidebar@; }
 QTreeView::branch:has-children:closed { image: url(:/tree-closed.svg); }
 QTreeView::branch:has-children:open { image: url(:/tree-open.svg); }
 QTabBar { background: transparent; }
