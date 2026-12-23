@@ -94,7 +94,7 @@ Without an argument, Vesper reopens the last workspace. On first launch it creat
 - Choose **Settings → General → Default view for new tabs → Markdown only** to start new tabs in this mode. Each tab remembers its own view. Ctrl+E opens the rendered view and returns to your previous editor when pressed again.
 - Link notes with `[[Note title]]`, `[[Folder/Note|display text]]` or standard relative Markdown links. Ctrl+click a link while editing, or click it in reading view. Explicit web and email links open in the system handler. Remote images and raw HTML are disabled.
 - The left sidebar holds files, search and bookmarks. The right sidebar shows headings and outgoing links. Both can be hidden or resized. The quick search field in the sidebar shows up to 200 results, including filename matches and the first text match per file. Clearing the query cancels the scan.
-- All four views use the full width of the note pane by default, including workspaces with the old width limit saved. Markdown only reserves space for its line numbers. Choose **Settings → Editor → Text width** to center a 740, 960 or 1,200 pixel column, or select **Full width** to remove the side margins.
+- All four views default to **Full width**. Text expands with the pane, with 24 pixels of side padding that tapers to 12 pixels on narrow panes. Markdown only leaves a 12-pixel gap after the line numbers. To opt into a centered column, choose 740, 960 or 1,200 pixels under **Settings → Editor → Text width**.
 - The sidebar shows file extensions by default. Toggle **Show file extensions** under **General**. The **Editor** page controls text size, Markdown only line numbers, indentation and list continuation.
 
 ### Tags
