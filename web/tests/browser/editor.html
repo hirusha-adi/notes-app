@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Vesper editor test</title></head>
+<body>
+  <main id="host" style="display:flex;height:90vh"></main>
+  <script type="module">
+    import {applyTheme} from "../../client/colors.ts"
+    import {NoteEditor} from "../../client/editor/index.ts"
+
+    applyTheme("iris")
+    const canvas = document.createElement("canvas")
+    canvas.width = 400
+    canvas.height = 250
+    const image = URL.createObjectURL(await new Promise(resolve => canvas.toBlob(resolve)))
+    window.events = {errors: [], links: [], paths: [], edits: 0}
+    window.editor = new NoteEditor(document.getElementById("host"), {
+      change() { window.events.edits++ },
+      url(path) { window.events.paths.push(path); return image },
+      async image(file) {
+        await new Promise(done => setTimeout(done, 20))
+        return "../_images/" + encodeURIComponent(file.name)
+      },
+      error(message) { window.events.errors.push(message) },
+      link(target) { window.events.links.push(target) }
+    })
+  </script>
+</body>
+</html>
