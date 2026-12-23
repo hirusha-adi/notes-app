@@ -52,6 +52,36 @@ QString readError() {
 }
 } // namespace
 
+qint64 NoteFile::firstLineNumber(const std::function<bool()> &cancelled) const {
+    if (!error.isEmpty() || changedOnDisk())
+        return 0;
+    if (!start)
+        return 1;
+    QFile input(path);
+    if (!input.open(QIODevice::ReadOnly))
+        return 0;
+
+    QByteArray buffer(qMin<qint64>(start, 128 * 1024), Qt::Uninitialized);
+    qint64 line = 1;
+    bool afterCR = false;
+    for (qint64 left = start; left > 0;) {
+        if (cancelled && cancelled())
+            return 0;
+        const auto n = input.read(buffer.data(), qMin<qint64>(left, buffer.size()));
+        if (n <= 0)
+            return 0;
+        // UTF-8 continuation bytes cannot contain CR or LF. Carry the CR
+        // state across read boundaries so CRLF only advances one line.
+        for (const auto c : QByteArrayView(buffer.constData(), n)) {
+            if (c == '\r' || (c == '\n' && !afterCR))
+                ++line;
+            afterCR = c == '\r';
+        }
+        left -= n;
+    }
+    return changedOnDisk() ? 0 : line;
+}
+
 bool NoteFile::changedOnDisk() const {
     const QFileInfo file(path);
     qint64 current;

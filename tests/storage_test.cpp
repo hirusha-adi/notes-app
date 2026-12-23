@@ -153,6 +153,27 @@ class StorageTest : public QObject {
         QCOMPARE(NoteFile::load(path, data.size()).start, note.start);
     }
 
+    void absoluteLineNumbers() {
+        // The first CRLF straddles two reads. The next lines mix all three
+        // supported line endings and UTF-8 text with a BOM.
+        QByteArray prefix("\xef\xbb\xbf");
+        prefix += QByteArray(128 * 1024 - prefix.size() - 1, 'a');
+        prefix += "\r\nbravo\rc\n\r\r\n🍵 ";
+        prefix += QByteArray(page - prefix.size() - 1, 'b') + '\n';
+        write(prefix + QByteArray(page, 'c'));
+        const auto first = NoteFile::load(path);
+        const auto second = NoteFile::load(path, page);
+        QCOMPARE(first.firstLineNumber(), 1);
+        QCOMPARE(second.start, page);
+        QCOMPARE(second.firstLineNumber(), 7);
+        QCOMPARE(second.firstLineNumber(), first.text.count('\n') + 1);
+        int reads = 0;
+        QCOMPARE(second.firstLineNumber([&reads] { return ++reads == 2; }), 0);
+        QCOMPARE(reads, 2);
+        write("replaced externally");
+        QCOMPARE(second.firstLineNumber(), 0);
+    }
+
     void neverSplitsUtf8OrDropsMidFileBom() {
         const QByteArray data = "A" + QByteArray("🌏").repeated(page);
         write(data);
@@ -161,6 +182,7 @@ class StorageTest : public QObject {
         while (true) {
             QVERIFY2(note.error.isEmpty(), qPrintable(note.error));
             QVERIFY(note.end > note.start && note.end <= note.size);
+            QCOMPARE(note.firstLineNumber(), 1);
             assembled += note.text.toUtf8();
             if (note.end == note.size)
                 break;

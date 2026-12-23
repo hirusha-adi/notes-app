@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QString>
+#include <functional>
 
 class QFile;
 
@@ -27,6 +28,9 @@ class NoteFile {
     // adding/removing text has moved the following pages.
     NoteFile adjacent(bool forward) const;
 
+    // Count line breaks in the file prefix without decoding or retaining it.
+    // Run off the UI thread. Zero means cancelled, unreadable or stale.
+    qint64 firstLineNumber(const std::function<bool()> &cancelled = {}) const;
     bool changedOnDisk() const;
     NoteFile save(const QString &updatedText, bool force = false) const;
 
