@@ -36,6 +36,7 @@ export interface Report { snapshot?: string; hits: Hit[]; truncated: boolean; sk
 export interface History {
   branch: string
   origin: string
+  hasMore: boolean
   commits: { id: string; created: string; subject: string }[]
   copies: { id: string; created: string; kind: 'manual' | 'safety' | 'automatic'; files: number; bytes: number }[]
   canPull: boolean
@@ -48,6 +49,7 @@ export interface History {
 
 let workspace = ''
 let csrf = ''
+export function setWorkspace(name: string) { workspace = name }
 export function setToken(token: string) { csrf = token }
 async function post<T>(route: string, values: Record<string, unknown> = {}, file?: File): Promise<T> {
   const body = { ...values, workspace }
@@ -69,11 +71,7 @@ export const api = {
   logout: () => post<void>('logout'),
   workspaces: () => post<string[]>('workspaces'),
   createWorkspace: (name: string) => post<string>('new', { name }),
-  async open(name: string) {
-    const result = await post<Workspace>('open', { name })
-    workspace = result.name
-    return result
-  },
+  open: (name: string) => post<Workspace>('open', { name }),
   read: (path: string) => post<Note>('read', { path }),
   save: (path: string, text: string, revision: string) => post<Note>('save', { path, text, revision }),
   create: (path: string, folder: boolean) => post<void>('create', { path, folder }),
@@ -90,6 +88,6 @@ export const api = {
   replace: (query: Query, replacement: string, specific?: Hit, snapshot?: string) =>
     post<{ paths: string[]; transaction: string }>('replace', { query, replacement, specific, snapshot }),
   undo: (transaction: string, redo = false) => post<string[]>('undo', { transaction, redo }),
-  history: () => post<History>('history'),
+  history: (offset = 0) => post<History>('history', { offset }),
   action: (action: string, argument = '') => post<{ message: string }>('action', { action, argument })
 }

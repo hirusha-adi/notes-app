@@ -195,11 +195,16 @@ QJsonValue run(const Object &in) {
                                  {"files", s.files},
                                  {"bytes", s.bytes}});
         }
-        auto repo = Git::inspect(root, 200);
+        constexpr int commitsPerPage = 200;
+        auto repo = Git::inspect(root, commitsPerPage + 1, in["offset"].toInt());
+        const bool hasMore = repo.commits.size() > commitsPerPage;
+        if (hasMore)
+            repo.commits.removeLast();
         if (!repo.error.isEmpty())
             error += (error.isEmpty() ? "" : " ") + repo.error;
         repo.error.clear();
         auto response = git(repo);
+        response.insert("hasMore", hasMore);
         response.insert("copies", copies);
         response.insert("error", error);
         return response;
