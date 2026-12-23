@@ -35,7 +35,7 @@
 .vsettings .dialog-footer{border-top:1px solid var(--border);padding-top:13px}
 .vsettings .dialog-footer .vb{padding-inline:17px}
 .vsettings .dialog-footer .explain{overflow:auto;max-height:60px;font-size:12px}
-.vsettings .versions{height:138px;background:var(--sidebar);padding:6px;border:1px solid var(--border);border-radius:7px}
+.vsettings .versions{flex:1 0 84px;background:var(--sidebar);padding:6px;border:1px solid var(--border);border-radius:7px}
 .vsettings .versions .vb{width:100%}
 .schemes{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-top:4px}
 .schemes .scheme{display:grid;grid-template-columns:1fr;gap:6px;padding:7px 8px;min-width:0;background:transparent;border:2px solid var(--border);text-align:left}
@@ -54,6 +54,11 @@
  .vmodal.vsettings[open]{flex-direction:column}
  .vsettings .sidenav{flex-direction:row;width:100%;overflow:auto;padding:8px;gap:0}
  .vsettings .sidenav .caption,.vsettings .sidenav .vi{display:none}
+ .vsettings .sidenav .vb{padding-inline:clamp(4px,1.45vw,10px);font-size:12px}
+ .vsettings .sidenav{flex-wrap:wrap;justify-content:space-evenly;overflow:visible}
+ .vsettings .settings-body{padding-right:0}
+ .vsettings .settings-body>.vrow.end{gap:4px}
+ .vsettings .settings-body>.vrow.end .vb:not(.vt){padding-inline:8px}
  .vsettings .settings-page{padding:12px}
  .vsettings .setting .vf{max-width:119px}
  .vsettings .versions .vb small{font-size:10px}

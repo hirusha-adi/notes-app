@@ -91,6 +91,14 @@ class Repository {
                    "core.fsmonitor=false",
                    "-c",
                    "gc.auto=0",
+                   // Keep Git's per-thread compression windows from growing
+                   // with the CPU count when syncing many large notes.
+                   "-c",
+                   "pack.threads=1",
+                   "-c",
+                   "pack.windowMemory=32m",
+                   "-c",
+                   "pack.deltaCacheSize=32m",
                    "-c",
                    "maintenance.auto=false",
                    "-c",
