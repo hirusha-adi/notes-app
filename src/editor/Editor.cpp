@@ -18,9 +18,7 @@ Editor::Editor(QWidget *parent) : QPlainTextEdit(parent) {
     };
 
     proseFont = font();
-    proseFont.setPixelSize(16);
-    setFont(proseFont);
-    setTabStopDistance(QFontMetricsF(proseFont).horizontalAdvance(' ') * 4);
+    applyPreferences();
     setFrameShape(QFrame::NoFrame);
     setObjectName("paper");
     setBackgroundRole(QPalette::Base);
@@ -35,6 +33,25 @@ Editor::Editor(QWidget *parent) : QPlainTextEdit(parent) {
     // Qt sometimes scrolls only the newly exposed strip. Changes to Markdown can
     // influence blocks farther down the viewport (e.g. a closing code fence).
     connect(doc, &QTextDocument::contentsChange, this, [this] { viewport()->update(); });
+}
+
+void Editor::applyPreferences() {
+    preferences = EditorPreferences::load();
+    updateTypography();
+}
+
+void Editor::updateTypography() {
+    auto face = proseFont;
+    face.setPixelSize(preferences.fontSize);
+    if (editingMode() == EditingMode::MarkdownOnly) {
+        face = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        face.setStyleHint(QFont::Monospace);
+        face.setPixelSize(preferences.monoSize);
+    }
+    setFont(face);
+    setTabStopDistance(QFontMetricsF(face).horizontalAdvance(' ') * preferences.tabWidth);
+    updateMargins();
+    viewport()->update();
 }
 
 void Editor::resizeEvent(QResizeEvent *event) {
@@ -96,17 +113,8 @@ void Editor::setEditingMode(EditingMode mode) {
     tasks.clear();
     visibleImages.clear();
     viewport()->setCursor(Qt::IBeamCursor);
-    if (changeFont) {
-        auto typeface = proseFont;
-        if (plain) {
-            typeface = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-            typeface.setStyleHint(QFont::Monospace);
-            typeface.setPixelSize(15);
-        }
-        setFont(typeface);
-        setTabStopDistance(QFontMetricsF(typeface).horizontalAdvance(' ') * 4);
-        updateMargins();
-    }
+    if (changeFont)
+        updateTypography();
     updateActiveBlock();
     viewport()->update();
 }

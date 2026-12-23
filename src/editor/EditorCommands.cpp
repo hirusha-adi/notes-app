@@ -96,14 +96,14 @@ void Editor::indentBlocks(bool outdent) {
         if (outdent) {
             const auto text = line.text();
             int n = 0;
-            while (n < 4 && n < text.size() && text.at(n) == ' ')
+            while (n < preferences.tabWidth && n < text.size() && text.at(n) == ' ')
                 ++n;
             if (!n && text.startsWith('\t'))
                 ++n;
             edit.setPosition(line.position() + n, QTextCursor::KeepAnchor);
             edit.removeSelectedText();
         } else {
-            edit.insertText("    ");
+            edit.insertText(QString(preferences.tabWidth, ' '));
         }
         if (line == last)
             break;
@@ -162,8 +162,8 @@ void Editor::keyPressEvent(QKeyEvent *event) {
     if (modifiers == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_X)
         return toggleMarkup("~~");
     const bool smartLists = editingMode() != EditingMode::MarkdownOnly;
-    if (smartLists && modifiers == Qt::NoModifier && (key == Qt::Key_Enter || key == Qt::Key_Return) &&
-        continueList())
+    if (smartLists && preferences.continueLists && modifiers == Qt::NoModifier &&
+        (key == Qt::Key_Enter || key == Qt::Key_Return) && continueList())
         return;
     if (key == Qt::Key_Backtab || (key == Qt::Key_Tab && modifiers == Qt::ShiftModifier))
         return indentBlocks(true);

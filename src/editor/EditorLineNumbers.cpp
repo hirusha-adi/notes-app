@@ -11,9 +11,6 @@ class Editor::LineNumbers final : public QWidget {
         setObjectName("lineNumbers");
         setAccessibleName(tr("Line numbers"));
         setAttribute(Qt::WA_OpaquePaintEvent);
-        auto face = editor->font();
-        face.setPixelSize(13);
-        setFont(face);
         connect(editor, &QPlainTextEdit::updateRequest, this, qOverload<>(&QWidget::update));
         connect(editor, &QPlainTextEdit::cursorPositionChanged, this, qOverload<>(&QWidget::update));
         connect(editor, &QPlainTextEdit::blockCountChanged, editor, &Editor::updateMargins);
@@ -70,12 +67,19 @@ void Editor::setFirstLineNumber(qint64 number) {
 }
 
 void Editor::updateMargins() {
-    const bool numbered = editingMode() == EditingMode::MarkdownOnly;
-    if (numbered && !lineNumbers)
-        lineNumbers = new LineNumbers(this);
+    const bool numbered = preferences.lineNumbers && editingMode() == EditingMode::MarkdownOnly;
+    if (numbered) {
+        if (!lineNumbers)
+            lineNumbers = new LineNumbers(this);
+        auto face = font();
+        face.setPixelSize(qMax(10, preferences.monoSize - 2));
+        lineNumbers->setFont(face);
+    }
     const int column = numbered ? lineNumbers->requiredWidth() : 0;
     // Use the existing margin on wide windows to keep the text centered.
-    const int side = qMax(14, (width() - 760 - verticalScrollBar()->sizeHint().width()) / 2);
+    const int side = preferences.readableWidth
+                         ? qMax(14, (width() - 760 - verticalScrollBar()->sizeHint().width()) / 2)
+                         : 14;
     const QMargins margins(qMax(side, column), 14, side, 0);
     if (viewportMargins() != margins)
         setViewportMargins(margins);

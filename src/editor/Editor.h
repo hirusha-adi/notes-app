@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EditingMode.h"
+#include "EditorPreferences.h"
 #include "images/Images.h"
 
 #include <QCache>
@@ -15,6 +16,7 @@ class Editor final : public QPlainTextEdit {
 
   public:
     explicit Editor(QWidget *parent = nullptr);
+    void applyPreferences();
     void setPlainText(const QString &text);
     void setContext(const QString &root, const QString &note);
     EditingMode editingMode() const;
@@ -47,6 +49,7 @@ class Editor final : public QPlainTextEdit {
 
   private:
     class LineNumbers;
+    void updateTypography();
     void updateMargins();
     void updateActiveBlock();
     void adjustWordWrap(const QString &text, bool replace);
@@ -84,6 +87,7 @@ class Editor final : public QPlainTextEdit {
     MarkdownLayout *markdown;
     LineNumbers *lineNumbers = nullptr;
     qint64 firstNumber = 1;
+    EditorPreferences preferences;
     QFont proseFont;
     QString root, note;
     QQueue<PendingImport> imports;
