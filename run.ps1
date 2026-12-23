@@ -58,7 +58,7 @@ $originalPath = $env:PATH
 try {
     Invoke-BuildStep cmake @configure
     # Make the configured kit's DLLs visible to CTest and the development build.
-    $entry = Select-String -Path "$build/CMakeCache.txt" -Pattern '^Qt6_DIR:[^=]+=(.+)$'
+    $entry = Select-String -LiteralPath "$build/CMakeCache.txt" -Pattern '^Qt6_DIR:[^=]+=(.+)$'
     if ($entry) {
         $qtBin = Join-Path $entry.Matches[0].Groups[1].Value "../../../bin"
         $env:PATH = "$qtBin;$env:PATH"
@@ -71,8 +71,8 @@ try {
         Invoke-BuildStep cmake --install $build --config $config --prefix "$PSScriptRoot/dist/windows-$config"
     }
     if ($launch) {
-        $binary = "$build/$config/vesper.exe"
-        if (!(Test-Path $binary)) { $binary = "$build/vesper.exe" }
+        $binary = "$build/$config/notes-app.exe"
+        if (!(Test-Path -LiteralPath $binary)) { $binary = "$build/notes-app.exe" }
         Invoke-BuildStep $binary @appArgs
     }
 } finally {
