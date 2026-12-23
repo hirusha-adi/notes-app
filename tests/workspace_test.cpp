@@ -131,6 +131,65 @@ class WorkspaceTest : public QObject {
             QVERIFY(w.close());
         }
     }
+    void creationDestination_data() {
+        QTest::addColumn<bool>("folder");
+        QTest::addColumn<QString>("selection");
+        QTest::addColumn<QString>("expected");
+        for (bool folder : {false, true}) {
+            const QByteArray prefix = folder ? "folder-" : "note-";
+            QTest::newRow(prefix + "selected") << folder << "selected" << "Projects/Ideas";
+            QTest::newRow(prefix + "refresh") << folder << "refresh" << "Projects/Ideas";
+            QTest::newRow(prefix + "cleared") << folder << "cleared" << "Writing/Drafts";
+            QTest::newRow(prefix + "none") << folder << "none" << "Writing/Drafts";
+            QTest::newRow(prefix + "root") << folder << "root" << "";
+        }
+    }
+
+    void creationDestination() {
+        QFETCH(bool, folder);
+        QFETCH(QString, selection);
+        QFETCH(QString, expected);
+        QTemporaryDir vault;
+        QDir root(vault.path());
+        QVERIFY(root.mkpath("Projects/Ideas"));
+        if (selection != "root") {
+            QVERIFY(root.mkpath("Writing/Drafts"));
+            writeFile(root.filePath("Writing/Drafts/Open.md"), "# Active");
+        }
+        Window w(vault.path());
+        auto *explorer = w.explorer();
+        auto *tree = explorer->findChild<QTreeWidget *>("files");
+        QVERIFY(tree);
+        QVERIFY(showForShortcuts(w));
+        QTRY_VERIFY(!tree->findItems("Projects", Qt::MatchExactly).isEmpty());
+        QCOMPARE(w.active() == nullptr, selection == "root");
+        if (selection == "none") {
+            tree->setCurrentItem(nullptr);
+        } else if (selection != "root") {
+            const auto matches = tree->findItems("Ideas", Qt::MatchExactly | Qt::MatchRecursive);
+            QCOMPARE(matches.size(), 1);
+            tree->setCurrentItem(matches.first());
+            if (selection == "cleared")
+                tree->clearSelection(); // Qt still has a current item.
+            if (selection == "refresh") {
+                QVERIFY(root.mkdir("Another"));
+                explorer->refresh();
+                QTRY_VERIFY(!tree->findItems("Another", Qt::MatchExactly).isEmpty());
+            }
+        }
+
+        QToolButton *create = nullptr;
+        for (auto *button : explorer->findChildren<QToolButton *>())
+            if (button->accessibleName() == (folder ? "New folder" : "New note"))
+                create = button;
+        QVERIFY(create);
+        answerDialog("Here");
+        QTest::mouseClick(create, Qt::LeftButton);
+        const QFileInfo created(QDir(root.filePath(expected)), folder ? "Here" : "Here.md");
+        QVERIFY2(folder ? created.isDir() : created.isFile(), qPrintable(created.absoluteFilePath()));
+        QVERIFY(w.close());
+    }
+
     void markdownOnlyMode() {
         QTemporaryDir vault;
         const auto path = vault.filePath("Raw.md");
