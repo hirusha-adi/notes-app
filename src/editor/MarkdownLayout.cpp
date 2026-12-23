@@ -164,8 +164,6 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
         const bool bullet = item.capturedLength(2) == 1;
         QTextCharFormat prefix;
         prefix.setForeground(muted);
-        if (task)
-            style.taskPosition = item.capturedStart(3);
         if (hide && (task || bullet)) {
             const bool checked = task && item.capturedView(3) != u" ";
             style.marker =
@@ -294,7 +292,7 @@ QRectF MarkdownLayout::blockBoundingRect(const QTextBlock &block) const {
     const auto last = layout->lineAt(count - 1);
     qreal height = last.y() + last.height() + leading / 2;
     if (style->image && imageSize) {
-        const auto size = imageSize(*style->image);
+        const auto size = imageSize(block, *style->image);
         height = (style->active ? height : 0) + size.height() + 18;
     }
     rect.setHeight(height + (!block.next().isValid() ? document()->documentMargin() : 0));

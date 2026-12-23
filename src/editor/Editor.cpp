@@ -11,7 +11,11 @@ Editor::Editor(QWidget *parent) : QPlainTextEdit(parent) {
     markdown = new MarkdownLayout(doc);
     doc->setDocumentLayout(markdown);
     setDocument(doc);
-    markdown->imageSize = [this](const Images::Reference &ref) { return imageSize(ref); };
+    markdown->imageSize = [this](const QTextBlock &block, Images::Reference ref) {
+        if (drag.edge && !selectedImage.isNull() && selectedImage.block() == block)
+            ref.width = drag.width;
+        return imageSize(ref);
+    };
 
     auto body = font();
     body.setPixelSize(16);
@@ -218,8 +222,14 @@ void Editor::mousePressEvent(QMouseEvent *event) {
 void Editor::mouseMoveEvent(QMouseEvent *event) {
     const QPoint point = event->pos();
     if (drag.edge) {
-        drag.width = qBound(24, drag.initial + drag.edge * (point.x() - drag.origin),
-                            qMax(24, viewport()->width() - 20));
+        const QPoint delta = point - drag.origin;
+        // Dragging a corner vertically is often easier on a tall screenshot.
+        // Preserve its aspect ratio and reflow the following blocks live.
+        int change = drag.edge * delta.x();
+        if (drag.vertical && qAbs(delta.y()) > qAbs(delta.x()))
+            change =
+                qRound(drag.vertical * delta.y() * qreal(drag.initial.width()) / drag.initial.height());
+        drag.width = qBound(8, drag.initial.width() + change, qMax(8, viewport()->width() - 20));
         viewport()->update();
         return;
     }
@@ -233,7 +243,14 @@ void Editor::mouseMoveEvent(QMouseEvent *event) {
                 if (image.rect.adjusted(-6, -6, 6, 6).contains(point)) {
                     const bool handle = qAbs(image.rect.left() - point.x()) <= 6 ||
                                         qAbs(image.rect.right() - point.x()) <= 6;
-                    viewport()->setCursor(handle ? Qt::SizeHorCursor : Qt::PointingHandCursor);
+                    const bool top = qAbs(image.rect.top() - point.y()) <= 6;
+                    const bool bottom = qAbs(image.rect.bottom() - point.y()) <= 6;
+                    if (handle && (top || bottom)) {
+                        const bool left = point.x() < image.rect.center().x();
+                        viewport()->setCursor(left == top ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor);
+                    } else {
+                        viewport()->setCursor(handle ? Qt::SizeHorCursor : Qt::PointingHandCursor);
+                    }
                     return;
                 }
             }
@@ -255,7 +272,7 @@ void Editor::mouseMoveEvent(QMouseEvent *event) {
 
 void Editor::mouseReleaseEvent(QMouseEvent *event) {
     if (drag.edge && event->button() == Qt::LeftButton) {
-        if (drag.width != drag.initial)
+        if (drag.width != drag.initial.width())
             changeImage(drag.width, {});
         drag = {};
         viewport()->update();

@@ -70,8 +70,9 @@ class Editor final : public QPlainTextEdit {
     struct Drag {
         int width = 0;
         int edge = 0;
-        int origin = 0;
-        int initial = 0;
+        int vertical = 0;
+        QPoint origin;
+        QSize initial;
     };
 
     MarkdownLayout *markdown;

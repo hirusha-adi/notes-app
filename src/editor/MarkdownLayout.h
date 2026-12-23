@@ -11,7 +11,6 @@ struct MarkdownBlock final : QTextBlockUserData {
     enum Marker { None, Dot, Task, Done, Quote, Rule };
     Marker marker = None;
     int markerStart = 0;
-    int taskPosition = -1;
     bool code = false;
     bool fence = false;
     int revision = -1;
@@ -31,7 +30,7 @@ class MarkdownLayout final : public QPlainTextDocumentLayout {
 
     bool live = true;
     int activeBlock = -1;
-    std::function<QSize(const Images::Reference &)> imageSize;
+    std::function<QSize(const QTextBlock &, Images::Reference)> imageSize;
 
     static const MarkdownBlock *data(const QTextBlock &block) {
         return static_cast<const MarkdownBlock *>(block.userData());

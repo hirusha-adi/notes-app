@@ -134,6 +134,43 @@ class EditorTest : public QObject {
         QVERIFY(editor.toPlainText().contains("|180|center]"));
     }
 
+    void verticalResizeAndQueuedPastes() {
+        QTemporaryDir workspace;
+        QVERIFY(workspace.isValid());
+        Editor editor;
+        editor.resize(800, 500);
+        editor.setContext(workspace.path(), workspace.filePath("Note.md"));
+        editor.show();
+        QImage image(100, 300, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        const auto first = workspace.filePath("tall.png");
+        const auto second = workspace.filePath("blue.png");
+        QVERIFY(image.save(first));
+        image.fill(Qt::blue);
+        QVERIFY(image.save(second));
+        editor.insertImageFile(first);
+        editor.insertImageFile(second);
+        editor.insertPlainText("after");
+        editor.finishImports();
+        const auto lines = editor.toPlainText().split('\n');
+        QCOMPARE(lines.size(), 3);
+        QVERIFY2(lines.at(0).contains("-tall.png)"), qPrintable(editor.toPlainText()));
+        QVERIFY(lines.at(1).contains("-blue.png)"));
+        QCOMPARE(lines.at(2), QString("after"));
+
+        editor.setPlainText(lines.first() + "\nafter");
+        editor.moveCursor(QTextCursor::End);
+        auto *viewport = editor.viewport();
+        QTRY_COMPARE(viewport->grab().toImage().pixelColor(60, 150), QColor(Qt::green));
+        const int before = editor.cursorRect().top();
+        QTest::mousePress(viewport, Qt::LeftButton, {}, QPoint(109, 318));
+        QTest::mouseMove(viewport, QPoint(109, 228));
+        viewport->grab();
+        QCOMPARE(editor.cursorRect().top(), before - 90);
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, QPoint(109, 228));
+        QVERIFY2(editor.toPlainText().contains("|70|left]"), qPrintable(editor.toPlainText()));
+    }
+
     void dropLocalImage() {
         QTemporaryDir workspace;
         QVERIFY(workspace.isValid());

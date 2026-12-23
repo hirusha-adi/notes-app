@@ -79,7 +79,6 @@ void Editor::paintImage(QPainter &painter, const QTextBlock &block, QRectF area)
     const auto *style = MarkdownLayout::data(block);
     auto ref = *style->image;
     const bool selected = !selectedImage.isNull() && selectedImage.block() == block;
-    const auto natural = imageSize(ref);
     if (selected && drag.edge)
         ref.width = drag.width;
     const auto size = imageSize(ref);
@@ -90,7 +89,7 @@ void Editor::paintImage(QPainter &painter, const QTextBlock &block, QRectF area)
         left = qRound(area.center().x()) - size.width() / 2;
     const int top = !style->active
                         ? qRound(area.top() + 9)
-                        : qRound(area.bottom() - natural.height() - 9 -
+                        : qRound(area.bottom() - size.height() - 9 -
                                  (!block.next().isValid() ? document()->documentMargin() : 0));
     const QRect rect(QPoint(left, top), size);
 
@@ -146,8 +145,12 @@ bool Editor::imagePressed(QPoint point) {
         if (!rect.adjusted(-6, -6, 6, 6).contains(point))
             continue;
         selectedImage = QTextCursor(document()->findBlockByNumber(image.block));
-        if (qAbs(rect.left() - point.x()) <= 6 || qAbs(rect.right() - point.x()) <= 6)
-            drag = {rect.width(), point.x() < rect.center().x() ? -1 : 1, point.x(), rect.width()};
+        if (qAbs(rect.left() - point.x()) <= 6 || qAbs(rect.right() - point.x()) <= 6) {
+            const int vertical = qAbs(rect.top() - point.y()) <= 6      ? -1
+                                 : qAbs(rect.bottom() - point.y()) <= 6 ? 1
+                                                                        : 0;
+            drag = {rect.width(), point.x() < rect.center().x() ? -1 : 1, vertical, point, rect.size()};
+        }
         viewport()->update();
         return true;
     }
