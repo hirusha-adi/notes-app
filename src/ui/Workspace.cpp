@@ -38,6 +38,38 @@ bool Window::readyToSwitch() {
     return false;
 }
 
+bool Window::finishEditing(std::function<void()> resume) {
+    if (leavingWorkspace || timeline.recovering() || !flushAll())
+        return false;
+    if (timeline.action() != History::Initialize && (!commitTimer.isActive() || !autoCommitEnabled()))
+        return true;
+    // A save may occur just before closing, or during a previous snapshot.
+    // Let the worker finish, then recheck for any pending commit before leaving.
+    leavingWorkspace = true;
+    setEnabled(false);
+    connect(
+        &timeline, &History::finished, this,
+        [this, resume] {
+            QTimer::singleShot(0, this, [this, resume] {
+                leavingWorkspace = false;
+                setEnabled(true);
+                resume();
+            });
+        },
+        Qt::SingleShotConnection);
+    if (!timeline.busy())
+        startHistory(History::AutoCommit);
+    return false;
+}
+
+void Window::enterWorkspace(const QString &path, bool fresh) {
+    if (!finishEditing([this, path, fresh] { enterWorkspace(path, fresh); }))
+        return;
+    setWorkspace(path);
+    if (fresh && root == path)
+        initializeWorkspace();
+}
+
 void Window::newWorkspace() {
     if (!readyToSwitch())
         return;
@@ -60,9 +92,7 @@ void Window::newWorkspace() {
         notify("Could not create that workspace. Choose a new folder outside _backups.");
         return;
     }
-    setWorkspace(QFileInfo(path).canonicalFilePath());
-    if (root == QFileInfo(path).canonicalFilePath())
-        initializeWorkspace();
+    enterWorkspace(QFileInfo(path).canonicalFilePath(), true);
 }
 
 void Window::initializeWorkspace() {
@@ -97,27 +127,26 @@ void Window::configureHistory() {
     commitTimer.setSingleShot(true);
     commitTimer.setInterval(5000);
     connect(&commitTimer, &QTimer::timeout, this, [this] {
-        if (autoCommitEnabled() && !timeline.busy() && !QApplication::activeModalWidget())
+        if (timeline.busy() || QApplication::activeModalWidget() || leavingWorkspace)
+            commitTimer.start();
+        else if (autoCommitEnabled())
             startHistory(History::AutoCommit);
     });
-    connect(&timeline, &History::finished, this,
-            [this](History::Action action, const History::Outcome &out) {
-                if (out.reload) {
-                    // Discard clean, stale editors and their undo stacks. Reopen only
-                    // tabs whose files still exist in the restored tree.
-                    setWorkspace(root);
-                    openFirst = !active();
-                    commitTimer.start();
-                }
-                if (action == History::Initialize && !out.error.isEmpty() &&
-                    !QApplication::activeModalWidget())
-                    notify("The workspace is open, but Git setup failed. " + out.error);
-                updateHistoryButton();
-            });
+    connect(&timeline, &History::finished, this, [this](History::Action, const History::Outcome &out) {
+        if (out.reload) {
+            // Discard clean, stale editors and their undo stacks. Reopen only
+            // tabs whose files still exist in the restored tree.
+            setWorkspace(root);
+            openFirst = !active();
+            commitTimer.start();
+        }
+        updateHistoryButton();
+    });
 }
 
 void Window::runScheduled() {
-    if (!isVisible() || !config.error().isEmpty() || QApplication::activeModalWidget())
+    if (leavingWorkspace || !isVisible() || !config.error().isEmpty() ||
+        QApplication::activeModalWidget())
         return;
     const auto action = timeline.due(QDateTime::currentDateTimeUtc());
     if (action != History::Idle)
@@ -146,6 +175,8 @@ bool Window::startHistory(History::Action action, const QString &argument) {
             pane->cancelSearch();
         saveSession();
     }
+    if (action == History::AutoCommit || action == History::Commit)
+        commitTimer.stop();
     timeline.start(action, argument);
     return true;
 }

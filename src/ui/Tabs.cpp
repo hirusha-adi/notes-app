@@ -227,7 +227,12 @@ void Window::setWorkspace(const QString &directory, const QString &initial) {
     location = -1;
     root = directory;
     config.load(root);
-    timeline.configure(root, config.values());
+    // Launching a single .md file can make the workspace its entire parent
+    // directory. Leave unrelated folders untouched until Settings is opened.
+    auto options = config.values();
+    if (options.isEmpty())
+        options.insert("backup/enabled", false);
+    timeline.configure(root, options);
     files->setRoot(root);
     files->setShowExtensions(config.value("showExtensions", true).toBool());
     updateHistoryButton();
@@ -283,7 +288,7 @@ void Window::saveSession() {
 }
 
 void Window::closeEvent(QCloseEvent *event) {
-    if (timeline.recovering() || !flushAll()) {
+    if (!finishEditing([this] { close(); })) {
         event->ignore();
         return;
     }

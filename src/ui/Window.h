@@ -46,6 +46,8 @@ class Window final : public QMainWindow {
     void runScheduled();
     bool startHistory(WorkspaceHistory::Action action, const QString &argument = {});
     bool readyToSwitch();
+    bool finishEditing(std::function<void()> resume);
+    void enterWorkspace(const QString &path, bool fresh = false);
     void updateHistoryButton();
     bool autoCommitEnabled() const;
     void help();
@@ -114,6 +116,7 @@ class Window final : public QMainWindow {
     int location = -1;
     bool navigating = false, restoring = false, outline = true;
     bool openFirst = false;
+    bool leavingWorkspace = false;
     QTimer check, scan, scheduleTimer, commitTimer;
     WorkspaceConfig config;
     WorkspaceHistory timeline;

@@ -35,7 +35,7 @@ void Window::switchWorkspace() {
         return;
     const auto folder = QFileDialog::getExistingDirectory(this, "Open workspace", root);
     if (!folder.isEmpty())
-        setWorkspace(QFileInfo(folder).canonicalFilePath());
+        enterWorkspace(QFileInfo(folder).canonicalFilePath());
 }
 
 void Window::newNote() { create(files->selection(), false); }
