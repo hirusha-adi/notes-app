@@ -17,6 +17,8 @@ struct Failure {
     QString message;
 };
 
+enum class Snapshot { Manual, Automatic, Restore };
+
 bool linked(const QFileInfo &info) { return info.isSymLink() || info.isJunction(); }
 
 bool bareLayout(const QString &path) {
@@ -68,6 +70,9 @@ class Repository {
             if (name.startsWith("GIT_", Qt::CaseInsensitive))
                 environment.remove(name);
         environment.insert("GIT_TERMINAL_PROMPT", "0");
+        // Background status checks must not refresh or lock a clone's index.
+        // Git still takes the required locks on explicit writes.
+        environment.insert("GIT_OPTIONAL_LOCKS", "0");
         environment.insert("GIT_ASKPASS", "");
         environment.insert("GCM_INTERACTIVE", "Never");
         environment.insert("SSH_ASKPASS_REQUIRE", "never");
@@ -205,6 +210,26 @@ class Repository {
         return QString::fromUtf8(run(args + QStringList{"--get", key}, &missing)).trimmed();
     }
 
+    void describe(Result &result) const {
+        result.branch = branch();
+        const auto origin = config("remote.origin.url", true);
+        if (validOrigin(origin))
+            result.origin = origin;
+        result.initialized = true;
+    }
+
+    bool hasChanges() const {
+        return !run({"status", "--porcelain=v1", "-z", "--untracked-files=normal",
+                     "--ignore-submodules=dirty", "--no-renames", "--"})
+                    .isEmpty();
+    }
+
+    bool hasStagedChanges() const {
+        bool changed = false;
+        run({"diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", "--"}, &changed);
+        return changed;
+    }
+
     void checkWorkspace() const {
         branch();
         for (const auto &name : {"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply",
@@ -269,19 +294,27 @@ class Repository {
              ":(icase,top,literal)_backups"});
     }
 
-    bool snapshot(const QString &subject, bool restored = false) {
+    bool snapshot(const QString &subject, Snapshot kind = Snapshot::Manual) {
         checkWorkspace();
+        if (kind == Snapshot::Automatic) {
+            // Preserve an external Git client's staging area, including any
+            // partially staged files. Check before even staging .gitignore.
+            if (hasStagedChanges())
+                throw Failure{"Git has staged changes. Finish your commit in Git or use Commit changes "
+                              "to include all workspace changes."};
+            // Leave a clean or empty clone untouched until its first edit.
+            if (!hasChanges())
+                return false;
+        }
         protectBackups();
         // Restoring stages a specific tree. A second add-all could expose
         // previously ignored files if the historical .gitignore was different.
-        if (!restored) {
+        if (kind != Snapshot::Restore) {
             // A literal exclusion naming an ignored directory makes git add
             // fail when that directory exists. Use anchored glob exclusions.
             run({"add", "--all", "--", ".", ":(exclude,top,glob,icase)[_]backups",
                  ":(exclude,top,glob,icase)[_]backups/**"});
-            bool changed = false;
-            run({"diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", "--"}, &changed);
-            if (!changed)
+            if (!hasStagedChanges())
                 return false;
         }
         if (config("user.name").isEmpty())
@@ -312,15 +345,23 @@ template <class F> Result execute(const QString &path, F action) {
 }
 } // namespace
 
+Result detect(const QString &root) {
+    // Avoid starting Git or walking into a parent repository for plain folders.
+    if (root.isEmpty() || !QFileInfo::exists(QDir(root).filePath(".git")))
+        return {};
+    return execute(root, [](Repository &repo, Result &result) {
+        if (!repo.initialized)
+            return;
+        result.hasChanges = repo.hasChanges();
+        repo.describe(result);
+    });
+}
+
 Result inspect(const QString &root, int limit, int skip) {
     return execute(root, [limit, skip](Repository &repo, Result &result) {
         if (!repo.initialized)
             return;
-        result.initialized = true;
-        result.branch = repo.branch();
-        const auto origin = repo.config("remote.origin.url", true);
-        if (validOrigin(origin))
-            result.origin = origin;
+        repo.describe(result);
         if (limit <= 0 || repo.head().isEmpty())
             return;
         const auto log = repo.run({"log", "-z", "--format=%H%x00%ct%x00%s", "-n", QString::number(limit),
@@ -346,13 +387,23 @@ Result initialize(const QString &root) {
     });
 }
 
-Result commit(const QString &root, const QString &subject) {
+namespace {
+Result save(const QString &root, const QString &subject, Snapshot kind) {
     return execute(root, [&](Repository &repo, Result &result) {
         if (subject.trimmed().isEmpty() || subject.contains(QChar::Null))
             throw Failure{"Enter a commit message."};
         result.message =
-            repo.snapshot(subject.trimmed()) ? "Workspace committed." : "No changes to commit.";
+            repo.snapshot(subject.trimmed(), kind) ? "Workspace committed." : "No changes to commit.";
     });
+}
+} // namespace
+
+Result commit(const QString &root, const QString &subject) {
+    return save(root, subject, Snapshot::Manual);
+}
+
+Result commitAutomatic(const QString &root, const QString &subject) {
+    return save(root, subject, Snapshot::Automatic);
 }
 
 namespace {
@@ -412,7 +463,7 @@ Result restore(const QString &root, const QString &id) {
         checkRestore(repo, id);
         result.workspaceChanged = true;
         repo.run({"restore", "--source=" + id, "--staged", "--worktree", "--", ".", excludeBackups});
-        repo.snapshot("Restore workspace to " + id.left(10), true);
+        repo.snapshot("Restore workspace to " + id.left(10), Snapshot::Restore);
         result.message = "Workspace restored in a new commit. Previous versions remain in history.";
     });
 }
