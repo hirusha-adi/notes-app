@@ -8,6 +8,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QtConcurrentRun>
 
@@ -74,7 +75,7 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
         connect(b, &QToolButton::clicked, this, fn);
     };
     tool("square-pen", "New note  Ctrl+N", [this] { emit createRequested(selection(), false); });
-    tool("folder-plus", "New folder", [this] { emit createRequested(selection(), true); });
+    tool("folder-plus", "New folder  Ctrl+Shift+N", [this] { emit createRequested(selection(), true); });
     tool("arrow-down-a-z", "Reverse name order", [this] {
         reverse = !reverse;
         renderTree();
@@ -95,6 +96,12 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     tree->setTextElideMode(Qt::ElideMiddle);
     list->addWidget(tree);
     stack->addWidget(files);
+    connect(tree, &QTreeWidget::itemSelectionChanged, this, [this] {
+        const auto selected = tree->selectedItems();
+        selectedPath = selected.isEmpty()
+                           ? QString()
+                           : QDir(folder).filePath(selected.first()->data(0, Qt::UserRole).toString());
+    });
     auto activate = [this](QTreeWidgetItem *item) {
         if (item->data(0, Qt::UserRole + 1).toBool())
             item->setExpanded(!item->isExpanded());
@@ -197,7 +204,7 @@ Explorer::~Explorer() {
 
 void Explorer::setRoot(const QString &path) {
     folder = path;
-    current.clear();
+    selectedPath.clear();
     index = {};
     items.clear();
     tree->clear();
@@ -221,6 +228,8 @@ void Explorer::refresh() {
 }
 
 void Explorer::renderTree() {
+    // Rebuilding the tree temporarily clears Qt's selection.
+    const QSignalBlocker blocker(tree);
     QSet<QString> expanded;
     for (auto it = items.cbegin(); it != items.cend(); ++it)
         if (it.value()->isExpanded())
@@ -247,24 +256,18 @@ void Explorer::renderTree() {
     for (const auto &path : index.notes)
         add(path, false);
     tree->sortItems(0, reverse ? Qt::DescendingOrder : Qt::AscendingOrder);
-    reveal(current);
+    reveal(selectedPath);
     tree->setUpdatesEnabled(true);
 }
 
 void Explorer::reveal(const QString &path) {
-    current = path;
+    // A newly created folder may not have an item until the next scan.
+    const QSignalBlocker blocker(tree);
+    selectedPath = path;
     auto *item = items.value(Vault::relative(folder, path));
-    tree->setCurrentItem(item);
+    tree->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect);
     if (item)
         tree->scrollToItem(item);
-}
-
-QString Explorer::selection() const {
-    auto *item = tree->currentItem();
-    if (!item)
-        return folder;
-    const auto path = QDir(folder).filePath(item->data(0, Qt::UserRole).toString());
-    return item->data(0, Qt::UserRole + 1).toBool() ? path : QFileInfo(path).absolutePath();
 }
 
 void Explorer::contextMenu(QPoint pos) {
@@ -272,7 +275,7 @@ void Explorer::contextMenu(QPoint pos) {
     auto path = item ? QDir(folder).filePath(item->data(0, Qt::UserRole).toString()) : folder;
     bool dir = QFileInfo(path).isDir();
     QMenu menu;
-    auto directory = dir ? path : QFileInfo(path).absolutePath();
+    const auto directory = !item ? selection() : dir ? path : QFileInfo(path).absolutePath();
     menu.addAction(Ui::icon("square-pen"), "New note", this,
                    [=, this] { emit createRequested(directory, false); });
     menu.addAction(Ui::icon("folder-plus"), "New folder", this,

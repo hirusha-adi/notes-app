@@ -47,7 +47,7 @@ class Window final : public QMainWindow {
     void updateStatus();
     void setWorkspace(const QString &root, const QString &initial = {});
     void switchWorkspace();
-    void create(const QString &parent, bool folder);
+    void create(const QString &selection, bool folder);
     void renameEntry(const QString &path);
     void trash(const QString &path);
     void daily();

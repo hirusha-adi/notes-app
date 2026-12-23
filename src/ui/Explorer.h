@@ -26,10 +26,10 @@ class Explorer : public QFrame {
     bool bookmarked(const QString &path) const;
     void setBookmark(const QString &path, bool pin);
     void relocate(const QString &from, const QString &to);
-    QString selection() const;
+    QString selection() const { return selectedPath; }
   signals:
     void openRequested(QString file, qint64 offset = 0, QString term = {});
-    void createRequested(QString directory, bool subfolder);
+    void createRequested(QString selection, bool subfolder);
     void renameRequested(QString path);
     void trashRequested(QString path);
     void workspaceRequested();
@@ -43,7 +43,7 @@ class Explorer : public QFrame {
     void stopSearch();
     void contextMenu(QPoint pos);
     void renderBookmarks();
-    QString folder, current, key;
+    QString folder, selectedPath, key;
     QStringList bookmarks;
     Vault::Index index;
     QFutureWatcher<Vault::Index> scanner;

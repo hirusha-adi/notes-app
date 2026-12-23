@@ -38,7 +38,8 @@ void Window::switchWorkspace() {
 
 void Window::newNote() { create(files->selection(), false); }
 
-void Window::create(const QString &parent, bool folder) {
+void Window::create(const QString &selection, bool folder) {
+    const auto noteFolder = active() ? QFileInfo(active()->path()).absolutePath() : QString();
     bool accepted = false;
     auto name = QInputDialog::getText(this, folder ? "New folder" : "New note",
                                       folder ? "Folder name" : "Note title", QLineEdit::Normal,
@@ -52,9 +53,19 @@ void Window::create(const QString &parent, bool folder) {
     }
     if (!folder && !Vault::isMarkdown(name))
         name += ".md";
+    QString parent;
+    for (const auto &candidate : {selection, noteFolder, root}) {
+        const QFileInfo info(candidate);
+        if (candidate.isEmpty() || !info.isDir())
+            continue;
+        const auto directory = info.canonicalFilePath();
+        if (!root.isEmpty() && belongsTo(directory, root)) {
+            parent = directory;
+            break;
+        }
+    }
     const auto path = QDir(parent).filePath(name);
-    if (!belongsTo(QFileInfo(parent).canonicalFilePath(), root) ||
-        (folder ? !QDir(parent).mkdir(name) : !newFile(path))) {
+    if (parent.isEmpty() || (folder ? !QDir(parent).mkdir(name) : !newFile(path))) {
         notify("Could not create " + name + ". Check for an existing entry and write permission.");
         return;
     }
