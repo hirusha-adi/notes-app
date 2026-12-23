@@ -1,5 +1,6 @@
 #include "history/Git.h"
 #include <QProcess>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -117,6 +118,70 @@ class GitTest : public QObject {
         QCOMPARE(git(root, {"rev-parse", "HEAD"}), head);
         QVERIFY(git(root, {"for-each-ref", "refs/vesper-incoming-*"}).isEmpty());
     }
+
+    void neverPullTrackedBackups() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto seed = dir.filePath("seed");
+        const auto remote = dir.filePath("origin.git");
+        const auto root = dir.filePath("clone");
+        write(seed + "/note.md", "original");
+        okay(Git::initialize(seed));
+        git(dir.path(), {"clone", "--bare", "--template=", seed, remote});
+        git(dir.path(), {"clone", "--template=", remote, root});
+        write(root + "/_backups/personal", "untouched");
+        write(seed + "/_backups/incoming", "remote");
+        git(seed, {"add", "-f", "--", "_backups/incoming"});
+        git(seed,
+            {"-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-m", "backups"});
+        git(seed, {"push", remote, "HEAD:refs/heads/main"});
+        const auto refused = Git::pull(root, remote);
+        QVERIFY(refused.error.contains("_backups"));
+        QVERIFY(!refused.workspaceChanged);
+        QCOMPARE(read(root + "/_backups/personal"), "untouched");
+        QVERIFY(!QFileInfo::exists(root + "/_backups/incoming"));
+    }
+
+#ifdef Q_OS_UNIX
+    void githubHttpsOnlyChangesTransport() {
+        QTemporaryDir dir, bin;
+        QVERIFY(dir.isValid() && bin.isValid());
+        const auto root = dir.path();
+        okay(Git::initialize(root));
+        // Record the arguments and stop before any transport could start.
+        const auto shim = bin.filePath("git");
+        write(shim, R"(#!/bin/sh
+for arg in "$@"; do
+    case "$arg" in
+        push|fetch) printf '%s\n' "$@" > .git/request; exit 1 ;;
+    esac
+done
+PATH=${PATH#*:}
+exec git "$@"
+)");
+        QVERIFY(QFile::setPermissions(shim, QFile::ReadOwner | QFile::ExeOwner | QFile::WriteOwner));
+        const auto old = qgetenv("PATH");
+        auto restorePath = qScopeGuard([&] { qputenv("PATH", old); });
+        qputenv("PATH", bin.path().toUtf8() + ":" + old);
+        QCOMPARE(QStandardPaths::findExecutable("git"), shim);
+        const auto request = root + "/.git/request";
+        auto verify = [&](const QString &origin, bool https, const QString &expected) {
+            okay(Git::setOrigin(root, origin));
+            QVERIFY(!Git::push(root, origin, https).error.isEmpty());
+            QVERIFY(read(request).split('\n').contains(expected.toUtf8()));
+            QVERIFY(QFile::remove(request));
+            QVERIFY(!Git::pull(root, origin, https).error.isEmpty());
+            QVERIFY(read(request).split('\n').contains(expected.toUtf8()));
+            QVERIFY(QFile::remove(request));
+            QCOMPARE(Git::inspect(root).origin, origin);
+        };
+        verify("git@github.com:team/notes.git", true, "https://github.com/team/notes.git");
+        verify("ssh://git@github.com/team/notes", true, "https://github.com/team/notes");
+        verify("git@github.com:team/notes", false, "git@github.com:team/notes");
+        verify("git@github.com.example:team/notes", true, "git@github.com.example:team/notes");
+        verify("git@github.com:t/a/b", true, "git@github.com:t/a/b");
+    }
+#endif
 
     void detectPopulatedCloneWithoutWrites() {
         QTemporaryDir dir;

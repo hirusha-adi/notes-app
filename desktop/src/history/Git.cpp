@@ -511,13 +511,17 @@ QString transferUrl(const Repository &repo, const QString &origin, bool githubHt
     if (!match.hasMatch() || origin.endsWith("/.") || origin.endsWith("/.."))
         return origin;
     const QString url = "https://github.com/" + match.captured(1);
-    const QString alias = "vesper-" + QUuid::createUuid().toString(QUuid::Id128);
-    for (const auto &mode : {QString("--push"), QString("--all")})
-        if (repo.run({"-c", "remote." + alias + ".url=" + url, "remote", "get-url", mode, alias})
-                .trimmed() != url.toUtf8())
-            throw Failure{"Git rewrites the GitHub HTTPS destination. Check your Git settings."};
-    if (repo.run({"remote"}).split('\n').contains(url.toUtf8()))
-        throw Failure{"A Git remote name conflicts with the GitHub HTTPS destination."};
+    // --get-url expands insteadOf rules without connecting. Check push-only
+    // rewrites separately because this URL never becomes a configured remote.
+    bool missing = false;
+    const auto rewrites =
+        repo.run({"config", "-z", "--get-regexp", R"(^url\..*\.pushinsteadof$)"}, &missing);
+    for (const auto &entry : rewrites.split('\0'))
+        if (!entry.isEmpty() && url.toUtf8().startsWith(entry.mid(entry.indexOf('\n') + 1)))
+            throw Failure{"Git rewrites the GitHub push destination. Check your Git settings."};
+    if (repo.run({"remote"}).split('\n').contains(url.toUtf8()) ||
+        repo.run({"ls-remote", "--get-url", "--", url}).trimmed() != url.toUtf8())
+        throw Failure{"Git rewrites the GitHub HTTPS destination. Check your Git settings."};
     return url;
 }
 
