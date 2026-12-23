@@ -1,7 +1,7 @@
 
 import {api, type Hit} from './api'
 import type {Shell} from './app'
-import {basename,box,button,dir,el,icon,input,menu,pressed,run,tip,title,tool,type Entry} from './ui'
+import {basename,box,button,dir,el,icon,input,menu,modal,notify,pressed,run,tip,tool,type Entry} from './ui'
 
 type Row={path:string; folder:boolean;depth:number}
 const rowHeight=31
@@ -87,6 +87,10 @@ export class Explorer {
         logo.src='/vesper.svg';logo.alt=''
         this.profile.replaceChildren(logo,el('span','cut grow',name),icon('chevrons-up-down'))
         tip(this.profile,name+'  Workspace options')
+        if(this.bookmarks.size){
+            const present=new Set(notes)
+            for(const path of this.bookmarks)if(!present.has(path))this.bookmarks.delete(path)
+        }
         this.branches.clear()
         for(const folder of [true,false]){
             for(const path of folder?folders:notes){
@@ -237,6 +241,24 @@ export class Explorer {
         this.tree.replaceChildren(container)
         if(!this.flat.length)this.tree.append(box('vempty','Create a note to get started.'))
     }
+    // The browser has no access to the user's SSH terminal. Only copy a quoted
+    // command for the operator to paste in an existing server-side session.
+    private async terminal(parent:string){
+        const path=['/srv/hirusha-notes-data',this.shell.workspace.name,parent].filter(Boolean).join('/')
+        if(/[\x00-\x1f\x7f]/.test(path))throw Error('This folder name cannot be copied safely.')
+        const command="cd -- '"+path.replaceAll("'","'\\''")+"'"
+        try{
+            await navigator.clipboard.writeText(command)
+            notify('Copied. Paste in your SSH terminal to open this folder.')
+        }catch{
+            const d=modal('Terminal command'),field=input('Terminal command',command)
+            field.readOnly=true
+            d.append(el('h2','','Terminal command'),box('explain','Copy this command into a terminal on your server.'),
+                field,button('Done',()=>d.close(),'primary'))
+            d.showModal()
+            field.select()
+        }
+    }
     private context(e:MouseEvent,path='',folder=false){
         e.preventDefault();e.stopPropagation()
         this.select(path)
@@ -244,7 +266,8 @@ export class Explorer {
         const s=this.shell
         const choices:Entry[]=[
             ['New note','square-pen',()=>s.newItem(false,parent)],
-            ['New folder','folder-plus',()=>s.newItem(true,parent)]]
+            ['New folder','folder-plus',()=>s.newItem(true,parent)],
+            ['Copy terminal command','square-terminal',()=>this.terminal(parent)]]
         if(path&&!folder)choices.push(
             ['Edit tags…','tag',()=>s.tags(path)],
             [this.bookmarks.has(path)?'Remove bookmark':'Bookmark','bookmark',()=>this.bookmark(path)])
