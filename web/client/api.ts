@@ -32,7 +32,7 @@ export interface Hit {
   actualTags: string[]
   digest: string
 }
-export interface Report { hits: Hit[]; truncated: boolean; skipped: number }
+export interface Report { snapshot?: string; hits: Hit[]; truncated: boolean; skipped: number }
 export interface History {
   branch: string
   origin: string
@@ -45,7 +45,7 @@ export interface History {
   error: string
 }
 
-const snapshots = new Map<string, string>()
+
 let workspace = ''
 let csrf = ''
 export function setToken(token: string) { csrf = token }
@@ -84,16 +84,11 @@ export const api = {
   tags: (path: string, tags?: string[], revision?: string) => post<string[]>('tags', { path, tags, revision }),
   settings: (changes: Record<string, any>, revision: string) => post<Workspace>('settings', { changes, revision }),
   async search(query: Query): Promise<Report> {
-    const key = JSON.stringify([workspace, query])
-    const report = await post<Report & { snapshot?: string }>('search', { query })
-    if (report.snapshot) {
-      if (snapshots.size >= 20) snapshots.clear()
-      snapshots.set(key, report.snapshot)
-    }
+    const report = await post<Report>("search", { query })
     return report
   },
-  replace: (query: Query, replacement: string, specific?: Hit) =>
-    post<{ paths: string[]; transaction: string }>('replace', { query, replacement, specific, snapshot: snapshots.get(JSON.stringify([workspace, query])) }),
+  replace: (query: Query, replacement: string, specific?: Hit, snapshot?: string) =>
+    post<{ paths: string[]; transaction: string }>('replace', { query, replacement, specific, snapshot }),
   undo: (transaction: string, redo = false) => post<string[]>('undo', { transaction, redo }),
   history: () => post<History>('history'),
   action: (action: string, argument = '') => post<{ message: string }>('action', { action, argument })

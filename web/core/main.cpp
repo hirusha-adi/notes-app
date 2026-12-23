@@ -217,9 +217,9 @@ QJsonValue run(const Object &in) {
     if (op == "setOrigin")
         return git(Git::setOrigin(root, arg));
     if (op == "push")
-        return git(Git::push(root, arg));
+        return git(Git::push(root, arg, true));
     if (op == "pull")
-        return git(Git::pull(root, arg));
+        return git(Git::pull(root, arg, true));
     if (op == "restoreCommit") {
         check(Backups::create(root, Backups::Kind::Safety, 0).error);
         return git(Git::restore(root, arg));
