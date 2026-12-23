@@ -1,17 +1,235 @@
 #include "history/Git.h"
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QtTest>
+
+namespace {
+void write(const QString &path, const QByteArray &contents) {
+    QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(contents), contents.size());
+}
+
+QByteArray read(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        QTest::qFail(qPrintable(path), __FILE__, __LINE__);
+    return file.readAll();
+}
+
+QByteArray git(const QString &dir, const QStringList &args) {
+    QProcess process;
+    process.setWorkingDirectory(dir);
+    process.start("git", args);
+    process.closeWriteChannel();
+    if (!process.waitForFinished(15000) || process.exitCode() != 0)
+        QTest::qFail(process.readAllStandardError().constData(), __FILE__, __LINE__);
+    return process.readAllStandardOutput().trimmed();
+}
+
+void okay(const Git::Result &outcome) { QVERIFY2(outcome.error.isEmpty(), qPrintable(outcome.error)); }
+} // namespace
+
 class GitTest : public QObject {
     Q_OBJECT
+    QTemporaryDir home;
   private slots:
+    void initTestCase() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Install Git to run repository tests.");
+        QVERIFY(home.isValid());
+        for (const auto &name : QProcessEnvironment::systemEnvironment().keys())
+            if (name.startsWith("GIT_", Qt::CaseInsensitive))
+                qunsetenv(name.toUtf8().constData());
+        for (const auto *key : {"HOME", "USERPROFILE", "XDG_CONFIG_HOME"})
+            qputenv(key, home.path().toUtf8());
+        qputenv("GIT_CONFIG_NOSYSTEM", "1");
+    }
+
     void snapshot() {
-        QTemporaryDir root;
-        QVERIFY(root.isValid());
-        const auto init = Git::initialize(root.path());
-        QVERIFY2(init.error.isEmpty(), qPrintable(init.error));
-        const auto history = Git::inspect(root.path());
-        QVERIFY2(history.error.isEmpty(), qPrintable(history.error));
-        QCOMPARE(history.commits.size(), 1);
+        QTemporaryDir dir;
+        const auto root = dir.path();
+        QVERIFY(dir.isValid());
+        write(root + "/.gitignore", "*.tmp\r\nsecret");
+        write(root + "/_backups/old.md", "do not track");
+        write(root + "/_Backups/new.md", "do not track");
+        write(root + "/folders/_backups/live.md", "nested, regular folder");
+        write(root + "/secret", "sensitive");
+        write(root + "/scratch.tmp", "scratch");
+        write(root + "/Read me.md", "hello");
+        QVERIFY(!Git::inspect(root).initialized);
+        okay(Git::initialize(root));
+        const auto initial = Git::inspect(root);
+        okay(initial);
+        QVERIFY(initial.initialized);
+        QCOMPARE(initial.branch, "main");
+        QCOMPARE(initial.commits.size(), 1);
+        QVERIFY(initial.commits.first().created.isValid());
+        QCOMPARE(read(root + "/.gitignore"), "*.tmp\r\nsecret\r\n/_backups/\r\n");
+        QCOMPARE(git(root, {"ls-files"}), ".gitignore\nRead me.md\nfolders/_backups/live.md");
+        QCOMPARE(git(root, {"log", "-1", "--format=%an <%ae>"}), "Vesper <vesper@localhost>");
+        okay(Git::commit(root, "unchanged"));
+        QCOMPARE(Git::inspect(root).commits.size(), 1);
+        write(root + "/Read me.md", "world");
+        write(root + "/_images/hash-img.png", QByteArray("ab\0cd", 5));
+        okay(Git::commit(root, "Révision #2"));
+        const auto latest = Git::inspect(root, 1);
+        QCOMPARE(latest.commits.size(), 1);
+        QCOMPARE(latest.commits.first().subject, "Révision #2");
+        QCOMPARE(Git::inspect(root).commits.size(), 2);
+        QVERIFY(Git::inspect(root, 0).commits.isEmpty());
+        QVERIFY(!Git::commit(root, "  ").error.isEmpty());
+    }
+
+    void isolateRepository() {
+        QTemporaryDir parent;
+        QVERIFY(parent.isValid());
+        const auto root = parent.filePath("child");
+        write(root + "/note.md", "child version");
+        okay(Git::initialize(parent.path()));
+        const auto ancestor = git(parent.path(), {"rev-parse", "HEAD"});
+        write(root + "/note.md", "child update");
+        QVERIFY(!Git::inspect(root).initialized);
+        QVERIFY(!Git::commit(root, "must not change parent").error.isEmpty());
+        qputenv("GIT_DIR", parent.filePath(".git").toUtf8());
+        qputenv("GIT_WORK_TREE", parent.path().toUtf8());
+        const auto initialized = Git::initialize(root);
+        qunsetenv("GIT_DIR");
+        qunsetenv("GIT_WORK_TREE");
+        okay(initialized);
+        QCOMPARE(git(parent.path(), {"rev-parse", "HEAD"}), ancestor);
+        QCOMPARE(git(root, {"show", "HEAD:note.md"}), "child update");
+        QVERIFY(!Git::commit(parent.path(), "avoid embedded repo").error.isEmpty());
+        QTemporaryDir linked;
+        QVERIFY(linked.isValid());
+        write(linked.filePath(".git"), "gitdir: " + root.toUtf8() + "/.git\n");
+        QVERIFY(!Git::initialize(linked.path()).error.isEmpty());
+    }
+
+    void ignorePreviouslyTrackedBackups() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto root = dir.path();
+        okay(Git::initialize(root));
+        const auto file = root + "/_backups/legacy.md";
+        write(file, "historical copy");
+        git(root, {"add", "-f", "--", "_backups/legacy.md"});
+        git(root, {"-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-m", "legacy"});
+        const auto legacy = Git::inspect(root).commits.first().id;
+        okay(Git::commit(root, "remove backups from index"));
+        QCOMPARE(git(root, {"ls-files"}), ".gitignore");
+        QCOMPARE(read(file), "historical copy");
+        write(file, "current copy");
+        okay(Git::restore(root, legacy));
+        QCOMPARE(read(file), "current copy");
+        QCOMPARE(git(root, {"ls-files"}), ".gitignore");
+    }
+
+    void recoverWithoutRewinding() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto root = dir.path();
+        write(root + "/.gitignore", "*.local\n");
+        write(root + "/note.md", "older");
+        write(root + "/folder/gone.md", "deleted later");
+        okay(Git::initialize(root));
+        const auto older = Git::inspect(root).commits.first().id;
+        write(root + "/note.md", "newer");
+        QVERIFY(QFile::remove(root + "/folder/gone.md"));
+        okay(Git::commit(root, "second"));
+        write(root + "/note.md", "in progress");
+        write(root + "/extra.md", "new file");
+        write(root + "/private.local", "leave alone");
+        write(root + "/_backups/copy.md", "leave here");
+        QVERIFY(!Git::restore(root, "HEAD~1").error.isEmpty());
+        const auto restored = Git::restore(root, older);
+        okay(restored);
+        QVERIFY(restored.workspaceChanged);
+        QCOMPARE(read(root + "/note.md"), "older");
+        QCOMPARE(read(root + "/folder/gone.md"), "deleted later");
+        QVERIFY(!QFileInfo::exists(root + "/extra.md"));
+        QCOMPARE(read(root + "/private.local"), "leave alone");
+        QCOMPARE(read(root + "/_backups/copy.md"), "leave here");
+        QCOMPARE(git(root, {"status", "--porcelain"}), "");
+        const auto commits = Git::inspect(root).commits;
+        QCOMPARE(commits.size(), 4);
+        QCOMPARE(commits[3].id, older);
+        QCOMPARE(commits[2].subject, "second");
+        QVERIFY(commits[1].subject.startsWith("Safety"));
+        okay(Git::restore(root, commits[1].id));
+        QCOMPARE(read(root + "/note.md"), "in progress");
+        QCOMPARE(read(root + "/extra.md"), "new file");
+    }
+
+    void refuseIgnoredCollision() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto root = dir.path();
+        write(root + "/local.md", "older");
+        okay(Git::initialize(root));
+        const auto older = Git::inspect(root).commits.first().id;
+        QVERIFY(QFile::remove(root + "/local.md"));
+        write(root + "/.gitignore", "local.md\n");
+        okay(Git::commit(root, "make local"));
+        write(root + "/local.md", "private");
+        const auto refused = Git::restore(root, older);
+        QVERIFY(!refused.error.isEmpty());
+        QVERIFY(!refused.workspaceChanged);
+        QCOMPARE(read(root + "/local.md"), "private");
+    }
+
+    void disableCommandsAndHooks() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto root = dir.path();
+        okay(Git::initialize(root));
+        const auto hook = root + "/.git/hooks/pre-commit";
+        write(hook, "#!/bin/sh\necho ran > hook.marker\nexit 1\n");
+        QVERIFY(QFile::setPermissions(hook, QFile::ReadOwner | QFile::ExeOwner | QFile::WriteOwner));
+        write(root + "/a.md", "commit");
+        okay(Git::commit(root, "hooks disabled"));
+        QVERIFY(!QFileInfo::exists(root + "/hook.marker"));
+        write(root + "/.gitattributes", "*.md filter=unsafe\n");
+        git(root, {"config", "filter.unsafe.clean", "echo running > filter.marker"});
+        write(root + "/a.md", "blocked");
+        QVERIFY(!Git::commit(root, "reject repository shell commands").error.isEmpty());
+        QVERIFY(!QFileInfo::exists(root + "/filter.marker"));
+    }
+
+    void approvedPushOnly() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto remote = dir.filePath("Local remote.git");
+        git(dir.path(), {"init", "--bare", "--initial-branch=main", "--template=", remote});
+        const auto root = dir.filePath("first");
+        write(root + "/note.md", "first");
+        okay(Git::initialize(root));
+        for (const auto *url : {"-f", "ext::false", "https://token@localhost/private",
+                                "ssh://name:pass@localhost/path", "relative/repo", "x\nx"})
+            QVERIFY(!Git::setOrigin(root, url).error.isEmpty());
+        okay(Git::setOrigin(root, remote));
+        QCOMPARE(Git::inspect(root).origin, remote);
+        QVERIFY(!Git::push(root, dir.filePath("unexpected")).error.isEmpty());
+        QVERIFY(git(remote, {"branch", "--list"}).isEmpty());
+        okay(Git::push(root, remote));
+        QCOMPARE(git(remote, {"show", "main:note.md"}), "first");
+        write(root + "/note.md", "next");
+        okay(Git::commit(root, "advance"));
+        git(root, {"config", "remote.origin.pushurl", dir.filePath("other.git")});
+        QVERIFY(!Git::push(root, remote).error.isEmpty());
+        git(root, {"config", "--unset", "remote.origin.pushurl"});
+        okay(Git::push(root, remote));
+        QCOMPARE(git(remote, {"show", "main:note.md"}), "next");
+        const auto other = dir.filePath("second");
+        write(other + "/note.md", "unrelated");
+        okay(Git::initialize(other));
+        okay(Git::setOrigin(other, remote));
+        QVERIFY(!Git::push(other, remote).error.isEmpty());
+        QCOMPARE(git(remote, {"show", "main:note.md"}), "next");
+        okay(Git::setOrigin(root, ""));
+        QVERIFY(Git::inspect(root).origin.isEmpty());
+        QVERIFY(!Git::push(root).error.isEmpty());
     }
 };
 QTEST_GUILESS_MAIN(GitTest)

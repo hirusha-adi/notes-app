@@ -181,11 +181,26 @@ class Repository {
         // records these as gitlinks, which cannot recover the actual notes.
         const auto entries = run(
             {"ls-files", "--stage", "--others", "--exclude-standard", "-z", "--", ".", excludeBackups});
+        QSet<QByteArray> checked;
         for (const auto &entry : entries.split('\0')) {
-            if (entry.endsWith('/') || entry.startsWith("160000 "))
-                throw Failure{"Move or ignore nested Git repositories before saving a snapshot."};
-            if (entry.contains(" 1\t") || entry.contains(" 2\t") || entry.contains(" 3\t"))
+            const auto separator = entry.indexOf('\t');
+            const bool tracked = (separator == 49 || separator == 73) && entry[6] == ' ';
+            if (tracked && entry[separator - 1] != '0')
                 throw Failure{"Resolve Git conflicts before saving a snapshot."};
+            const auto path = tracked ? entry.mid(separator + 1) : entry;
+            if (path.endsWith('/') || (tracked && entry.startsWith("160000 ")))
+                throw Failure{"Move or ignore nested Git repositories before saving a snapshot."};
+            // An existing tracked folder can have acquired its own repository
+            // since our last commit. Git does not flag that as a new gitlink.
+            for (auto end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) {
+                const auto parent = path.left(end);
+                if (checked.contains(parent))
+                    break;
+                checked.insert(parent);
+                const QFileInfo metadata(root + "/" + QString::fromUtf8(parent) + "/.git");
+                if (metadata.exists() || linked(metadata))
+                    throw Failure{"Move or ignore nested Git repositories before saving a snapshot."};
+            }
         }
     }
 
@@ -224,7 +239,10 @@ class Repository {
         // Restoring stages a specific tree. A second add-all could expose
         // previously ignored files if the historical .gitignore was different.
         if (!restored) {
-            run({"add", "--all", "--", ".", excludeBackups});
+            // A literal exclusion naming an ignored directory makes git add
+            // fail when that directory exists. Use anchored glob exclusions.
+            run({"add", "--all", "--", ".", ":(exclude,top,glob,icase)[_]backups",
+                 ":(exclude,top,glob,icase)[_]backups/**"});
             bool changed = false;
             run({"diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", "--"}, &changed);
             if (!changed)
