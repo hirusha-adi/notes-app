@@ -34,6 +34,11 @@ class Explorer : public QFrame {
     void renameRequested(QString path);
     void trashRequested(QString path);
     void workspaceRequested();
+    void newWorkspaceRequested();
+    void todayRequested();
+    void historyRequested();
+    void gitRequested();
+    void appearanceRequested();
     void settingsRequested();
     void helpRequested();
     void indexed();
@@ -57,7 +62,8 @@ class Explorer : public QFrame {
     QLineEdit *query;
     QLabel *progress;
     QListWidget *results, *pins;
-    QToolButton *profile, *filesTab, *searchTab;
+    QToolButton *profile, *bookmarksTab;
+    QLabel *noteCount;
     QHash<QString, QTreeWidgetItem *> items;
     QString scanRoot;
     bool again = false, reverse = false;

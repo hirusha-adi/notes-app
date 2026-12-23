@@ -2,7 +2,7 @@
 #include "Theme.h"
 #include "app/Diagnostics.h"
 #include <QBoxLayout>
-#include <QButtonGroup>
+#include <QDesktopServices>
 #include <QDir>
 #include <QLabel>
 #include <QLineEdit>
@@ -12,9 +12,73 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStackedWidget>
+#include <QStylePainter>
+#include <QUrl>
 #include <QtConcurrentRun>
 
 namespace {
+// A single native button owns the entire row, including its trailing hint.
+// Long workspace names elide before the chevron on narrow sidebars.
+class SidebarButton final : public QToolButton {
+  public:
+    SidebarButton(const QString &label, const QString &glyph, const QString &shortcut = {},
+                  bool primary = false, bool workspace = false)
+        : hint(shortcut), workspace(workspace) {
+        setAccessibleName(label);
+        setText(label);
+        setObjectName(workspace ? "workspace" : primary ? "newNote" : "sidebarAction");
+        setToolTip(shortcut.isEmpty() ? label : label + "  " + shortcut);
+        setFocusPolicy(Qt::TabFocus);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        const int size = workspace ? 29 : 17;
+        setFixedHeight(workspace ? 42 : primary ? 35 : 31);
+        setIconSize(QSize(size, size));
+        setIcon(workspace ? QIcon(":/vesper.svg") : Ui::icon(glyph, primary ? "@onAccent" : "", size));
+    }
+
+  protected:
+    void paintEvent(QPaintEvent *) override {
+        QStylePainter painter(this);
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        option.icon = {};
+        option.text = {};
+        painter.drawComplexControl(QStyle::CC_ToolButton, option);
+        const int iconSize = this->iconSize().width();
+        const int x = workspace ? 4 : 10;
+        icon().paint(&painter, QRect(x, (height() - iconSize) / 2, iconSize, iconSize), Qt::AlignCenter,
+                     QIcon::Normal, isChecked() ? QIcon::On : QIcon::Off);
+        const int left = x + iconSize + 10;
+        int right = width() - 10;
+        painter.setPen(palette().buttonText().color());
+        if (workspace) {
+            Ui::icon("chevrons-up-down", {}, 15)
+                .paint(&painter, right - 13, (height() - 15) / 2, 15, 15);
+            right -= 22;
+        } else if (!hint.isEmpty()) {
+            painter.save();
+            auto hintFont = font();
+            hintFont.setWeight(QFont::Medium);
+            hintFont.setPixelSize(11);
+            painter.setFont(hintFont);
+            const int w = painter.fontMetrics().horizontalAdvance(hint);
+            if (right - left - fontMetrics().horizontalAdvance(text()) > w + 12) {
+                painter.setOpacity(.70);
+                painter.drawText(QRect(right - w, 0, w, height()), Qt::AlignCenter, hint);
+                right -= w + 12;
+            }
+            painter.restore();
+        }
+        const QRect area(left, 0, qMax(0, right - left), height());
+        painter.drawText(area, Qt::AlignVCenter | Qt::AlignLeft,
+                         fontMetrics().elidedText(text(), Qt::ElideRight, area.width()));
+    }
+
+  private:
+    QString hint;
+    bool workspace;
+};
+
 class FileTree final : public QTreeWidget {
   protected:
     void mousePressEvent(QMouseEvent *event) override {
@@ -38,65 +102,92 @@ QString parentOf(const QString &path) {
 
 Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     setObjectName("side");
-    setMinimumWidth(165);
+    setMinimumWidth(194);
     setMaximumWidth(540);
     auto *col = new QVBoxLayout(this);
     col->setContentsMargins(0, 0, 0, 0);
     col->setSpacing(0);
-
-    auto *top = new QFrame;
-    top->setObjectName("nav");
-    top->setFixedHeight(40);
-    auto *nav = new QHBoxLayout(top);
-    nav->setContentsMargins(10, 4, 8, 4);
-    nav->setSpacing(4);
-    col->addWidget(top);
-    auto *group = new QButtonGroup(this);
+    auto *navigation = new QVBoxLayout;
+    navigation->setContentsMargins(12, 5, 12, 0);
+    navigation->setSpacing(4);
+    col->addLayout(navigation);
+    profile = new SidebarButton("Workspace", {}, {}, false, true);
+    navigation->addWidget(profile);
+    connect(profile, &QToolButton::clicked, this, [this] {
+        QMenu menu;
+        menu.addAction(Ui::icon("folder-open"), "Open workspace…", this, &Explorer::workspaceRequested);
+        menu.addAction(Ui::icon("folder-plus"), "New workspace…", this,
+                       &Explorer::newWorkspaceRequested);
+        menu.addSeparator();
+        menu.addAction(Ui::icon("files"), "Show workspace folder", this,
+                       [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(folder)); });
+        menu.exec(profile->mapToGlobal(QPoint(0, profile->height())));
+    });
+    navigation->addSpacing(6);
+    auto *actions = row(navigation);
+    actions->setSpacing(7);
+    auto *create = new SidebarButton("New note", "plus", "Ctrl+N", true);
+    create->setObjectName("newNote");
+    actions->addWidget(create, 1);
+    auto *folderButton = Ui::button("folder-plus", "New folder  Ctrl+Shift+N", 17);
+    folderButton->setObjectName("newFolder");
+    folderButton->setFixedSize(35, 35);
+    actions->addWidget(folderButton);
+    connect(create, &QToolButton::clicked, this, [this] { emit createRequested(selection(), false); });
+    connect(folderButton, &QToolButton::clicked, this,
+            [this] { emit createRequested(selection(), true); });
+    navigation->addSpacing(1);
+    query = new QLineEdit;
+    query->setObjectName("workspaceSearch");
+    query->setAccessibleName("Search workspace");
+    query->setPlaceholderText("Search notes");
+    query->setToolTip("Search files and contents  Ctrl+Shift+F");
+    query->addAction(Ui::icon("search", {}, 16), QLineEdit::LeadingPosition);
+    query->setClearButtonEnabled(true);
+    query->setFixedHeight(34);
+    query->setMaxLength(512);
+    navigation->addWidget(query);
+    navigation->addSpacing(2);
+    auto *today = new SidebarButton("Today's note", "calendar-days");
+    navigation->addWidget(today);
+    connect(today, &QToolButton::clicked, this, &Explorer::todayRequested);
+    bookmarksTab = new SidebarButton("Bookmarks", "bookmark");
+    bookmarksTab->setCheckable(true);
+    navigation->addWidget(bookmarksTab);
+    navigation->addSpacing(8);
+    auto *line = new QFrame;
+    line->setObjectName("rule");
+    line->setFixedHeight(1);
+    navigation->addWidget(line);
     stack = new QStackedWidget;
     col->addWidget(stack, 1);
-    auto tab = [&](QString name, QString tip) {
-        auto *b = Ui::button(name, tip);
-        group->addButton(b, group->buttons().size());
-        b->setCheckable(true);
-        nav->addWidget(b);
-        return b;
-    };
-    filesTab = tab("files", "Files");
-    searchTab = tab("search", "Search workspace  Ctrl+Shift+F");
-    tab("bookmark", "Bookmarks");
-    nav->addStretch();
-    filesTab->setChecked(true);
-    connect(group, &QButtonGroup::idClicked, this, [this](int i) {
-        stack->setCurrentIndex(i);
-        if (i == 1) {
-            query->setFocus();
-            query->selectAll();
-        }
-    });
-
     auto *files = new QWidget;
     auto *list = new QVBoxLayout(files);
-    list->setContentsMargins(7, 5, 7, 4);
+    list->setContentsMargins(8, 7, 8, 4);
     list->setSpacing(4);
     auto *tools = row(list);
+    tools->addSpacing(11);
+    auto *heading = new QLabel("FILES");
+    heading->setObjectName("category");
+    tools->addWidget(heading);
+    tools->addSpacing(5);
+    noteCount = new QLabel;
+    noteCount->setObjectName("count");
+    tools->addWidget(noteCount);
     tools->addStretch();
     auto tool = [&](QString name, QString tip, auto fn) {
-        auto *b = Ui::button(name, tip, 17);
+        auto *b = Ui::button(name, tip, 16);
         tools->addWidget(b);
         connect(b, &QToolButton::clicked, this, fn);
     };
-    tool("square-pen", "New note  Ctrl+N", [this] { emit createRequested(selection(), false); });
-    tool("folder-plus", "New folder  Ctrl+Shift+N", [this] { emit createRequested(selection(), true); });
     tool("arrow-down-a-z", "Reverse name order", [this] {
         reverse = !reverse;
         renderTree();
     });
     tool("chevrons-down-up", "Collapse all folders", [this] { tree->collapseAll(); });
-    tools->addStretch();
     tree = new FileTree;
     tree->setObjectName("files");
-    tree->setStyleSheet("QTreeView {selection-background-color:#262626;} QTreeView::item:selected "
-                        "{background:#3b3b3b;}");
+    tree->setIconSize({16, 16});
     tree->setHeaderHidden(true);
     tree->setIndentation(16);
     tree->setUniformRowHeights(true);
@@ -127,11 +218,7 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     connect(tree, &QTreeWidget::customContextMenuRequested, this, &Explorer::contextMenu);
     auto *searchPage = new QWidget;
     auto *searchLayout = new QVBoxLayout(searchPage);
-    query = new QLineEdit;
-    query->setPlaceholderText("Search files and contents");
-    query->setClearButtonEnabled(true);
-    query->setMaxLength(512);
-    searchLayout->addWidget(query);
+    searchLayout->setContentsMargins(10, 12, 10, 4);
     progress = new QLabel;
     progress->setObjectName("muted");
     searchLayout->addWidget(progress);
@@ -144,7 +231,11 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     connect(query, &QLineEdit::textChanged, this, [this] {
         stopSearch();
         results->clear();
-        delay.start();
+        bookmarksTab->setChecked(false);
+        const bool searching = !query->text().trimmed().isEmpty();
+        stack->setCurrentIndex(searching ? 1 : 0);
+        if (searching)
+            delay.start();
     });
     connect(stack, &QStackedWidget::currentChanged, this, [this](int index) {
         if (index != 1)
@@ -165,7 +256,25 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     };
     pins = new QListWidget;
     pins->setObjectName("bookmarks");
-    stack->addWidget(pins);
+    auto *favorites = new QWidget;
+    auto *bookmarksLayout = new QVBoxLayout(favorites);
+    bookmarksLayout->setContentsMargins(9, 10, 9, 4);
+    auto *bookmarksHeading = row(bookmarksLayout);
+    bookmarksHeading->addSpacing(10);
+    auto *pinned = new QLabel("BOOKMARKS");
+    pinned->setObjectName("category");
+    bookmarksHeading->addWidget(pinned);
+    bookmarksHeading->addStretch();
+    auto *close = Ui::button("x", "Show files  Ctrl+Shift+L", 15);
+    bookmarksHeading->addWidget(close);
+    bookmarksLayout->addWidget(pins);
+    stack->addWidget(favorites);
+    connect(close, &QToolButton::clicked, this, &Explorer::showFiles);
+    connect(bookmarksTab, &QToolButton::clicked, this, [this](bool checked) {
+        query->clear();
+        bookmarksTab->setChecked(checked);
+        stack->setCurrentIndex(checked ? 2 : 0);
+    });
     for (auto *view : {results, pins}) {
         view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         view->setTextElideMode(Qt::ElideMiddle);
@@ -174,22 +283,26 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     }
     auto *bottom = new QFrame;
     bottom->setObjectName("profile");
-    auto *bar = new QHBoxLayout(bottom);
-    bar->setContentsMargins(7, 6, 6, 6);
-    bar->setSpacing(1);
-    profile = Ui::button("chevrons-up-down", "Open another workspace  Ctrl+Shift+O", 16);
-    profile->setMaximumWidth(QWIDGETSIZE_MAX);
-    profile->setMinimumWidth(34);
-    profile->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    profile->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    profile->setStyleSheet("font-weight:600; color:#d2d2d2;");
-    auto *help = Ui::button("circle-help", "Keyboard shortcuts");
-    auto *settings = Ui::button("settings", "Settings  Ctrl+,");
-    bar->addWidget(profile, 1);
+    auto *footer = new QVBoxLayout(bottom);
+    footer->setContentsMargins(10, 7, 10, 9);
+    footer->setSpacing(2);
+    auto *history = new SidebarButton("Backups", "history");
+    history->setObjectName("historyButton");
+    footer->addWidget(history);
+    auto *git = new SidebarButton("Git history", "git");
+    footer->addWidget(git);
+    auto *bar = row(footer);
+    auto *settings = new SidebarButton("Settings", "settings");
+    settings->setToolTip("Settings  Ctrl+,");
+    bar->addWidget(settings, 1);
+    auto *appearance = Ui::button("palette", "Appearance", 17);
+    auto *help = Ui::button("circle-help", "Keyboard shortcuts  F1", 17);
+    bar->addWidget(appearance);
     bar->addWidget(help);
-    bar->addWidget(settings);
     col->addWidget(bottom);
-    connect(profile, &QToolButton::clicked, this, &Explorer::workspaceRequested);
+    connect(history, &QToolButton::clicked, this, &Explorer::historyRequested);
+    connect(git, &QToolButton::clicked, this, &Explorer::gitRequested);
+    connect(appearance, &QToolButton::clicked, this, &Explorer::appearanceRequested);
     connect(settings, &QToolButton::clicked, this, &Explorer::settingsRequested);
     connect(help, &QToolButton::clicked, this, &Explorer::helpRequested);
     connect(&scanner, &QFutureWatcherBase::finished, this, [this] {
@@ -269,7 +382,8 @@ void Explorer::setRoot(const QString &path) {
     search();
     showFiles();
     profile->setText(QDir(folder).dirName());
-    profile->setToolTip(folder + "\nOpen another workspace  Ctrl+Shift+O");
+    profile->setToolTip(folder + "\nWorkspace options");
+    noteCount->clear();
     key = "bookmarks/" + QString::fromLatin1(folder.toUtf8().toBase64(QByteArray::Base64UrlEncoding));
     bookmarks = QSettings().value(key).toStringList();
     renderBookmarks();
@@ -285,6 +399,7 @@ void Explorer::refresh() {
 }
 
 void Explorer::renderTree() {
+    noteCount->setText(QLocale().toString(index.notes.size()));
     // Rebuilding the tree temporarily clears Qt's selection.
     const QSignalBlocker blocker(tree);
     QSet<QString> expanded;
@@ -298,6 +413,7 @@ void Explorer::renderTree() {
         auto *parent = items.value(parentOf(path), tree->invisibleRootItem());
         auto *item = new QTreeWidgetItem;
         item->setText(0, dir ? path.section('/', -1) : noteLabel(path));
+        item->setIcon(0, dir ? Ui::icon("folder", "@accent", 16) : Ui::icon("file-text", "@faint", 16));
         item->setToolTip(0, path);
         item->setData(0, Qt::UserRole, path);
         item->setData(0, Qt::UserRole + 1, dir);
@@ -352,8 +468,15 @@ void Explorer::contextMenu(QPoint pos) {
     menu.exec(tree->viewport()->mapToGlobal(pos));
 }
 
-void Explorer::showFiles() { filesTab->click(); }
-void Explorer::showSearch() { searchTab->click(); }
+void Explorer::showFiles() {
+    query->clear();
+    bookmarksTab->setChecked(false);
+    stack->setCurrentIndex(0);
+}
+void Explorer::showSearch() {
+    query->setFocus();
+    query->selectAll();
+}
 bool Explorer::bookmarked(const QString &path) const {
     return bookmarks.contains(Vault::relative(folder, path));
 }
@@ -383,7 +506,7 @@ void Explorer::renderBookmarks() {
     QSettings().setValue(key, bookmarks);
     pins->clear();
     for (const auto &name : bookmarks) {
-        auto *item = new QListWidgetItem(Ui::icon("bookmark", "#b299ff", 15), noteLabel(name), pins);
+        auto *item = new QListWidgetItem(Ui::icon("bookmark", "@accent", 15), noteLabel(name), pins);
         item->setData(Qt::UserRole, name);
         item->setToolTip(name);
     }
@@ -415,7 +538,7 @@ void Explorer::search() {
     connect(finder, &QFutureWatcherBase::resultReadyAt, this, [this, term](int n) {
         const auto hit = finder->resultAt(n);
         auto *item = new QListWidgetItem(
-            Ui::icon(hit.snippet.isEmpty() ? "file-text" : "text-search", "#999999", 15),
+            Ui::icon(hit.snippet.isEmpty() ? "file-text" : "text-search", "@faint", 15),
             hitLabel(hit.relative, hit.snippet), results);
         item->setToolTip(hit.relative + "\n" + hit.snippet);
         item->setData(Qt::UserRole, hit.relative);
