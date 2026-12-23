@@ -8,6 +8,8 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QInputDialog>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
@@ -287,6 +289,52 @@ class WorkspaceTest : public QObject {
         QCOMPARE(w.active()->mode(), NotePane::MarkdownOnly);
         QVERIFY(!w.active()->editor()->isReadOnly());
         QVERIFY(w.close());
+    }
+
+    void workspaceNavigation() {
+        QTemporaryDir vault;
+        const auto path = vault.filePath("Notebook.md");
+        writeFile(path, "# Home\n\nA distinctive phrase");
+        Window window(path);
+        auto *files = window.explorer();
+        files->show();
+        window.resize(640, 430);
+        QVERIFY(showForShortcuts(window));
+        QTRY_COMPARE(files->notes().size(), 1);
+        auto *tree = files->findChild<QTreeWidget *>("files");
+        auto *query = files->findChild<QLineEdit *>("workspaceSearch");
+        auto *hits = files->findChild<QListWidget *>("searchResults");
+        auto *pins = files->findChild<QListWidget *>("bookmarks");
+        QVERIFY(tree && query && hits && pins);
+        QVERIFY(tree->isVisible());
+        QToolButton *bookmark = nullptr, *live = nullptr;
+        for (auto *button : window.findChildren<QToolButton *>()) {
+            if (button->accessibleName() == "Bookmarks")
+                bookmark = button;
+            if (button->accessibleName() == "Live Preview")
+                live = button;
+        }
+        QVERIFY(live && bookmark);
+        QVERIFY(live->isChecked());
+        live->click();
+        QVERIFY(live->isChecked());
+        QCOMPARE(window.active()->mode(), NotePane::Live);
+        files->setBookmark(path, true);
+        bookmark->click();
+        QVERIFY(pins->isVisible() && bookmark->isChecked());
+        QCOMPARE(pins->item(0)->text(), "Notebook.md");
+        QTest::keyClick(&window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(query->hasFocus());
+        QTest::keyClicks(query, "distinctive");
+        QVERIFY(hits->isVisible() && !bookmark->isChecked());
+        QTRY_COMPARE(hits->count(), 1);
+        QCOMPARE(hits->item(0)->data(Qt::UserRole).toString(), "Notebook.md");
+        query->clear();
+        QVERIFY(tree->isVisible());
+        window.resize(1024, 750);
+        QCoreApplication::processEvents();
+        QVERIFY(bookmark->isVisible() && tree->isVisible());
+        QVERIFY(window.close());
     }
 
     void visibleTabs() {
