@@ -82,7 +82,7 @@ class EditorTest : public QObject {
     void checkboxAndLinks() {
         Editor editor;
         editor.resize(800, 500);
-        editor.setPlainText("Header\n- [ ] task\n[[Target|Alias]]\n[Docs](https://example.com)");
+        editor.setPlainText("Header\n- [ ] task\n**[[Target|Alias]]**\n[Docs](https://example.com)");
         editor.show();
         editor.grab();
         auto row = [&editor](int n) {
@@ -147,7 +147,12 @@ class EditorTest : public QObject {
         QVERIFY(image.save(path));
         QMimeData data;
         data.setUrls({QUrl::fromLocalFile(path)});
-        QDragEnterEvent drag(QPoint(10, 10), Qt::CopyAction, &data, Qt::LeftButton, {});
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+        const QPointF dragPosition(10, 10);
+#else
+        const QPoint dragPosition(10, 10);
+#endif
+        QDragEnterEvent drag(dragPosition, Qt::CopyAction, &data, Qt::LeftButton, {});
         QApplication::sendEvent(editor.viewport(), &drag);
         QVERIFY(drag.isAccepted());
         QDropEvent drop({10, 10}, Qt::CopyAction, &data, Qt::LeftButton, {});

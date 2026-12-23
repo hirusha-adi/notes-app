@@ -50,7 +50,8 @@ void formatCode(Formats &formats, const QString &line, bool fence) {
     }
 }
 
-void formatInline(Formats &formats, const QString &line, bool hide, int start) {
+void formatInline(Formats &formats, const QString &line, bool hide, int start, int offset = 0,
+                  int depth = 0) {
     if (line.size() > 16384)
         return;
     static const QRegularExpression tokens(
@@ -60,7 +61,7 @@ void formatInline(Formats &formats, const QString &line, bool hide, int start) {
     while (matches.hasNext()) {
         const auto match = matches.next();
         const auto token = match.capturedView();
-        const int pos = match.capturedStart();
+        const int pos = offset + match.capturedStart();
         const int length = token.size();
         int left = 1, right = 1;
         QTextCharFormat format;
@@ -74,7 +75,7 @@ void formatInline(Formats &formats, const QString &line, bool hide, int start) {
             format.setBackground(QColor("#362d4b"));
         } else if (token.startsWith(u'[') || token.startsWith(u'!')) {
             QString target;
-            if (token.startsWith(u"[[")) {
+            if (token.startsWith(u"[[") && token.endsWith(u"]]")) {
                 const auto wiki = token.sliced(2, length - 4);
                 const int pipe = wiki.indexOf('|');
                 left = pipe < 0 ? 2 : 3 + pipe;
@@ -111,7 +112,15 @@ void formatInline(Formats &formats, const QString &line, bool hide, int start) {
             formats.append({pos, left, delimiter});
         if (right)
             formats.append({pos + length - right, right, delimiter});
-        formats.append({pos + left, length - left - right, format});
+        const int body = length - left - right;
+        if (body <= 0)
+            continue;
+        formats.append({pos + left, body, format});
+        // Nested markup such as **[[Agenda]]** should still be interactive.
+        // Keep code spans and link targets literal.
+        if (depth < 3 && left && !format.isAnchor() && !token.startsWith(u'`')) {
+            formatInline(formats, token.sliced(left, body).toString(), hide, 0, pos + left, depth + 1);
+        }
     }
 }
 

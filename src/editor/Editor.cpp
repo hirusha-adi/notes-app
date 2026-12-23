@@ -151,7 +151,14 @@ void Editor::paintEvent(QPaintEvent *event) {
         const auto height = blockBoundingRect(block).height();
         const QRectF area(margin, y, viewport()->width() - 2 * margin, height);
         const auto *style = MarkdownLayout::data(block);
-        if (style && style->image) {
+        if (style && (style->fence || style->code)) {
+            // Fill gaps between syntax runs without painting over the glyphs,
+            // caret, or selection that QPlainTextEdit has already drawn.
+            painter.save();
+            painter.setCompositionMode(QPainter::CompositionMode_Lighten);
+            painter.fillRect(area.adjusted(-7, 0, 7, 0), QColor("#29292d"));
+            painter.restore();
+        } else if (style && style->image) {
             paintImage(painter, block, area);
         } else if (style && style->marker != MarkdownBlock::None && block.layout()->lineCount()) {
             const auto line = block.layout()->lineAt(0);
