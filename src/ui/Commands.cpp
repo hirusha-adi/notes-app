@@ -94,6 +94,8 @@ void Window::registerCommands() {
     command("Keyboard shortcuts", "F1", [this] { help(); });
     new QShortcut(QKeySequence("Ctrl+P"), this, [this] { choose(true); });
     new QShortcut(QKeySequence("Escape"), this, [this] {
+        if (active())
+            active()->cancelSearch();
         if (findPanel->isVisible())
             findPanel->hide();
         if (active())

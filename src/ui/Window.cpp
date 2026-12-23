@@ -259,12 +259,18 @@ QWidget *Window::findBar() {
     findText->setFixedWidth(210);
     bar->addWidget(findText);
     connect(findText, &QLineEdit::returnPressed, this, [this] { doFind(false); });
-    connect(findText, &QLineEdit::textEdited, this, [this] { findStatus->clear(); });
+    connect(findText, &QLineEdit::textEdited, this, [this] {
+        if (active())
+            active()->cancelSearch();
+        findStatus->clear();
+    });
     tool(bar, "chevron-up", "Previous match", [this] { doFind(true); }, 16);
     tool(bar, "chevron-down", "Next match", [this] { doFind(false); }, 16);
     tool(
         bar, "x", "Close find  Esc",
         [this] {
+            if (active())
+                active()->cancelSearch();
             findPanel->hide();
             if (active())
                 active()->focusText();
@@ -385,5 +391,5 @@ void Window::showFind() {
 }
 void Window::doFind(bool backward) {
     if (active())
-        findStatus->setText(active()->find(findText->text(), backward) ? "" : "No match");
+        active()->findNext(findText->text(), backward);
 }

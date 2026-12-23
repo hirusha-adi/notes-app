@@ -68,7 +68,10 @@ void Window::openNote(const QString &path, qint64 offset, const QString &term) {
 void Window::activate(int index) {
     if (restoring)
         return;
+    if (active())
+        active()->cancelSearch();
     findPanel->hide();
+    findStatus->clear();
     if (index < 0) {
         documents->setCurrentWidget(empty);
         files->reveal({});
@@ -95,6 +98,10 @@ void Window::activate(int index) {
         documents->addWidget(pane);
         connect(pane, &NotePane::linkActivated, this, &Window::followLink);
         connect(pane, &NotePane::errorOccurred, this, &Window::notify);
+        connect(pane, &NotePane::findStatus, this, [this, pane](const QString &status) {
+            if (active() == pane)
+                findStatus->setText(status);
+        });
         connect(pane, &NotePane::changed, this, [this, pane] {
             if (active() == pane)
                 updateStatus();

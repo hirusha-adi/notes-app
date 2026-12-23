@@ -142,6 +142,15 @@ class WorkspaceTest : public QObject {
         QVERIFY(pane->start() >= 2 * NoteFile::PageBytes);
         position->setValue(0);
         QCOMPARE(pane->start(), 0);
+        pane->findNext("PAGE TWO");
+        QTRY_COMPARE(pane->editor()->textCursor().selectedText(), QString("PAGE TWO"));
+        QVERIFY(pane->start() > 0);
+        position->setValue(10000);
+        pane->findNext("PAGE TWO", true);
+        QTRY_COMPARE(pane->editor()->textCursor().selectedText(), QString("PAGE TWO"));
+        pane->findNext("not here");
+        pane->editor()->insertPlainText("EDITED");
+        QVERIFY(pane->markdown().contains("EDITED"));
         w.close();
     }
     void closeDuringImport() {

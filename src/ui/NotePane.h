@@ -16,6 +16,7 @@ class NotePane final : public QWidget {
   public:
     enum Mode { Live, Source, Read };
     NotePane(QString root, QString path, QWidget *parent = nullptr);
+    ~NotePane() override;
     bool load(qint64 offset = 0);
     void checkExternal();
     bool flush();
@@ -31,7 +32,8 @@ class NotePane final : public QWidget {
     void navigate(bool forward);
     void goToOffset(qint64 offset, const QString &term);
     void goToLine(int line, QString title);
-    bool find(const QString &term, bool backward = false);
+    void findNext(const QString &term, bool backward = false);
+    void cancelSearch();
     QString status() const;
     QString statistics() const;
     void reload();
@@ -40,8 +42,10 @@ class NotePane final : public QWidget {
     void contentSettled();
     void linkActivated(QString target);
     void errorOccurred(QString text);
+    void findStatus(QString text);
 
   private:
+    bool find(const QString &term, bool backward = false, bool wrap = true);
     void apply(const NoteFile &next);
     void updateNavigation();
     void schedule();
@@ -58,6 +62,7 @@ class NotePane final : public QWidget {
     QSlider *position;
     QToolButton *prev, *next;
     QTimer debounce;
+    QFutureWatcher<NoteFile> *searcher = nullptr;
     QFutureWatcher<NoteFile> *writer = nullptr;
     bool modified = false, loading = false, valid = false;
     int revision = 0, written = 0;

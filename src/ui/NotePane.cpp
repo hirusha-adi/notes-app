@@ -85,6 +85,11 @@ NotePane::NotePane(QString workspace, QString path, QWidget *parent)
     setFocusProxy(edit);
 }
 
+NotePane::~NotePane() {
+    if (searcher)
+        searcher->cancel();
+}
+
 QString NotePane::markdown() const {
     return edit->document()->toRawText().replace(QChar::ParagraphSeparator, '\n');
 }
@@ -92,6 +97,7 @@ QString NotePane::markdown() const {
 void NotePane::schedule() {
     if (loading || !valid)
         return;
+    cancelSearch();
     ++revision;
     modified = true;
     debounce.start(file.paged() ? 1800 : 650);
@@ -119,6 +125,7 @@ bool NotePane::load(qint64 offset) {
 }
 
 void NotePane::apply(const NoteFile &fresh) {
+    cancelSearch();
     loading = true;
     file = fresh;
     edit->setPlainText(file.text);
@@ -284,6 +291,7 @@ NotePane::Mode NotePane::mode() const {
 void NotePane::setMode(Mode mode) {
     if (this->mode() == mode)
         return;
+    cancelSearch();
     if (mode == Read) {
         edit->finishImports();
         read->render(root, file.path, markdown());
@@ -327,14 +335,89 @@ void NotePane::goToLine(int line, QString title) {
     focusText();
 }
 
-bool NotePane::find(const QString &term, bool backward) {
+void NotePane::cancelSearch() {
+    if (!searcher)
+        return;
+    searcher->disconnect(this);
+    searcher->cancel();
+    searcher->deleteLater();
+    searcher = nullptr;
+    emit findStatus({});
+}
+
+void NotePane::findNext(const QString &term, bool backward) {
+    cancelSearch();
+    if (find(term, backward, !file.paged())) {
+        emit findStatus({});
+        return;
+    }
+    if (!file.paged()) {
+        emit findStatus(tr("No match"));
+        return;
+    }
+    if (!flush())
+        return;
+    emit findStatus(tr("Searching…"));
+    searcher = new QFutureWatcher<NoteFile>(this);
+    connect(searcher, &QFutureWatcherBase::finished, this, [this, term, backward] {
+        const auto match = searcher->result();
+        searcher->deleteLater();
+        searcher = nullptr;
+        if (edit->hasPendingImports()) {
+            emit findStatus({});
+            return;
+        }
+        if (!match.error.isEmpty() || file.changedOnDisk()) {
+            emit findStatus(tr("Check file"));
+            return;
+        }
+        if (!match.path.isEmpty()) {
+            apply(match);
+            if (backward) {
+                if (mode() == Read)
+                    read->moveCursor(QTextCursor::End);
+                else
+                    edit->moveCursor(QTextCursor::End);
+            }
+        }
+        emit findStatus(find(term, backward) ? QString() : tr("No match"));
+    });
+    // Inspect other pages in the worker, wrapping once. A new search, edit,
+    // navigation or tab change cancels the job before it can replace the view.
+    searcher->setFuture(QtConcurrent::run([first = file, term, backward](QPromise<NoteFile> &result) {
+        auto cursor = backward ? first.start : first.end;
+        bool wrapped = false;
+        while (!result.isCanceled()) {
+            if ((backward && cursor == 0) || (!backward && cursor == first.size)) {
+                if (wrapped)
+                    break;
+                wrapped = true;
+                cursor = backward ? first.size : 0;
+            }
+            if (wrapped && (backward ? cursor <= first.end : cursor >= first.start))
+                break;
+            const auto page = NoteFile::load(first.path, backward ? cursor - 1 : cursor);
+            if (!page.error.isEmpty() || page.text.contains(term, Qt::CaseInsensitive)) {
+                result.addResult(page);
+                return;
+            }
+            const auto next = backward ? page.start : page.end;
+            if (next == cursor || page.size != first.size)
+                break;
+            cursor = next;
+        }
+        result.addResult(NoteFile{});
+    }));
+}
+
+bool NotePane::find(const QString &term, bool backward, bool wrap) {
     if (term.isEmpty())
         return true;
     auto inView = [&](auto *view) {
         auto flags = backward ? QTextDocument::FindBackward : QTextDocument::FindFlags{};
         auto cursor = view->textCursor();
         auto match = view->document()->find(term, cursor, flags);
-        if (match.isNull()) {
+        if (wrap && match.isNull()) {
             cursor.movePosition(backward ? QTextCursor::End : QTextCursor::Start);
             match = view->document()->find(term, cursor, flags);
         }
