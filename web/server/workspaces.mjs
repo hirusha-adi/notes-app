@@ -47,6 +47,8 @@ export class Workspaces {
     this.pending = new Map()
     this.saves = new Map()
     this.retry = new Map()
+    this.reviewed = new Map()
+    this.nextCheck = new Map()
     this.localRemotes = options.localRemotes // only when explicitly configured for integration tests
   }
 
@@ -100,19 +102,28 @@ export class Workspaces {
 
   async context(name) {
     const root = await directory(join(this.data, name))
-    const metadata = await stat(join(root,'.git'))
-    if (!metadata) await core(root, 'initialize')
-    else expect(metadata.isDirectory(), 'Each workspace must be a standalone Git repository.')
+    let metadata = await stat(join(root,'.git'))
+    if (!metadata) {
+      await core(root, 'initialize')
+      metadata = await stat(join(root,'.git'))
+    }
+    expect(metadata?.isDirectory(), 'Each workspace must be a standalone Git repository.')
     const { settings, revision } = await config(root)
     const stateFile = join(this.private, hash(name) + '.json')
-    const { data: state } = await jsonFile(stateFile)
+    // A checkout replaced under the same folder name must never inherit
+    // another repository's upload consent, push dates or timers.
+    const identity = metadata.ino + ':' + metadata.birthtimeMs
+    const stored = (await jsonFile(stateFile)).data
+    const state = stored.identity === identity ? stored : {}
     const save = async changes => {
       Object.assign(state, changes)
       await atomic(stateFile, JSON.stringify(state))
     }
-    if (!state.since) {
+    if (!state.since || this.reviewed.get(name) !== identity) {
       const repo = await core(root,'detect')
-      await save({ since: Date.now(), needsReview: repo.dirty })
+      await save({ identity, since: state.since || Date.now(), needsReview: repo.dirty })
+      this.reviewed.set(name,identity)
+      this.nextCheck.set(name,Date.now()+60000)
     }
     return { name, root, settings, revision, state, save }
   }
@@ -186,11 +197,12 @@ export class Workspaces {
     if (['verify','deleteBackup','restoreBackup','restoreCommit'].includes(operation)) {
       const result = await core(root, operation, { arg })
       if (operation === 'restoreBackup') this.changed(ctx.name)
+      if (operation === 'restoreCommit') await save({ managed: true, needsReview: false, commitError: '' })
       return result
     }
     if (operation === 'commit') {
       const result = await core(root,'commit',{ arg: arg.trim() || message() })
-      await save({ needsReview: false, commitError: '' })
+      await save({ managed: true, needsReview: false, commitError: '' })
       return result
     }
     if (operation === 'setOrigin') {
@@ -207,7 +219,7 @@ export class Workspaces {
     if (operation === 'pull') return core(root,'pull',{ arg })
     await core(root, scheduled ? 'autoCommit' : 'commit', { arg: message() })
     const result = await core(root, 'push', { arg })
-    await save({ lastPush: Date.now(), pushedOrigin: arg, needsReview: false, pushError: '', commitError: '' })
+    await save({ lastPush: Date.now(), managed: true, needsReview: false, pushError: '', commitError: '' })
     return result
   }
 
@@ -260,15 +272,15 @@ export class Workspaces {
     })
   }
 
+  async autoCommit({ root, settings, save, state }) {
+    if (settings['git/autoCommit'] === false || state.needsReview) return
+    try {
+      await core(root,'autoCommit',{arg:message()})
+      if (!state.managed || state.commitError) await save({ managed: true, commitError: '' })
+    } catch (err) { await save({ commitError: err.message }) }
+  }
   async commit(name) {
-    return this.serial(name, async () => {
-      const { root, settings, save, state } = await this.context(name)
-      if (settings['git/autoCommit'] === false || state.needsReview) return
-      try {
-        await core(root,'autoCommit',{arg:message()})
-        if (state.commitError) await save({ commitError: '' })
-      } catch (err) { await save({ commitError: err.message }) }
-    })
+    return this.serial(name, async () => this.autoCommit(await this.context(name)))
   }
   changed(name) {
     clearTimeout(this.saves.get(name))
@@ -283,6 +295,10 @@ export class Workspaces {
       try {
         await this.serial(name, async () => {
           const ctx = await this.context(name)
+          if (ctx.state.managed && !this.saves.has(name) && now >= this.nextCheck.get(name)) {
+            this.nextCheck.set(name,now+60000)
+            await this.autoCommit(ctx)
+          }
           const { nextBackup, nextPush } = this.schedule(ctx)
           for (const [time,action,key] of [[nextBackup,'automatic','backupError'],[nextPush,'push','pushError']]) {
             if (!time || Date.parse(time) > now || action === 'push' && ctx.state.needsReview) continue
