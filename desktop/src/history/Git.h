@@ -30,6 +30,6 @@ Result commit(const QString &root, const QString &subject);
 Result commitAutomatic(const QString &root, const QString &subject);
 Result restore(const QString &root, const QString &id);
 Result setOrigin(const QString &root, const QString &url);
-Result pull(const QString &root, const QString &expectedOrigin);
-Result push(const QString &root, const QString &expectedOrigin = {});
+Result pull(const QString &root, const QString &expectedOrigin, bool githubHttps = false);
+Result push(const QString &root, const QString &expectedOrigin = {}, bool githubHttps = false);
 } // namespace Git

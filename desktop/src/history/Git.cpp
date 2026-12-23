@@ -500,6 +500,27 @@ Result setOrigin(const QString &root, const QString &url) {
 }
 
 namespace {
+// Container builds can authenticate GitHub with an HTTPS credential helper.
+// Keep the saved origin for consent, validation and remote-tracking refs.
+QString transferUrl(const Repository &repo, const QString &origin, bool githubHttps) {
+    if (!githubHttps)
+        return origin;
+    static const QRegularExpression github(
+        R"(\A(?:git@github\.com:|ssh://git@github\.com/)([a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9._-]+)\z)");
+    const auto match = github.match(origin);
+    if (!match.hasMatch() || origin.endsWith("/.") || origin.endsWith("/.."))
+        return origin;
+    const QString url = "https://github.com/" + match.captured(1);
+    const QString alias = "vesper-" + QUuid::createUuid().toString(QUuid::Id128);
+    for (const auto &mode : {QString("--push"), QString("--all")})
+        if (repo.run({"-c", "remote." + alias + ".url=" + url, "remote", "get-url", mode, alias})
+                .trimmed() != url.toUtf8())
+            throw Failure{"Git rewrites the GitHub HTTPS destination. Check your Git settings."};
+    if (repo.run({"remote"}).split('\n').contains(url.toUtf8()))
+        throw Failure{"A Git remote name conflicts with the GitHub HTTPS destination."};
+    return url;
+}
+
 struct TrackingBranch {
     QString ref;
     QString id;
@@ -541,7 +562,7 @@ void updateTracking(const Repository &repo, const QString &origin, const QString
 }
 } // namespace
 
-Result push(const QString &root, const QString &expectedOrigin) {
+Result push(const QString &root, const QString &expectedOrigin, bool githubHttps) {
     return execute(root, [&](Repository &repo, Result &result) {
         const auto branch = repo.branch();
         const auto origin = repo.config("remote.origin.url", true);
@@ -563,18 +584,19 @@ Result push(const QString &root, const QString &expectedOrigin) {
             throw Failure{"This branch's history includes _backups. Review the history in Git "
                           "before sharing it."};
         repo.checkLocalDestination(origin);
+        const auto url = transferUrl(repo, origin, githubHttps);
         const QString ref = "refs/heads/" + branch;
         const auto before = trackingBranch(repo, origin, branch);
         repo.environment.insert("GIT_ALLOW_PROTOCOL", "file:https:ssh");
         repo.run({"push", "--porcelain", "--no-force", "--no-verify", "--no-follow-tags",
-                  "--recurse-submodules=no", "--no-signed", "--", origin, tip + ":" + ref});
+                  "--recurse-submodules=no", "--no-signed", "--", url, tip + ":" + ref});
         result.message = "Branch pushed to origin.";
         result.origin = origin;
         updateTracking(repo, origin, branch, before, tip, result);
     });
 }
 
-Result pull(const QString &root, const QString &expectedOrigin) {
+Result pull(const QString &root, const QString &expectedOrigin, bool githubHttps) {
     return execute(root, [&](Repository &repo, Result &result) {
         repo.describe(result);
         const auto origin = result.origin;
@@ -585,6 +607,7 @@ Result pull(const QString &root, const QString &expectedOrigin) {
             repo.run({"remote"}).split('\n').contains(origin.toUtf8()))
             throw Failure{"Review the remote in Git settings before pulling."};
         repo.checkLocalDestination(origin);
+        const auto url = transferUrl(repo, origin, githubHttps);
         const auto tip = QString::fromLatin1(repo.head());
         const auto checkClean = [&] {
             repo.checkWorkspace();
@@ -614,7 +637,7 @@ Result pull(const QString &root, const QString &expectedOrigin) {
                          "-c", "core.protectHFS=true",   "-c", "merge.autoStash=false"};
         repo.environment.insert("GIT_ALLOW_PROTOCOL", "file:https:ssh");
         repo.run({"fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance",
-                  "--no-write-fetch-head", "--", origin, "refs/heads/" + branch + ":" + incoming});
+                  "--no-write-fetch-head", "--", url, "refs/heads/" + branch + ":" + incoming});
         repo.environment.insert("GIT_ALLOW_PROTOCOL", "");
         const auto id =
             QString::fromLatin1(repo.run({"rev-parse", "--verify", incoming + "^{commit}"}).trimmed());
