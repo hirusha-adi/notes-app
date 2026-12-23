@@ -350,6 +350,7 @@ Reader::Reader(QWidget *parent) : QTextBrowser(parent), images(new ReaderImages(
     setOpenLinks(false);
     setOpenExternalLinks(false);
     setReadOnly(true);
+    setCursorWidth(0);
     setUndoRedoEnabled(false);
     setAcceptDrops(false);
     setTextInteractionFlags(Qt::TextBrowserInteraction | Qt::TextSelectableByKeyboard);

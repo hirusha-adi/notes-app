@@ -114,12 +114,25 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     query->setClearButtonEnabled(true);
     query->setMaxLength(512);
     searchLayout->addWidget(query);
+    progress = new QLabel;
+    progress->setObjectName("muted");
+    searchLayout->addWidget(progress);
     results = new QListWidget;
     searchLayout->addWidget(results);
     stack->addWidget(searchPage);
     delay.setSingleShot(true);
     delay.setInterval(230);
-    connect(query, &QLineEdit::textChanged, this, [this] { delay.start(); });
+    connect(query, &QLineEdit::textChanged, this, [this] {
+        stopSearch();
+        results->clear();
+        delay.start();
+    });
+    connect(stack, &QStackedWidget::currentChanged, this, [this](int index) {
+        if (index != 1)
+            stopSearch();
+        else if (!query->text().isEmpty())
+            delay.start();
+    });
     connect(&delay, &QTimer::timeout, this, &Explorer::search);
     connect(query, &QLineEdit::returnPressed, this, [this] {
         if (results->count() && results->item(0)->data(Qt::UserRole).isValid())
@@ -312,23 +325,33 @@ void Explorer::renderBookmarks() {
         pins->addItem("No bookmarks yet");
 }
 
-void Explorer::search() {
+void Explorer::stopSearch() {
+    delay.stop();
+    progress->hide();
     if (finder) {
         finder->cancel();
         finder->disconnect(this);
         finder->deleteLater();
         finder = nullptr;
     }
+}
+void Explorer::search() {
+    stopSearch();
     results->clear();
+    if (stack->currentIndex() != 1)
+        return;
     const auto term = query->text().trimmed();
     if (term.isEmpty())
         return;
+    progress->setText("Searching…");
+    progress->show();
     finder = new QFutureWatcher<Vault::Hit>(this);
     connect(finder, &QFutureWatcherBase::resultReadyAt, this, [this, term](int n) {
         const auto hit = finder->resultAt(n);
         auto *item = new QListWidgetItem(
             Ui::icon(hit.snippet.isEmpty() ? "file-text" : "text-search", "#999999", 15),
-            hit.snippet.isEmpty() ? Vault::title(hit.relative) : hit.snippet, results);
+            hit.snippet.isEmpty() ? hit.relative : Vault::title(hit.relative) + " — " + hit.snippet,
+            results);
         item->setToolTip(hit.relative + "\n" + hit.snippet);
         item->setData(Qt::UserRole, hit.relative);
         item->setData(Qt::UserRole + 1, hit.offset);
@@ -336,10 +359,11 @@ void Explorer::search() {
             item->setData(Qt::UserRole + 2, term);
     });
     connect(finder, &QFutureWatcherBase::finished, this, [this] {
-        if (!results->count())
-            results->addItem("No matches");
-        else if (results->count() >= 200)
-            results->addItem("First 200 matches");
+        auto count = results->count();
+        progress->setText(!count         ? tr("No matches")
+                          : count >= 200 ? tr("First 200 matches")
+                          : count == 1   ? tr("1 match")
+                                         : tr("%1 matches").arg(count));
     });
     finder->setFuture(QtConcurrent::run(Vault::search, folder, index.notes, term));
 }

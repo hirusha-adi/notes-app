@@ -13,7 +13,7 @@
 
 namespace {
 bool belongsTo(const QString &path, const QString &parent) {
-    return path == parent || path.startsWith(parent + '/');
+    return path == parent || path.startsWith(parent.endsWith('/') ? parent : parent + '/');
 }
 
 bool newFile(const QString &target, const QByteArray &initial = {}) {

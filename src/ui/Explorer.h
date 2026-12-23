@@ -6,6 +6,7 @@
 #include <QTreeWidget>
 
 class QLineEdit;
+class QLabel;
 class QListWidget;
 class QStackedWidget;
 class QToolButton;
@@ -39,6 +40,7 @@ class Explorer : public QFrame {
   private:
     void renderTree();
     void search();
+    void stopSearch();
     void contextMenu(QPoint pos);
     void renderBookmarks();
     QString folder, current, key;
@@ -50,6 +52,7 @@ class Explorer : public QFrame {
     QTreeWidget *tree;
     QStackedWidget *stack;
     QLineEdit *query;
+    QLabel *progress;
     QListWidget *results, *pins;
     QToolButton *profile, *filesTab, *searchTab;
     QHash<QString, QTreeWidgetItem *> items;

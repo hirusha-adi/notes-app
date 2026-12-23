@@ -36,6 +36,8 @@ Index scan(const QString &root) {
             const auto name = entry.fileName();
             if (name.startsWith('.') || name.compare("_images", Qt::CaseInsensitive) == 0)
                 continue;
+            if (entry.isJunction())
+                continue;
             if (entry.isDir()) {
                 index.folders << prefix + name;
                 pending << prefix + name + '/';
