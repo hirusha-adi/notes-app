@@ -7,4 +7,4 @@ Icon=vesper
 Categories=Utility;TextEditor;
 Terminal=false
 MimeType=text/markdown;
-StartupWMClass=vesper
+StartupWMClass=Vesper
