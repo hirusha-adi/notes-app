@@ -62,11 +62,12 @@ int main(int argc, char **argv) {
     }
     QApplication::setDesktopFileName("vesper");
     Ui::applyTheme();
+    bool newWorkspace = false;
     QString path = parser.positionalArguments().value(0);
     if (path.isEmpty())
         path = QSettings().value("workspace").toString();
     if (path.isEmpty())
-        path = Vault::firstRunFolder();
+        path = Vault::firstRunFolder(&newWorkspace);
     for (;;) {
         const QFileInfo entry(path);
         const bool backup = Vault::isBackupPath({}, path);
@@ -86,7 +87,7 @@ int main(int argc, char **argv) {
         if (path.isEmpty())
             return 1;
     }
-    Window window(QFileInfo(path).canonicalFilePath());
+    Window window(QFileInfo(path).canonicalFilePath(), newWorkspace);
     window.show();
     Diagnostics::log("Window shown");
     const int status = QApplication::exec();

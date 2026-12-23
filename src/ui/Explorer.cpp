@@ -37,7 +37,6 @@ QString parentOf(const QString &path) {
 } // namespace
 
 Explorer::Explorer(QWidget *parent) : QFrame(parent) {
-    showExtensions = QSettings().value("showExtensions", true).toBool();
     setObjectName("side");
     setMinimumWidth(165);
     setMaximumWidth(540);

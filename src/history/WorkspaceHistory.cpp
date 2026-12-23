@@ -56,7 +56,7 @@ History::Outcome execute(History::Action action, const QString &root, const QStr
         else {
             out.git = Git::commit(root, commitMessage());
             if (out.git.error.isEmpty())
-                out.git = Git::push(root);
+                out.git = Git::push(root, argument);
         }
     }
     if (!copy.error.isEmpty())

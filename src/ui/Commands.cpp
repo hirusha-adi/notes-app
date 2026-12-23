@@ -5,18 +5,13 @@
 #include "workspace/Vault.h"
 #include <QApplication>
 #include <QClipboard>
-#include <QComboBox>
 #include <QDesktopServices>
-#include <QDialogButtonBox>
 #include <QDir>
-#include <QFormLayout>
 #include <QKeyEvent>
-#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
-#include <QSettings>
 #include <QShortcut>
 #include <QTabBar>
 #include <QUrl>
@@ -32,6 +27,9 @@ void Window::registerCommands() {
     };
     command("New note", "Ctrl+N", [this] { newNote(); });
     command("New folder", "Ctrl+Shift+N", [this] { create(files->selection(), true); });
+    command("New workspace", {}, [this] { newWorkspace(); });
+    command("Manage backups", {}, [this] { showSettings(2); });
+    command("Git history and push", {}, [this] { showSettings(3); });
     command("Open workspace", "Ctrl+Shift+O", [this] { switchWorkspace(); });
     command("Quick switcher", "Ctrl+O", [this] { choose(false); });
     command("Search workspace", "Ctrl+Shift+F", [this] {
@@ -201,33 +199,6 @@ void Window::choose(bool actions) {
         commands[index]->trigger();
     else
         openNote(QDir(root).filePath(notes[index]));
-}
-
-void Window::settings() {
-    QDialog dialog(this);
-    dialog.setWindowTitle("Settings");
-    dialog.setMinimumWidth(420);
-    Ui::darkTitleBar(&dialog);
-    auto *form = new QFormLayout(&dialog);
-    form->setContentsMargins(22, 22, 22, 22);
-    form->setSpacing(16);
-    QComboBox mode;
-    const auto saved = NotePane::storedMode(QSettings().value("mode", 0).toInt());
-    for (const auto &option : viewOptions)
-        mode.addItem(option.label, int(option.mode));
-    mode.setCurrentIndex(mode.findData(int(saved)));
-    form->addRow("Default view for new tabs", &mode);
-    auto *path = new QLabel(QDir::toNativeSeparators(root));
-    path->setTextFormat(Qt::PlainText);
-    path->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    path->setWordWrap(true);
-    form->addRow("Workspace", path);
-    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    form->addRow(&buttons);
-    if (dialog.exec() == QDialog::Accepted)
-        QSettings().setValue("mode", mode.currentData());
 }
 
 void Window::help() {

@@ -96,13 +96,19 @@ QString NotePane::markdown() const {
     return edit->document()->toRawText().replace(QChar::ParagraphSeparator, '\n');
 }
 
+void NotePane::applyPreferences(const QVariantMap &settings) {
+    saveDelay = qBound(300, settings.value("autosaveMs", 650).toInt(), 10000);
+    edit->applyPreferences(settings);
+    read->applyPreferences(settings);
+}
+
 void NotePane::schedule() {
     if (loading || !valid)
         return;
     cancelSearch();
     ++revision;
     modified = true;
-    debounce.start(file.paged() ? 1800 : 650);
+    debounce.start(file.paged() ? qMax(1800, saveDelay) : saveDelay);
     emit changed();
 }
 
@@ -242,6 +248,7 @@ void NotePane::saved() {
         return;
     }
     file = result;
+    emit savedToDisk();
     Diagnostics::log("Saved note", file.path, file.size, "bytes");
     updateNavigation();
     updateFirstLine();

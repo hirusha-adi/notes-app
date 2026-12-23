@@ -1,5 +1,7 @@
 #pragma once
 #include "NotePane.h"
+#include "history/WorkspaceHistory.h"
+#include "workspace/Config.h"
 #include <QHash>
 #include <QMainWindow>
 #include <QPointer>
@@ -15,7 +17,7 @@ class QMenu;
 class Window final : public QMainWindow {
     Q_OBJECT
   public:
-    explicit Window(const QString &path);
+    explicit Window(const QString &path, bool newWorkspace = false);
     void openNote(const QString &path, qint64 offset = 0, const QString &term = {});
     NotePane *active() const;
     Explorer *explorer() const { return files; }
@@ -34,7 +36,18 @@ class Window final : public QMainWindow {
     void actionsMenu();
     void addViewOptions(QMenu &menu);
     void choose(bool commands);
+    friend class SettingsDialog;
     void settings();
+    void showSettings(int page);
+    void newWorkspace();
+    void initializeWorkspace();
+    void configureHistory();
+    void applyPreferences();
+    void runScheduled();
+    bool startHistory(WorkspaceHistory::Action action, const QString &argument = {});
+    bool readyToSwitch();
+    void updateHistoryButton();
+    bool autoCommitEnabled() const;
     void help();
     void toggleLeft();
     void toggleRight();
@@ -101,5 +114,9 @@ class Window final : public QMainWindow {
     int location = -1;
     bool navigating = false, restoring = false, outline = true;
     bool openFirst = false;
-    QTimer check, scan;
+    QTimer check, scan, scheduleTimer, commitTimer;
+    WorkspaceConfig config;
+    WorkspaceHistory timeline;
+    QToolButton *historyButton;
+    int defaultMode() const;
 };

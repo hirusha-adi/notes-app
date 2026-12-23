@@ -35,7 +35,7 @@ QToolButton *tool(QBoxLayout *bar, QString icon, QString text, Function fn, int 
 }
 } // namespace
 
-Window::Window(const QString &path) {
+Window::Window(const QString &path, bool fresh) {
     setWindowTitle("Vesper");
     resize(1220, 800);
     setMinimumSize(620, 410);
@@ -47,21 +47,24 @@ Window::Window(const QString &path) {
     splitter->restoreState(prefs.value("splitter").toByteArray());
     files->setVisible(prefs.value("left", true).toBool());
     details->setVisible(prefs.value("right", false).toBool());
+    configureHistory();
     const QFileInfo info(path);
     setWorkspace(info.isDir() ? info.canonicalFilePath() : info.canonicalPath(),
                  info.isFile() ? info.canonicalFilePath() : QString());
+    if (fresh)
+        initializeWorkspace();
     connect(&check, &QTimer::timeout, this, [this] {
-        if (active())
+        if (!timeline.recovering() && active())
             active()->checkExternal();
     });
     check.start(1600);
     connect(&scan, &QTimer::timeout, this, [this] {
-        if (isActiveWindow())
+        if (!timeline.recovering() && isActiveWindow())
             files->refresh();
     });
     scan.start(20000);
     connect(qApp, &QApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
-        if (state == Qt::ApplicationActive) {
+        if (!timeline.recovering() && state == Qt::ApplicationActive) {
             files->refresh();
             if (active())
                 active()->checkExternal();
@@ -92,7 +95,7 @@ void Window::layoutWindow() {
     connect(files, &Explorer::renameRequested, this, &Window::renameEntry);
     connect(files, &Explorer::trashRequested, this, &Window::trash);
     connect(files, &Explorer::indexed, this, [this] {
-        if (!openFirst)
+        if (!openFirst || timeline.recovering())
             return;
         openFirst = false;
         if (tabs->count() || files->notes().isEmpty())
@@ -115,7 +118,9 @@ QWidget *Window::ribbon() {
     tool(bar, "calendar-days", "Open today's note  Ctrl+Alt+D", [this] { daily(); }, 20);
     tool(bar, "square-terminal", "Command palette  Ctrl+P", [this] { choose(true); }, 20);
     tool(bar, "square-pen", "New note  Ctrl+N", [this] { newNote(); }, 20);
+    tool(bar, "folder-plus", "New workspace", [this] { newWorkspace(); }, 20);
     tool(bar, "folder-open", "Open workspace  Ctrl+Shift+O", [this] { switchWorkspace(); }, 20);
+    historyButton = tool(bar, "history", "Backups and Git history", [this] { showSettings(2); }, 20);
     bar->addStretch();
     tool(
         bar, "maximize-2", "Toggle full screen  F11",
@@ -237,8 +242,10 @@ QWidget *Window::emptyView() {
     auto *create = new QPushButton("New note   Ctrl+N");
     create->setObjectName("primary");
     auto *open = new QPushButton("Open folder");
+    auto *workspace = new QPushButton("New workspace");
+    connect(workspace, &QPushButton::clicked, this, &Window::newWorkspace);
     auto *jump = new QPushButton("Find a note   Ctrl+O");
-    for (auto *b : {create, jump, open}) {
+    for (auto *b : {create, jump, open, workspace}) {
         b->setMinimumWidth(200);
         col->addWidget(b);
     }

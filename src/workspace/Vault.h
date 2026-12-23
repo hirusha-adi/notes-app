@@ -21,5 +21,5 @@ bool isMarkdown(const QString &path);
 bool isBackupPath(const QString &root, const QString &absolutePath);
 QString relative(const QString &root, const QString &path);
 QString title(const QString &path);
-QString firstRunFolder();
+QString firstRunFolder(bool *created = nullptr);
 } // namespace Vault

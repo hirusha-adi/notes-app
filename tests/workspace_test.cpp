@@ -176,7 +176,7 @@ class WorkspaceTest : public QObject {
             if (file)
                 w.openNote(root.filePath("Writing/Drafts/Open.md"));
             const auto matches =
-                tree->findItems(file ? "Other" : "Ideas", Qt::MatchExactly | Qt::MatchRecursive);
+                tree->findItems(file ? "Other.md" : "Ideas", Qt::MatchExactly | Qt::MatchRecursive);
             QCOMPARE(matches.size(), 1);
             tree->setCurrentItem(matches.first());
             if (selection == "cleared")

@@ -15,7 +15,8 @@
 namespace {
 bool inWorkspace(const QString &root, const QString &path) {
     const QFileInfo info(path);
-    if (!info.isFile() || info.isSymLink() || !Vault::isMarkdown(path))
+    if (Vault::isBackupPath(root, path) || !info.isFile() || info.isSymLink() ||
+        !Vault::isMarkdown(path))
         return false;
     const auto relative = Vault::relative(root, info.canonicalFilePath());
     return QDir::isRelativePath(relative) && !relative.startsWith("../");
@@ -55,6 +56,8 @@ void Window::addTab(const QString &path) {
 }
 
 void Window::openNote(const QString &path, qint64 offset, const QString &term) {
+    if (timeline.recovering())
+        return;
     if (!inWorkspace(root, path)) {
         notify("Could not open this Markdown note in the current workspace.");
         return;
@@ -102,6 +105,8 @@ void Window::activate(int index) {
     auto *pane = opened.value(path);
     if (!pane) {
         pane = new NotePane(root, path);
+        pane->applyPreferences(config.values());
+        connect(pane, &NotePane::savedToDisk, this, [this] { commitTimer.start(); });
         opened.insert(path, pane);
         documents->addWidget(pane);
         connect(pane, &NotePane::linkActivated, this, &Window::followLink);
@@ -131,7 +136,7 @@ void Window::activate(int index) {
             }
         });
         Position pos;
-        pos.mode = NotePane::storedMode(QSettings().value("mode", 0).toInt());
+        pos.mode = NotePane::storedMode(defaultMode());
         if (parked.contains(path))
             pos = parked.take(path);
         if (pane->load(pos.offset)) {
@@ -207,6 +212,11 @@ void Window::historyStep(int direction) {
 }
 
 void Window::setWorkspace(const QString &directory, const QString &initial) {
+    if (directory.isEmpty() || Vault::isBackupPath({}, directory)) {
+        notify("Choose a workspace outside the reserved _backups folder.");
+        return;
+    }
+    commitTimer.stop();
     if (!flushAll())
         return;
     saveSession();
@@ -216,12 +226,18 @@ void Window::setWorkspace(const QString &directory, const QString &initial) {
     history.clear();
     location = -1;
     root = directory;
+    config.load(root);
+    timeline.configure(root, config.values());
     files->setRoot(root);
+    files->setShowExtensions(config.value("showExtensions", true).toBool());
+    updateHistoryButton();
     QSettings prefs;
     prefs.setValue("workspace", root);
     settingsKey =
         "session/" + QString::fromLatin1(root.toUtf8().toBase64(QByteArray::Base64UrlEncoding)) + "/";
-    const auto prior = prefs.value(settingsKey + "tabs").toList();
+    const auto prior = config.value("reopenTabs", true).toBool()
+                           ? prefs.value(settingsKey + "tabs").toList()
+                           : QVariantList{};
     for (const auto &saved : prior) {
         const auto v = saved.toMap();
         const auto path = v.value("file").toString();
@@ -267,7 +283,7 @@ void Window::saveSession() {
 }
 
 void Window::closeEvent(QCloseEvent *event) {
-    if (!flushAll()) {
+    if (timeline.recovering() || !flushAll()) {
         event->ignore();
         return;
     }

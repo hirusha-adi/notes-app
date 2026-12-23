@@ -42,10 +42,12 @@ class NotePane final : public QWidget {
     QString status() const;
     QString statistics() const;
     void reload();
+    void applyPreferences(const QVariantMap &settings);
   signals:
     void changed();
     void modeChanged();
     void contentSettled();
+    void savedToDisk();
     void linkActivated(QString target);
     void errorOccurred(QString text);
     void findStatus(QString text);
@@ -75,6 +77,6 @@ class NotePane final : public QWidget {
     QFutureWatcher<NoteFile> *searcher = nullptr;
     QFutureWatcher<NoteFile> *writer = nullptr;
     bool modified = false, loading = false, valid = false;
-    int revision = 0, written = 0;
+    int revision = 0, written = 0, saveDelay = 650;
     QString failure;
 };

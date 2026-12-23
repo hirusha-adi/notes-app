@@ -129,7 +129,9 @@ void search(QPromise<Hit> &promise, const QString &root, const QStringList &note
     }
 }
 
-QString firstRunFolder() {
+QString firstRunFolder(bool *created) {
+    if (created)
+        *created = false;
     const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     if (documents.isEmpty())
         return {};
@@ -141,6 +143,8 @@ QString firstRunFolder() {
         return QFileInfo(root).isDir() ? root : QString();
     if (!home.mkpath("Vesper Notes"))
         return {};
+    if (created)
+        *created = true;
     for (const auto &name : {"Welcome", "Markdown guide", "Daily notes/First entry"}) {
         QFile source(":/" + QString(name).section('/', -1) + ".md");
         const auto target = QDir(root).filePath(QString(name) + ".md");

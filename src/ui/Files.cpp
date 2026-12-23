@@ -31,6 +31,8 @@ bool newFile(const QString &target, const QByteArray &initial = {}) {
 void Window::notify(const QString &message) { QMessageBox::warning(this, "Vesper", message); }
 
 void Window::switchWorkspace() {
+    if (!readyToSwitch())
+        return;
     const auto folder = QFileDialog::getExistingDirectory(this, "Open workspace", root);
     if (!folder.isEmpty())
         setWorkspace(QFileInfo(folder).canonicalFilePath());
@@ -59,7 +61,7 @@ void Window::create(const QString &selection, bool folder) {
         if (candidate.isEmpty() || !info.isDir())
             continue;
         const auto directory = info.canonicalFilePath();
-        if (!root.isEmpty() && belongsTo(directory, root)) {
+        if (!root.isEmpty() && belongsTo(directory, root) && !Vault::isBackupPath(root, directory)) {
             parent = directory;
             break;
         }
@@ -69,6 +71,7 @@ void Window::create(const QString &selection, bool folder) {
         notify("Could not create " + name + ". Check for an existing entry and write permission.");
         return;
     }
+    commitTimer.start();
     files->showFiles();
     files->refresh();
     if (folder)
@@ -78,6 +81,8 @@ void Window::create(const QString &selection, bool folder) {
 }
 
 void Window::renameEntry(const QString &path) {
+    if (Vault::isBackupPath(root, path))
+        return;
     const QFileInfo info(path);
     const auto dir = info.isDir();
     bool accepted = false;
@@ -117,11 +122,14 @@ void Window::renameEntry(const QString &path) {
     for (auto &entry : history)
         if (belongsTo(entry, path))
             entry = target + entry.mid(path.size());
+    commitTimer.start();
     files->relocate(path, target);
     activate(tabs->currentIndex());
 }
 
 void Window::trash(const QString &path) {
+    if (Vault::isBackupPath(root, path))
+        return;
     if (QMessageBox::question(
             this, "Move to trash",
             "Move “" + QFileInfo(path).fileName() + "”" +
@@ -138,6 +146,7 @@ void Window::trash(const QString &path) {
         if (belongsTo(tabs->tabData(i).toString(), path))
             closeTab(i);
     restoring = false;
+    commitTimer.start();
     files->relocate(path, {});
     activate(tabs->currentIndex());
 }
@@ -146,7 +155,8 @@ void Window::daily() {
     const auto date = QDate::currentDate().toString(Qt::ISODate);
     const auto dir = QDir(root).filePath("Daily notes");
     const auto note = QDir(dir).filePath(date + ".md");
-    if (!QDir().mkpath(dir) || !belongsTo(QFileInfo(dir).canonicalFilePath(), root) ||
+    if (Vault::isBackupPath(root, dir) || !QDir().mkpath(dir) ||
+        !belongsTo(QFileInfo(dir).canonicalFilePath(), root) ||
         (!QFileInfo::exists(note) && !newFile(note, ("# " + date + "\n\n").toUtf8()))) {
         notify("Could not create the daily note.");
         return;
@@ -189,6 +199,10 @@ void Window::followLink(QString target) {
         if (!Vault::isMarkdown(name))
             name += ".md";
         auto path = QDir::cleanPath(QFileInfo(active()->path()).absoluteDir().filePath(name));
+        if (Vault::isBackupPath(root, path)) {
+            notify("Open Backups in Settings to recover a saved note.");
+            return;
+        }
         if (!QFileInfo::exists(path)) {
             for (const auto &candidate : files->notes()) {
                 if (candidate.compare(name, Qt::CaseInsensitive) == 0 ||
