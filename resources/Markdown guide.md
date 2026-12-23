@@ -1,11 +1,11 @@
 # Markdown guide
 
-Click a line in Live Preview to edit its syntax. Try **bold**, *italic*, ~~strikethrough~~ and `inline code`. Switch to source mode with `Ctrl+Shift+E`.
+Click a line in Live Preview to edit its syntax. Try **bold**, *italic*, ~~strikethrough~~ and `inline code`. Switch to styled source with `Ctrl+Shift+E`, or use `Ctrl+Shift+M` for plain, editable Markdown.
 
 ## Lists
 
 1. Start a numbered list.
-2. Press Enter for the next item.
+2. Press Enter for the next item in Live Preview or Source mode.
 
 - [x] Link to [[Welcome]]
 - [ ] Explore the outline in the right sidebar
@@ -30,3 +30,4 @@ def greet(name):
 | Search workspace | Ctrl+Shift+F |
 | Find in note | Ctrl+F |
 | Toggle reading view | Ctrl+E |
+| Toggle Markdown only | Ctrl+Shift+M |

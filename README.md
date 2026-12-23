@@ -61,10 +61,12 @@ To update a clean checkout, run `git pull --ff-only` followed by the usual build
 Without an argument, Vesper reopens the last workspace. On first launch it creates **Vesper Notes** in your system Documents folder with three editable notes if the folder does not exist. Opening an existing workspace skips the starter files. Use the folder button or the workspace name at the bottom left to switch folders.
 
 - Select a note to open it in a tab. Drag tabs to reorder them. Right-click a file or folder to create, rename or move it to the system trash.
-- Live Preview reveals Markdown syntax on the active line. Click checkboxes to toggle tasks. The book button switches to a separate read-only view with rendered tables, lists and links. The status bar menu selects Live Preview, source or reading view.
+- Live Preview reveals Markdown syntax on the active line. Click checkboxes to toggle tasks. The book button switches to a separate read-only view with rendered tables, lists and links. The status bar and note menus offer all four views.
+- Press **Ctrl+Shift+M** or click **`</>`** beside the book icon to edit in **Markdown only**. This view uses plain monospace text. All markup, links, checkboxes and image references remain visible. Enter inserts a newline without continuing a list. The shortcut toggles back to Live Preview. Source mode keeps syntax styling if you prefer it.
+- Choose **Settings → Default view for new tabs → Markdown only** to start new tabs in this mode. Each tab remembers its own view. Ctrl+E opens the rendered view and returns to your previous editor when pressed again.
 - Link notes with `[[Note title]]`, `[[Folder/Note|display text]]` or standard relative Markdown links. Ctrl+click a link while editing, or click it in reading view. Explicit web and email links open in the system handler. Remote images and raw HTML are disabled.
 - The left sidebar holds files, search and bookmarks. The right sidebar shows headings and outgoing links. Both can be hidden or resized. Search streams through saved content on demand, showing filename matches and the first text match per file, up to 200 results. Clearing the query cancels the scan.
-- Choose the default view for new tabs in Settings. Geometry, tab positions, bookmarks and preferences are stored separately using Qt's per-user settings. You can copy or back up the workspace without them.
+- Geometry, tab positions, bookmarks and preferences are stored separately using Qt's per-user settings. You can copy or back up the workspace without them.
 
 ### Shortcuts
 
@@ -76,6 +78,7 @@ Without an argument, Vesper reopens the last workspace. On first launch it creat
 | Ctrl+S / Ctrl+W | Save now / close tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Alt+Left / Alt+Right | Back / forward in note history |
+| Ctrl+Shift+M | Toggle Markdown only / Live Preview |
 | Ctrl+E / Ctrl+Shift+E | Toggle reading view / source mode |
 | Ctrl+B / Ctrl+I / Ctrl+K / Ctrl+Shift+X | Bold / italic / link / strikethrough |
 | Ctrl+Enter / Tab / Shift+Tab | Toggle task / indent / outdent |
