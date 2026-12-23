@@ -90,13 +90,10 @@ void search(QPromise<Hit> &promise, const QString &root, const QStringList &note
     // Explicit tags and shell expressions narrow the file list. A plain
     // query keeps the fast name pass and first content match per file.
     const bool byTag = term.startsWith('#') || term.startsWith("tag:", Qt::CaseInsensitive);
-    if (byTag || Search::hasMagic(term)) {
+    if (byTag) {
         Search::Query query;
-        if (byTag)
-            query.tags = term.startsWith('#') ? term : term.mid(4).trimmed();
-        else
-            query.include = term;
-        if (query.tags.isEmpty() && query.include.isEmpty())
+        query.tags = term.startsWith('#') ? term : term.mid(4).trimmed();
+        if (query.tags.isEmpty())
             return;
         const auto matched = Search::run(root, notes, query, [&] { return promise.isCanceled(); }, 200);
         for (const auto &hit : matched.hits) {
@@ -107,15 +104,20 @@ void search(QPromise<Hit> &promise, const QString &root, const QStringList &note
         return;
     }
     const QDir workspace(root);
+    const bool glob = Search::hasMagic(term);
     int count = 0;
     for (const auto &path : notes) {
         if (promise.isCanceled() || count >= 200)
             return;
-        if (path.contains(term, Qt::CaseInsensitive) && !isBackupPath(root, workspace.filePath(path))) {
+        const bool match =
+            glob ? Search::matchesPath(path, term) : path.contains(term, Qt::CaseInsensitive);
+        if (match && !isBackupPath(root, workspace.filePath(path))) {
             promise.addResult(Hit{path, {}, 0});
             ++count;
         }
     }
+    if (glob)
+        return; // Filename globs never need to read note contents.
     const auto overlap = qMax<qsizetype>(32, term.size() * 4 + 4);
     for (const auto &path : notes) {
         if (promise.isCanceled() || count >= 200)

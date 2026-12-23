@@ -176,6 +176,8 @@ void SearchPanel::run() {
         }
     });
     job->setFuture(QtConcurrent::run([root, local, q](QPromise<Search::Report> &promise) {
+        if (promise.isCanceled())
+            return;
         const auto paths = local.isEmpty() ? Vault::scan(root).notes : QStringList{local};
         auto results = Search::run(root, paths, q, [&] { return promise.isCanceled(); });
         if (!promise.isCanceled())
