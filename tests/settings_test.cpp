@@ -1,0 +1,184 @@
+#include "editor/Editor.h"
+#include "ui/Explorer.h"
+#include "ui/SettingsDialog.h"
+#include "ui/Theme.h"
+#include "ui/Window.h"
+#include <QApplication>
+#include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSettings>
+#include <QSpinBox>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTest>
+
+namespace {
+void write(const QString &path, QByteArray text) {
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(text), text.size());
+}
+QByteArray read(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return file.readAll();
+}
+
+// Exercise the actual confirmation and completion dialogs inside their nested
+// event loops. Only accept the action requested by this test.
+class Confirmations : public QTimer {
+  public:
+    QStringList accepted;
+    explicit Confirmations(const QString &title) {
+        connect(this, &QTimer::timeout, this, [this, title] {
+            auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            if (dialog->windowTitle() == title) {
+                for (auto *button : dialog->buttons()) {
+                    if (dialog->buttonRole(button) == QMessageBox::AcceptRole) {
+                        accepted << button->text();
+                        button->click();
+                        return;
+                    }
+                }
+            }
+            dialog->reject();
+        });
+        start(25);
+    }
+};
+} // namespace
+
+class SettingsTest : public QObject {
+    Q_OBJECT
+    QTemporaryDir sandbox;
+
+  private slots:
+    void initTestCase() {
+        QVERIFY(sandbox.isValid());
+        QCoreApplication::setOrganizationName("VesperTests");
+        QCoreApplication::setApplicationName("SettingsTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        for (auto scope : {QSettings::UserScope, QSettings::SystemScope})
+            QSettings::setPath(QSettings::IniFormat, scope, sandbox.path());
+        Ui::applyTheme();
+    }
+
+    void applyWorkspacePreferences() {
+        QTemporaryDir root;
+        write(root.filePath("Today.md"), "My notes");
+        Window window(root.path());
+        window.show();
+        QTRY_VERIFY(window.active());
+        auto *files = window.explorer()->findChild<QTreeWidget *>("files");
+        QVERIFY(files);
+        QCOMPARE(files->topLevelItem(0)->text(0), "Today.md");
+        SettingsDialog dialog(&window, 0);
+        dialog.show();
+        auto *extensions = dialog.findChild<QCheckBox *>("showExtensions");
+        auto *interval = dialog.findChild<QSpinBox *>("backup/hours");
+        auto *keep = dialog.findChild<QSpinBox *>("backup/keep");
+        auto *push = dialog.findChild<QSpinBox *>("git/pushHours");
+        auto *apply = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Apply);
+        QVERIFY(extensions && interval && keep && push && apply);
+        QVERIFY(extensions->isChecked());
+        QCOMPARE(interval->minimum(), 1);
+        QCOMPARE(push->minimum(), 1);
+        interval->setValue(4);
+        keep->setValue(6);
+        extensions->click();
+        apply->click();
+        QCOMPARE(files->topLevelItem(0)->text(0), "Today");
+        WorkspaceConfig prefs;
+        QVERIFY(prefs.load(root.path()));
+        QCOMPARE(prefs.value("backup/hours").toInt(), 4);
+        QCOMPARE(prefs.value("backup/keep").toInt(), 6);
+        QVERIFY(!prefs.value("showExtensions", true).toBool());
+        extensions->click();
+        dialog.accept();
+        QCOMPARE(files->topLevelItem(0)->text(0), "Today.md");
+        QVERIFY(prefs.load(root.path()));
+        QVERIFY(prefs.value("showExtensions").toBool());
+    }
+
+    void backupAndRestoreOpenTab() {
+        QTemporaryDir root;
+        const auto file = root.filePath("Original.md");
+        write(file, "First");
+        Window window(root.path());
+        window.show();
+        QTRY_VERIFY(window.active());
+        auto *edit = window.active()->editor();
+        edit->moveCursor(QTextCursor::End);
+        edit->insertPlainText(" draft");
+        SettingsDialog dialog(&window, 2);
+        dialog.show();
+        auto *backup = dialog.findChild<QPushButton *>("backupNow");
+        auto *verify = dialog.findChild<QPushButton *>("verifyBackup");
+        auto *restore = dialog.findChild<QPushButton *>("restoreBackup");
+        QVERIFY(backup && verify && restore);
+        QTRY_VERIFY(backup->isEnabled());
+        backup->click();
+        QTRY_VERIFY(verify->isEnabled());
+        QCOMPARE(read(file), "First draft");
+        verify->click();
+        QTRY_VERIFY(restore->isEnabled());
+        QCOMPARE(dialog.findChild<QLabel *>("feedback")->text(), "Backup verified.");
+        edit->insertPlainText(" with changes");
+        Confirmations confirm("Restore workspace");
+        restore->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog.isVisible(), 10000);
+        QCOMPARE(confirm.accepted.size(), 2);
+        QTRY_VERIFY(window.active());
+        QCOMPARE(read(file), "First draft");
+        QCOMPARE(window.active()->editor()->toPlainText(), "First draft");
+        QVERIFY(!window.active()->editor()->document()->isUndoAvailable());
+        const auto copies = Backups::list(root.path());
+        QCOMPARE(copies.size(), 2);
+        QCOMPARE(copies.first().kind, Backups::Kind::Safety);
+        QCOMPARE(read(root.filePath("_backups/" + copies.first().id + "/files/Original.md")),
+                 "First draft with changes");
+        QCOMPARE(window.explorer()->notes(), QStringList{"Original.md"});
+    }
+
+    void newWorkspaceCommitsLastEditOnExit() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is unavailable");
+        QTemporaryDir root;
+        const auto file = root.filePath("Last.md");
+        write(file, "original");
+        Window window(root.path(), true);
+        window.show();
+        QTRY_VERIFY(window.active());
+        SettingsDialog dialog(&window, 3);
+        dialog.show();
+        auto *commit = dialog.findChild<QPushButton *>("commit");
+        auto *push = dialog.findChild<QPushButton *>("pushNow");
+        auto *autoPush = dialog.findChild<QCheckBox *>("git/pushEnabled");
+        QVERIFY(commit && push && autoPush);
+        QTRY_VERIFY_WITH_TIMEOUT(commit->isEnabled(), 20000);
+        QVERIFY(!autoPush->isChecked());
+        QVERIFY(!push->isEnabled());
+        QCOMPARE(dialog.findChild<QTreeWidget *>("commits")->topLevelItemCount(), 1);
+        QVERIFY(read(root.filePath(".gitignore")).contains("/_backups/"));
+        QVERIFY(read(root.filePath("config.json")).contains("git/autoCommit"));
+        dialog.reject();
+        auto *edit = window.active()->editor();
+        edit->moveCursor(QTextCursor::End);
+        edit->insertPlainText(" final edit");
+        window.close();
+        QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 20000);
+        QCOMPARE(read(file), "original final edit");
+        const auto history = Git::inspect(root.path());
+        QVERIFY2(history.error.isEmpty(), qPrintable(history.error));
+        QCOMPARE(history.commits.size(), 2);
+    }
+};
+QTEST_MAIN(SettingsTest)
+#include "settings_test.moc"
