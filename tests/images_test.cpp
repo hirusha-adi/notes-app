@@ -1,6 +1,8 @@
 #include "images/Images.h"
 
+#include <QCryptographicHash>
 #include <QTemporaryDir>
+#include <QtConcurrentRun>
 #include <QtTest>
 
 class ImagesTest : public QObject {
@@ -56,6 +58,101 @@ class ImagesTest : public QObject {
         invalid.write("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"></svg>");
         invalid.close();
         QVERIFY(Images::preview(source, 20, 20).isNull());
+    }
+
+    void preservesOriginalAndDeduplicates() {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.filePath("vault"));
+        QVERIFY(root.mkpath("Food/Italy"));
+        const auto note = root.filePath("Food/Italy/Dinner.md");
+        const auto source = temp.filePath("Pasta #1 (é).png");
+        QImage image(100, 50, QImage::Format_ARGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(source));
+
+        QFile original(source);
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        const auto bytes = original.readAll();
+        const auto hash =
+            QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+        const auto first = Images::importFile(root.path(), note, source);
+        QVERIFY2(first.error.isEmpty(), qPrintable(first.error));
+        const auto ref = Images::parse(first.markdown);
+        QVERIFY(ref);
+        QCOMPARE(ref->url, "../../_images/" + hash + "-Pasta%20%231%20%28%C3%A9%29.png");
+        const auto stored = root.filePath("_images/" + hash + "-Pasta #1 (é).png");
+        QCOMPARE(Images::resolve(root.path(), note, ref->url), QFileInfo(stored).canonicalFilePath());
+        QFile result(stored);
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(result.readAll(), bytes);
+        result.close();
+
+        const auto copy = temp.filePath("another name.png");
+        QVERIFY(QFile::copy(source, copy));
+        const auto second = Images::importFile(root.path(), root.filePath("Lunch.md"), copy);
+        QVERIFY2(second.error.isEmpty(), qPrintable(second.error));
+        const auto reused = Images::parse(second.markdown);
+        QVERIFY(reused);
+        QCOMPARE(reused->url, ref->url.mid(6));
+        const QDir images(root.filePath("_images"));
+        QCOMPARE(images.entryList(QDir::Files | QDir::Hidden).size(), 1);
+
+        // The prefix still matches, but the file now contains unrelated data of
+        // exactly the same size. Preserve it, and generate a noncolliding name.
+        QVERIFY(result.open(QIODevice::WriteOnly));
+        QCOMPARE(result.write(QByteArray(bytes.size(), 'A')), bytes.size());
+        result.close();
+        const auto replacement = Images::importFile(root.path(), note, source);
+        QVERIFY2(replacement.error.isEmpty(), qPrintable(replacement.error));
+        QVERIFY(replacement.markdown.contains("-2.png)"));
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(result.readAll(), QByteArray(bytes.size(), 'A'));
+        QCOMPARE(images.entryList(QDir::Files | QDir::Hidden).size(), 2);
+    }
+
+    void concurrentClipboardImports() {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = temp.path();
+        const auto note = temp.filePath("entry.md");
+        QImage image(35, 50, QImage::Format_ARGB32);
+        image.fill(Qt::yellow);
+        auto a = QtConcurrent::run(Images::importImage, root, note, image);
+        auto b = QtConcurrent::run(Images::importImage, root, note, image);
+        const auto first = a.result();
+        const auto second = b.result();
+        QVERIFY2(first.error.isEmpty(), qPrintable(first.error));
+        QVERIFY2(second.error.isEmpty(), qPrintable(second.error));
+        QCOMPARE(first.markdown, second.markdown);
+        const auto ref = Images::parse(first.markdown);
+        QVERIFY(ref);
+        QVERIFY(ref->url.endsWith("-clipboard.png"));
+        QCOMPARE(Images::preview(Images::resolve(root, note, ref->url), 50, 50), image);
+        QCOMPARE(QDir(temp.filePath("_images")).entryList(QDir::Files | QDir::Hidden).size(), 1);
+    }
+
+    void invalidImports() {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.filePath("vault"));
+        QVERIFY(root.mkpath("."));
+        const auto note = root.filePath("entry.md");
+        const auto invalid = temp.filePath("text.png");
+        QFile file(invalid);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("This is not a PNG.");
+        file.close();
+        QVERIFY(!Images::importFile(root.path(), note, invalid).error.isEmpty());
+        QVERIFY(!Images::importImage(root.path(), note, {}).error.isEmpty());
+        QImage image(1, 1, QImage::Format_ARGB32);
+        image.fill(Qt::blue);
+        QVERIFY(!Images::importImage(root.path(), temp.filePath("outside.md"), image).error.isEmpty());
+        QVERIFY(!root.exists("_images"));
+#ifdef Q_OS_UNIX
+        QVERIFY(QFile::link(temp.path(), root.filePath("_images")));
+        QVERIFY(!Images::importImage(root.path(), note, image).error.isEmpty());
+#endif
     }
 
     void localPathsOnly() {

@@ -1,9 +1,13 @@
 #include "Images.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QLockFile>
+#include <QRegularExpression>
+#include <QTemporaryFile>
 #include <QUrl>
 
 namespace Images {
@@ -28,7 +32,125 @@ bool reasonableSize(QSize size) {
     return !size.isEmpty() && qint64(size.width()) * size.height() <= 64'000'000;
 }
 
+QString digest(QFile &file) {
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!file.seek(0) || !hash.addData(&file) || file.error() != QFile::NoError)
+        return {};
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+QString safeStem(QString stem) {
+    static const QRegularExpression reserved(R"([<>:"/\\|?*\x00-\x1F\x7F])");
+    stem = stem.trimmed().replace(reserved, "_");
+    // Leave room for the digest, extension and a possible collision suffix. Do
+    // not split a surrogate pair when shortening a long Unicode name.
+    while (stem.toUtf8().size() > 165)
+        stem.chop(stem.back().isLowSurrogate() ? 2 : 1);
+    return stem.isEmpty() ? QStringLiteral("image") : stem;
+}
+
+Result publish(QTemporaryFile &staged, const QDir &images, const QDir &parent, QString stem,
+               const QString &extension) {
+    if (!staged.flush())
+        return {{}, staged.errorString()};
+    const QString hash = digest(staged);
+    if (hash.isEmpty())
+        return {{}, "Could not hash the imported image."};
+    const QString prefix = hash + '-';
+    if (stem.startsWith(prefix, Qt::CaseInsensitive))
+        stem.remove(0, prefix.size());
+    stem = safeStem(stem);
+    const auto reference = [&](const QString &path) -> Result {
+        const auto relative = parent.relativeFilePath(path);
+        const QString url = QString::fromLatin1(QUrl::toPercentEncoding(relative, "/"));
+        return {serialize({stem, url}), {}};
+    };
+
+    // Only serialize concurrent imports of the same bytes. Never trust a hash
+    // prefix alone; users can change the contents of a workspace independently.
+    QLockFile lock(images.filePath("." + hash + ".lock"));
+    if (!lock.tryLock(5000))
+        return {{}, "Could not lock the image for import. Try again."};
+    const auto matches = images.entryList({prefix + "*"}, QDir::Files | QDir::NoSymLinks);
+    for (const auto &name : matches) {
+        QFile existing(images.filePath(name));
+        if (existing.size() == staged.size() && existing.open(QIODevice::ReadOnly) &&
+            digest(existing) == hash)
+            return reference(existing.fileName());
+    }
+
+    // Publish a complete file in one rename. Never overwrite an existing file,
+    // even one whose name no longer matches its content.
+    const QString base = images.filePath(prefix + stem);
+    QString path = base + '.' + extension;
+    for (int n = 2; QFileInfo::exists(path) || QFileInfo(path).isSymLink(); ++n)
+        path = base + '-' + QString::number(n) + '.' + extension;
+    if (!staged.rename(path))
+        return {{}, staged.errorString()};
+    staged.setAutoRemove(false);
+    return reference(path);
+}
+
+template <typename Writer>
+Result store(const QString &root, const QString &note, const QString &stem, const QString &extension,
+             Writer write) {
+    const QString workspace = QFileInfo(root).canonicalFilePath();
+    const QString parent = QFileInfo(note).absoluteDir().canonicalPath();
+    if (!insideWorkspace(workspace, parent))
+        return {{}, "The note must be inside the open workspace."};
+    QDir images(QDir(workspace).filePath("_images"));
+    const QFileInfo directory(images.path());
+    if (directory.isSymLink() || directory.isJunction() || !images.mkpath(".") ||
+        !insideWorkspace(workspace, images.canonicalPath()))
+        return {{}, "Cannot create a local _images folder in this workspace."};
+
+    QTemporaryFile staged(images.filePath(".import-XXXXXX"));
+    if (!staged.open())
+        return {{}, staged.errorString()};
+    if (!write(staged))
+        return {{}, "Could not write the image to the workspace."};
+    return publish(staged, images, QDir(parent), stem, extension);
+}
+
 } // namespace
+
+Result importFile(const QString &root, const QString &note, const QString &path) {
+    const QFileInfo info(path);
+    QFile source(path);
+    if (!info.isFile() || !source.open(QIODevice::ReadOnly))
+        return {{}, "Cannot open " + info.fileName() + '.'};
+    const auto format = rasterFormat(source);
+    if (format.isEmpty())
+        return {{}, "Unsupported image format for " + info.fileName() + '.'};
+    QImageReader reader(&source, format);
+    reader.setAutoDetectImageFormat(false);
+    if (!reasonableSize(reader.size()) || !source.seek(0))
+        return {{}, "Invalid image or larger than 64 megapixels."};
+
+    QString extension = info.suffix();
+    const QString detected = QString::fromLatin1(format);
+    if (extension.toLower() != detected && !(format == "jpeg" && extension.toLower() == "jpg") &&
+        !(format == "tiff" && extension.toLower() == "tif"))
+        extension = detected;
+
+    return store(root, note, info.completeBaseName(), extension, [&](QFile &staged) {
+        QByteArray chunk(128 * 1024, Qt::Uninitialized);
+        while (true) {
+            const qint64 count = source.read(chunk.data(), chunk.size());
+            if (count <= 0)
+                return count == 0 && source.error() == QFile::NoError;
+            if (staged.write(chunk.constData(), count) != count)
+                return false;
+        }
+    });
+}
+
+Result importImage(const QString &root, const QString &note, const QImage &image) {
+    if (!reasonableSize(image.size()))
+        return {{}, "Invalid clipboard image or larger than 64 megapixels."};
+    return store(root, note, "clipboard", "png",
+                 [&](QFile &staged) { return image.save(&staged, "PNG"); });
+}
 
 std::optional<Reference> parse(const QString &line) {
     const QStringView text = QStringView(line).trimmed();
