@@ -7,12 +7,22 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QtConcurrentRun>
 
 namespace {
+class FileTree final : public QTreeWidget {
+  protected:
+    void mousePressEvent(QMouseEvent *event) override {
+        if (event->button() == Qt::LeftButton && !itemAt(event->position().toPoint()))
+            clearSelection();
+        QTreeWidget::mousePressEvent(event);
+    }
+};
+
 QHBoxLayout *row(QBoxLayout *parent) {
     auto *layout = new QHBoxLayout;
     layout->setSpacing(2);
@@ -82,7 +92,7 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     });
     tool("chevrons-down-up", "Collapse all folders", [this] { tree->collapseAll(); });
     tools->addStretch();
-    tree = new QTreeWidget;
+    tree = new FileTree;
     tree->setObjectName("files");
     tree->setStyleSheet("QTreeView {selection-background-color:#262626;} QTreeView::item:selected "
                         "{background:#3b3b3b;}");

@@ -140,6 +140,7 @@ class WorkspaceTest : public QObject {
             QTest::newRow(prefix + "selected") << folder << "selected" << "Projects/Ideas";
             QTest::newRow(prefix + "refresh") << folder << "refresh" << "Projects/Ideas";
             QTest::newRow(prefix + "cleared") << folder << "cleared" << "Writing/Drafts";
+            QTest::newRow(prefix + "blank") << folder << "blank" << "Writing/Drafts";
             QTest::newRow(prefix + "deleted") << folder << "deleted" << "Writing/Drafts";
             QTest::newRow(prefix + "file") << folder << "file" << "Writing/Drafts";
             QTest::newRow(prefix + "none") << folder << "none" << "Writing/Drafts";
@@ -179,6 +180,12 @@ class WorkspaceTest : public QObject {
             tree->setCurrentItem(matches.first());
             if (selection == "cleared")
                 tree->clearSelection(); // Qt still has a current item.
+            if (selection == "blank") {
+                const QPoint blank(20, tree->viewport()->height() - 5);
+                QVERIFY(!tree->itemAt(blank));
+                QTest::mouseClick(tree->viewport(), Qt::LeftButton, {}, blank);
+                QVERIFY(tree->selectedItems().isEmpty());
+            }
             if (selection == "deleted")
                 QVERIFY(root.rmdir("Projects/Ideas"));
             if (selection == "refresh") {
