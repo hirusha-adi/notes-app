@@ -9,3 +9,13 @@
 CMakeUserPresets.json
 *.log
 .DS_Store
+/desktop/build*/
+/desktop/dist/
+/desktop/out/
+/web/node_modules/
+/web/dist/
+/web/build/
+/web/.cache/
+.env
+.env.*
+!.env.example

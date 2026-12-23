@@ -15,7 +15,10 @@ check_link() {
         exit 1
     fi
 }
-check_link "$bin/notes" "$root/notes"
+# Accept our original root launcher when upgrading a pre-split checkout.
+if [[ $(readlink -- "$bin/notes" || true) != "${root%/desktop}/notes" ]]; then
+    check_link "$bin/notes" "$root/notes"
+fi
 check_link "$bin/notes-app" "$app/notes-app"
 
 mkdir -p -- "$bin" "$app" "$data/applications"

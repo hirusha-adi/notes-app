@@ -1,26 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-usage() {
-    echo "Usage: notes build | notes install"
-    echo "  build    Compile an optimized local build."
-    echo "  install  Build and install notes and notes-app for your user."
-    echo "Launch with notes-app [workspace or Markdown file]."
-}
-
-if (( $# > 1 )); then
-    usage >&2
-    exit 2
-fi
-
-# The installed notes command is a symlink back to the source checkout.
 root=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
-case "${1:-}" in
-    build) exec "$root/run.sh" --build ;;
-    install)
-        "$root/run.sh" --package
-        exec "$root/packaging/install-linux.sh"
-        ;;
-    ""|help|-h|--help) usage ;;
-    *) usage >&2; exit 2 ;;
-esac
+exec "$root/desktop/notes" "$@"
