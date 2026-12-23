@@ -1,0 +1,32 @@
+{
+  "name": "vesper-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "core": "cmake -S core -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 4",
+    "client": "tsc --noEmit && vite build",
+    "build": "npm run core && npm run client",
+    "start": "node --env-file-if-exists=../.env server/index.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/language-data": "^6.5.2",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.4",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/markdown": "^1.8.3",
+    "@playwright/test": "^1.66.1",
+    "@types/markdown-it": "^14.2.0",
+    "codemirror": "^6.0.2",
+    "dompurify": "^3.5.2",
+    "highlight.js": "^11.13.0",
+    "lucide": "^1.96.0",
+    "markdown-it": "^15.2.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}
