@@ -9,7 +9,8 @@ class QTabBar;
 // tabs, so the new-note button and the rest of the toolbar stay stationary.
 class TabStrip final : public QWidget {
   public:
-    explicit TabStrip(QTabBar *tabs);
+    TabStrip();
+    QTabBar *bar() const { return tabs; }
     QSize sizeHint() const override;
     void revealCurrent();
 

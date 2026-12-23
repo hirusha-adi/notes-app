@@ -148,13 +148,8 @@ QWidget *Window::centerPane() {
     strip->setFixedHeight(49);
     tool(tabsRow, "panel-left", "Toggle left sidebar  Ctrl+\\", [this] { toggleLeft(); }, 17);
     tabsRow->addSpacing(3);
-    tabs = new QTabBar;
-    tabs->setIconSize({15, 15});
-    tabs->setMovable(true);
-    tabs->setExpanding(false);
-    tabs->setDrawBase(false);
-    tabs->setElideMode(Qt::ElideRight);
-    tabs->setSelectionBehaviorOnRemove(QTabBar::SelectPreviousTab);
+    tabStrip = new TabStrip;
+    tabs = tabStrip->bar();
     connect(tabs, &QTabBar::currentChanged, this, &Window::activate);
     connect(tabs, &QTabBar::tabBarDoubleClicked, this, [this](int i) {
         if (i == -1)
@@ -170,7 +165,6 @@ QWidget *Window::centerPane() {
         tabs->setCurrentIndex(index);
         actionsMenu();
     });
-    tabStrip = new TabStrip(tabs);
     tabsRow->addWidget(tabStrip);
     tool(tabsRow, "plus", "New note  Ctrl+N", [this] { newNote(); });
     tabsRow->addStretch();
@@ -182,8 +176,12 @@ QWidget *Window::centerPane() {
     tool(tabsRow, "chevron-down", "Open tabs", [this] {
         QMenu menu;
         for (int i = 0; i < tabs->count(); ++i) {
-            auto *item =
-                menu.addAction(tabs->tabToolTip(i), this, [this, i] { tabs->setCurrentIndex(i); });
+            auto *item = menu.addAction(tabs->tabToolTip(i), this, [this, i] {
+                if (tabs->currentIndex() == i)
+                    tabStrip->revealCurrent();
+                else
+                    tabs->setCurrentIndex(i);
+            });
             item->setCheckable(true);
             item->setChecked(tabs->currentIndex() == i);
         }

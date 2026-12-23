@@ -4,9 +4,26 @@
 #include <QTabBar>
 #include <QTimer>
 
-TabStrip::TabStrip(QTabBar *bar) : tabs(bar), scroll(new QScrollBar(Qt::Horizontal, this)) {
+namespace {
+class NoteTabBar final : public QTabBar {
+  protected:
+    QSize tabSizeHint(int index) const override {
+        // Leave room for the gaps around the file icon and close button.
+        // Some native styles otherwise elide even short, uncompressed titles.
+        return QTabBar::tabSizeHint(index) + QSize(14, 0);
+    }
+};
+} // namespace
+
+TabStrip::TabStrip() : tabs(new NoteTabBar), scroll(new QScrollBar(Qt::Horizontal, this)) {
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     tabs->setParent(this);
+    tabs->setIconSize({15, 15});
+    tabs->setMovable(true);
+    tabs->setExpanding(false);
+    tabs->setDrawBase(false);
+    tabs->setElideMode(Qt::ElideRight);
+    tabs->setSelectionBehaviorOnRemove(QTabBar::SelectPreviousTab);
     tabs->setUsesScrollButtons(false);
     tabs->installEventFilter(this);
     scroll->setObjectName("tabScroll");
@@ -24,8 +41,12 @@ QSize TabStrip::sizeHint() const { return tabs->count() ? tabs->sizeHint() : QSi
 void TabStrip::updateRange() {
     const auto size = sizeHint();
     const int overflow = qMax(0, size.width() - width());
+    const bool followEnd =
+        !pressed && tabs->currentIndex() == tabs->count() - 1 && scroll->value() == scroll->maximum();
     scroll->setPageStep(width());
     scroll->setRange(0, overflow);
+    if (followEnd)
+        scroll->setValue(overflow);
     scroll->setVisible(overflow > 0);
     const int track = overflow ? 8 : 0;
     scroll->setGeometry(0, height() - track, width(), track);
