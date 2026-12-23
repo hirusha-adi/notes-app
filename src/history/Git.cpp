@@ -19,6 +19,11 @@ struct Failure {
 
 bool linked(const QFileInfo &info) { return info.isSymLink() || info.isJunction(); }
 
+bool bareLayout(const QString &path) {
+    return QFileInfo::exists(path + "/HEAD") && QFileInfo(path + "/objects").isDir() &&
+           QFileInfo(path + "/refs").isDir();
+}
+
 bool validOrigin(const QString &value) {
     if (value.isEmpty() || value.startsWith('-') ||
         value.contains(QRegularExpression("[\\x00-\\x1f\\x7f]")))
@@ -49,6 +54,8 @@ class Repository {
           git(QStandardPaths::findExecutable("git")) {
         if (path.isEmpty() || root.isEmpty() || !QFileInfo(root).isDir() || QDir(root).isRoot())
             throw Failure{"Select a workspace folder before using Git."};
+        if (bareLayout(root))
+            throw Failure{"A bare repository cannot be used as a workspace."};
         for (const auto &part : root.split('/'))
             if (!part.compare(".git", Qt::CaseInsensitive) ||
                 !part.compare("_backups", Qt::CaseInsensitive))
@@ -61,6 +68,7 @@ class Repository {
             if (name.startsWith("GIT_", Qt::CaseInsensitive))
                 environment.remove(name);
         environment.insert("GIT_TERMINAL_PROMPT", "0");
+        environment.insert("GIT_ASKPASS", "");
         environment.insert("GCM_INTERACTIVE", "Never");
         environment.insert("SSH_ASKPASS_REQUIRE", "never");
         environment.insert("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes");
@@ -81,6 +89,8 @@ class Repository {
                    "-c",
                    "credential.interactive=false",
                    "-c",
+                   "http.followRedirects=false",
+                   "-c",
                    "submodule.recurse=false",
                    "-c",
                    "push.gpgSign=false",
@@ -95,8 +105,9 @@ class Repository {
         if (!QFileInfo(dot).isDir() || QFileInfo::exists(dot + "/commondir") ||
             QFileInfo::exists(dot + "/objects/info/alternates"))
             throw Failure{"Use a standalone Git repository in the workspace root."};
-        checkConfig();
-        if (run({"rev-parse", "--is-bare-repository"}).trimmed() != "false")
+        checkConfig(dot);
+        bool missing = false;
+        if (run({"config", "--local", "--bool", "--get", "core.bare"}, &missing).trimmed() == "true")
             throw Failure{"A bare repository cannot be used as a workspace."};
         initialized = true;
     }
@@ -135,16 +146,39 @@ class Repository {
         return process.readAllStandardOutput();
     }
 
-    void checkConfig() const {
+    void checkConfig(const QString &metadata) const {
         // Read keys without following includes. In particular, checkout filters
         // and credential helpers can be commands embedded in .git/config.
-        const auto keys = run({"config", "--local", "--no-includes", "-z", "--name-only", "--list"});
+        const auto keys = run(
+            {"config", "--file", metadata + "/config", "--no-includes", "-z", "--name-only", "--list"});
         static const QRegularExpression unsafe(
-            R"(^(include|filter\.|credential\.|url\.|http\.|protocol\.|diff\.|merge\..*\.driver|extensions\.(worktreeconfig|partialclone)|core\.(worktree|askpass|gitproxy|sshcommand|sparsecheckout|alternaterefscommand)|remote\..*\.(proxy|uploadpack|receivepack|mirror|vcs|promisor)|push\.pushoption|gpg\.))");
+            R"(^(include|filter\.|credential\.|url\.|http\.|protocol\.|diff\.|merge\..*\.driver|)"
+            R"(extensions\.(worktreeconfig|partialclone)|core\.(worktree|askpass|gitproxy|sshcommand|)"
+            R"(sparsecheckout|alternaterefscommand)|remote\..*\.(proxy|uploadpack|receivepack|mirror|vcs|)"
+            R"(promisor)|push\.pushoption|gpg\.))");
         for (const auto &key : keys.split('\0'))
-            if (unsafe.match(QString::fromUtf8(key).toLower()).hasMatch())
+            if (unsafe.match(QString::fromUtf8(key).toLower()).hasMatch() ||
+                (metadata != dot && (key == "core.hookspath" || key.startsWith("receive."))))
                 throw Failure{"This repository uses advanced Git settings. Review .git/config before "
                               "using Vesper history."};
+    }
+
+    void checkLocalDestination(const QString &origin) const {
+        const auto path = QDir::isAbsolutePath(origin) ? origin : QUrl(origin).toLocalFile();
+        if (path.isEmpty())
+            return;
+        if (!bareLayout(path) || linked(QFileInfo(path)) || linked(QFileInfo(path + "/config")) ||
+            QFileInfo::exists(path + "/commondir"))
+            throw Failure{"Choose a standalone bare repository for local pushes."};
+        // A file transport runs receive-pack on this computer. It discards
+        // the sender's hook settings. Never run or bypass receiver hooks.
+        checkConfig(path);
+        QDir hooksDir(path + "/hooks");
+        if (linked(QFileInfo(hooksDir.path())))
+            throw Failure{"Local push destinations must not use linked hooks."};
+        for (const auto &name : hooksDir.entryList(QDir::Files | QDir::Hidden | QDir::System))
+            if (!name.endsWith(".sample"))
+                throw Failure{"This local destination uses custom hooks. Push using Git instead."};
     }
 
     QString branch() const {
@@ -197,8 +231,10 @@ class Repository {
                 if (checked.contains(parent))
                     break;
                 checked.insert(parent);
-                const QFileInfo metadata(root + "/" + QString::fromUtf8(parent) + "/.git");
-                if (metadata.exists() || linked(metadata))
+                const QString folder = root + "/" + QString::fromUtf8(parent);
+                const QFileInfo metadata(folder + "/.git");
+                if (linked(QFileInfo(folder)) || metadata.exists() || linked(metadata) ||
+                    bareLayout(folder))
                     throw Failure{"Move or ignore nested Git repositories before saving a snapshot."};
             }
         }
@@ -409,14 +445,23 @@ Result push(const QString &root, const QString &expectedOrigin) {
         // Refuse additional push URLs and URL rewrites, including ones
         // inherited from the user's global Git configuration.
         const auto resolved = repo.run({"remote", "get-url", "--push", "--all", "origin"});
-        if (QString::fromUtf8(resolved).trimmed() != origin)
+        if (QString::fromUtf8(resolved).trimmed() != origin ||
+            repo.run({"remote"}).split('\n').contains(origin.toUtf8()))
             throw Failure{"Git uses a different push URL. Review the remote in Git settings."};
-        if (repo.head().isEmpty())
+        const auto tip = QString::fromLatin1(repo.head());
+        if (tip.isEmpty())
             throw Failure{"Create a commit before pushing."};
+        // Removing a tracked backup from the index leaves earlier copies
+        // reachable. Do not upload those copies or rewrite branch history.
+        if (!repo.run({"rev-list", "--full-history", "-1", tip, "--", ":(top,literal,icase)_backups"})
+                 .isEmpty())
+            throw Failure{"This branch's history includes _backups. Review the history in Git "
+                          "before sharing it."};
+        repo.checkLocalDestination(origin);
         const QString ref = "refs/heads/" + branch;
         repo.environment.insert("GIT_ALLOW_PROTOCOL", "file:https:ssh");
         repo.run({"push", "--porcelain", "--no-force", "--no-verify", "--no-follow-tags",
-                  "--recurse-submodules=no", "--no-signed", "--", origin, ref + ":" + ref});
+                  "--recurse-submodules=no", "--no-signed", "--", origin, tip + ":" + ref});
         result.message = "Branch pushed to origin.";
     });
 }

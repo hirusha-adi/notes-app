@@ -124,6 +124,12 @@ class GitTest : public QObject {
         okay(Git::restore(root, legacy));
         QCOMPARE(read(file), "current copy");
         QCOMPARE(git(root, {"ls-files"}), ".gitignore");
+        QTemporaryDir remote;
+        QVERIFY(remote.isValid());
+        git(remote.path(), {"init", "--bare", "--template=", "."});
+        okay(Git::setOrigin(root, remote.path()));
+        QVERIFY(Git::push(root, remote.path()).error.contains("_backups"));
+        QVERIFY(git(remote.path(), {"branch", "--list"}).isEmpty());
     }
 
     void recoverWithoutRewinding() {
@@ -202,6 +208,8 @@ class GitTest : public QObject {
         QVERIFY(dir.isValid());
         const auto remote = dir.filePath("Local remote.git");
         git(dir.path(), {"init", "--bare", "--initial-branch=main", "--template=", remote});
+        QVERIFY(!Git::initialize(remote).error.isEmpty());
+        QVERIFY(!QFileInfo::exists(remote + "/.git"));
         const auto root = dir.filePath("first");
         write(root + "/note.md", "first");
         okay(Git::initialize(root));
@@ -211,6 +219,9 @@ class GitTest : public QObject {
         okay(Git::setOrigin(root, remote));
         QCOMPARE(Git::inspect(root).origin, remote);
         QVERIFY(!Git::push(root, dir.filePath("unexpected")).error.isEmpty());
+        write(remote + "/hooks/pre-receive", "#!/bin/sh\nexit 1\n");
+        QVERIFY(Git::push(root, remote).error.contains("hooks"));
+        QVERIFY(QFile::remove(remote + "/hooks/pre-receive"));
         QVERIFY(git(remote, {"branch", "--list"}).isEmpty());
         okay(Git::push(root, remote));
         QCOMPARE(git(remote, {"show", "main:note.md"}), "first");
