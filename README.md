@@ -14,7 +14,9 @@ Vesper follows `main` as a rolling release. After installing the [build dependen
 | `notes install` | Build and install, or update your installed copy. |
 | `notes-app` | Open Vesper in the last workspace. |
 | `notes-app "path to folder or note.md"` | Open a workspace or Markdown file directly. |
-| `notes-app --build-info` | Show the Git revision on Linux. |
+| `notes-app -v` or `notes-app --verbose` | Open the app with diagnostic messages on standard error. |
+| `notes-app --version` or `notes-app -V` | Print the rolling build’s Git revision and exit. |
+| `notes-app --help` | List the available flags and exit. |
 
 Both commands work from any directory after installation. For a build before the first install, run `./notes build` or `.\notes.cmd build`. Keep the checkout for future builds. The installed app runs independently of it.
 
@@ -22,6 +24,12 @@ Both commands work from any directory after installation. For a build before the
 - **Windows** installs the app and its Qt runtime under `%LOCALAPPDATA%\Programs\Vesper`, registers its `bin` directory on your user PATH and adds a Start menu shortcut. Close Vesper before updating on Windows.
 
 To update a clean checkout, run `git pull --ff-only` in the repository, then `notes install`. The scripts use the source on disk and leave your notes and settings in place. There are no numbered releases.
+
+### Diagnostics
+
+Use `notes-app -v "path to folder or note.md"` to see elapsed times, the Qt platform, workspace and note paths, indexing counts, saves and image imports. To capture these messages, run `notes-app --verbose 2>notes.log`. The app omits note contents. Review paths and filenames before sharing a log.
+
+`--version` and its compatibility alias `--build-info` print `Vesper rolling (<commit>)` without opening a window. Builds from an exported source tree without Git metadata report `local`.
 
 ## Build dependencies
 
@@ -67,7 +75,7 @@ The original launch scripts remain available for development. Running `./run.sh`
 | Build and launch a debug build | `./run.sh --debug` | `.\run.cmd --debug` |
 | Run the tests | `./run.sh --test` | `.\run.cmd --test` |
 | Test and stage a release build | `./run.sh --test --package` | `.\run.cmd --test --package` |
-| Identify the Git checkout | `./run.sh -- --build-info` | `.\run.cmd -- --build-info` |
+| Identify the Git checkout | `./run.sh -- --version` | `.\run.cmd -- --version` |
 
 Build products live under `build/linux/Release` or `build/windows/Release`. Use `--debug` to select a separate Debug directory. Set `CMAKE_BUILD_PARALLEL_LEVEL` to adjust the default of four parallel jobs.
 
