@@ -261,6 +261,19 @@ export class Explorer {
             field.select()
         }
     }
+    private localTerminal(folder:string){
+        const workspace=this.shell.workspace.name
+        const target='vesper-notes://terminal?'+new URLSearchParams({workspace,folder})
+        const d=modal('Open in local terminal')
+        d.append(el('h2','','Open in local terminal'),
+            box('explain','Vesper desktop can open this folder in your local copy of the workspace. Open that copy in the desktop app first.'),
+            el('strong','explain',folder?workspace+'/'+folder:workspace),
+            box('explain','To work on the server instead, copy the command and paste it into your SSH terminal.'),
+            box('vrow end',button('Cancel',()=>d.close()),
+                button('Copy command',()=>{d.close();return this.terminal(folder)}),
+                button('Open terminal',()=>{window.location.assign(target);d.close()},'primary')))
+        d.showModal()
+    }
     private context(e:MouseEvent,path='',folder=false){
         e.preventDefault();e.stopPropagation()
         this.select(path)
@@ -269,7 +282,8 @@ export class Explorer {
         const choices:Entry[]=[
             ['New note','square-pen',()=>s.newItem(false,parent)],
             ['New folder','folder-plus',()=>s.newItem(true,parent)],
-            ['Copy terminal command','square-terminal',()=>this.terminal(parent)]]
+            ['Open in local terminal','square-terminal',()=>this.localTerminal(parent)],
+            ['Copy terminal command','copy',()=>this.terminal(parent)]]
         if(path&&!folder)choices.push(
             ['Edit tags…','tag',()=>s.tags(path)],
             [this.bookmarks.has(path)?'Remove bookmark':'Bookmark','bookmark',()=>this.bookmark(path)])
