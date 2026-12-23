@@ -1,6 +1,7 @@
 #include "reader/Reader.h"
 #include "ui/Colors.h"
 
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QTemporaryDir>
 #include <QTextBlock>
@@ -169,6 +170,67 @@ class ReaderTest : public QObject {
                                   : alignment == Qt::AlignRight ? available
                                                                 : available / 2;
             QVERIFY(qAbs(bounds.left() / dpr - expected) < 2);
+        }
+    }
+
+    void restyleExistingDocument() {
+        const auto original = Ui::scheme();
+        const auto restore = qScopeGuard([original] { Ui::selectScheme(original); });
+        Reader view;
+        view.resize(960, 460);
+        view.show();
+        QString markdown = "# Heading\n\n[[Destination|Wiki]] [Guide](Guide.md) ==Mark== and `code`\n\n"
+                           "> Quoted text\n\n~~~cpp\nexample\n~~~\n\n"
+                           "|Header|Next|\n|---|---|\n|Item|Value|\n\n"
+                           "![Diagram|220|right](missing.png)\n\n";
+        for (int i = 0; i < 120; ++i)
+            markdown += QString("Paragraph %1. ==Focus== and [[Example|notes]].\n\n").arg(i);
+        view.render({}, {}, markdown);
+        view.grab();
+
+        auto *doc = view.document();
+        const auto before = view.toPlainText();
+        const auto selected = doc->find("Paragraph 70.");
+        view.setTextCursor(selected);
+        auto *bar = view.verticalScrollBar();
+        bar->setValue(bar->maximum() / 2);
+        QCoreApplication::processEvents();
+        const auto scroll = bar->value();
+        QVERIFY(scroll > 0);
+        QSignalSpy changes(&view, &QTextEdit::textChanged);
+        for (const auto &id : Ui::schemes()) {
+            Ui::selectScheme(id);
+            view.applyPreferences();
+            QCoreApplication::processEvents();
+            const auto &colors = Ui::colors();
+            QCOMPARE(view.viewport()->palette().color(QPalette::Base), colors.paper);
+            QCOMPARE(view.palette().color(QPalette::Text), colors.text);
+            QCOMPARE(view.palette().color(QPalette::Highlight), colors.selection);
+            QCOMPARE(view.palette().color(QPalette::HighlightedText), colors.heading);
+            QCOMPARE(doc->find("Heading").charFormat().foreground().color(), colors.heading);
+            QCOMPARE(doc->find("Wiki").charFormat().anchorHref(), "Destination");
+            QCOMPARE(doc->find("Wiki").charFormat().foreground().color(), colors.link);
+            QCOMPARE(doc->find("Guide").charFormat().foreground().color(), colors.link);
+            QCOMPARE(doc->find("Mark").charFormat().background().color(), colors.highlight);
+            QCOMPARE(doc->find("Focus").charFormat().background().color(), colors.highlight);
+            QCOMPARE(doc->find("code").charFormat().foreground().color(), colors.code);
+            QCOMPARE(doc->find("code").charFormat().background().color(), colors.codeBg);
+            QCOMPARE(doc->find("example").blockFormat().background().color(), colors.codeBg);
+            QCOMPARE(doc->find("Quoted").charFormat().foreground().color(), colors.quote);
+            auto *table = doc->find("Header").currentTable();
+            QVERIFY(table);
+            QCOMPARE(table->format().borderBrush().color(), colors.border);
+            QCOMPARE(table->cellAt(0, 0).format().background().color(), colors.surface);
+            const auto image = doc->find(QString(QChar::ObjectReplacementCharacter));
+            QCOMPARE(image.charFormat().toImageFormat().width(), 220.0);
+            QCOMPARE(image.blockFormat().alignment(), Qt::AlignRight);
+            QCOMPARE(view.toPlainText(), before);
+            QCOMPARE(view.textCursor().anchor(), selected.anchor());
+            QCOMPARE(view.textCursor().position(), selected.position());
+            QCOMPARE(bar->value(), scroll);
+            QCOMPARE(changes.count(), 0);
+            QVERIFY(!doc->isModified());
+            QVERIFY(!doc->isUndoAvailable());
         }
     }
 

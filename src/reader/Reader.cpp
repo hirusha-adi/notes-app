@@ -114,6 +114,10 @@ struct Replacement {
     QTextCharFormat format;
 };
 
+// The delimiters disappear after rendering. Keep the semantic marker so later
+// scheme changes can update just the highlight without reparsing the source.
+constexpr int highlighted = QTextFormat::UserProperty;
+
 // Run only on prose fragments already parsed by Qt. This keeps code samples
 // and existing Markdown links literal, including any [[...]] they contain.
 void inlineExtensions(const QTextFragment &fragment, const QTextCharFormat &base,
@@ -130,6 +134,7 @@ void inlineExtensions(const QTextFragment &fragment, const QTextCharFormat &base
         QString label;
         if (match.hasCaptured(3)) {
             label = match.captured(3);
+            style.setProperty(highlighted, true);
             style.setBackground(Ui::colors().highlight);
         } else {
             const auto target = match.captured(1).trimmed();
@@ -183,7 +188,9 @@ void scaleText(QTextCharFormat &style, int bodyPixels, int level, bool code) {
     }
 }
 
-void formatDocument(QTextDocument *doc, bool extensions) {
+enum class Pass { Render, Restyle };
+
+void formatDocument(QTextDocument *doc, Pass pass, bool extensions = false) {
     const auto &colors = Ui::colors();
     const int bodyPixels = doc->defaultFont().pixelSize();
     QList<Replacement> edits;
@@ -191,7 +198,7 @@ void formatDocument(QTextDocument *doc, bool extensions) {
     cursor.beginEditBlock();
     for (auto block = doc->begin(); block.isValid(); block = block.next()) {
         // A batched ordered list must keep the original marker in the UI.
-        if (auto *list = block.textList(); list && list->item(0) == block) {
+        if (auto *list = block.textList(); pass == Pass::Render && list && list->item(0) == block) {
             const auto *previous = block.previous().isValid() ? block.previous().textList() : nullptr;
             auto style = list->format();
             if (previous && previous->count() == 128 && style.style() == QTextListFormat::ListDecimal &&
@@ -205,28 +212,34 @@ void formatDocument(QTextDocument *doc, bool extensions) {
         const bool code = paragraph.hasProperty(QTextFormat::BlockCodeFence);
         const bool quote = paragraph.hasProperty(QTextFormat::BlockQuoteLevel);
 
-        paragraph.setLineHeight(5, QTextBlockFormat::LineDistanceHeight);
-        if (level > 0) {
-            paragraph.setTopMargin(block.position() ? 21 : 0);
-            paragraph.setBottomMargin(9);
-        } else if (code) {
-            paragraph.setBackground(colors.codeBg);
-            paragraph.setTextIndent(12);
-            paragraph.setLineHeight(0, QTextBlockFormat::SingleHeight);
-            paragraph.setNonBreakableLines(false);
-        } else if (quote) {
-            paragraph.setLeftMargin(18);
-            paragraph.setRightMargin(12);
-            paragraph.setBottomMargin(9);
-        } else if (!block.textList()) {
-            paragraph.setBottomMargin(9);
+        if (pass == Pass::Render) {
+            paragraph.setLineHeight(5, QTextBlockFormat::LineDistanceHeight);
+            if (level > 0) {
+                paragraph.setTopMargin(block.position() ? 21 : 0);
+                paragraph.setBottomMargin(9);
+            } else if (code) {
+                paragraph.setTextIndent(12);
+                paragraph.setLineHeight(0, QTextBlockFormat::SingleHeight);
+                paragraph.setNonBreakableLines(false);
+            } else if (quote) {
+                paragraph.setLeftMargin(18);
+                paragraph.setRightMargin(12);
+                paragraph.setBottomMargin(9);
+            } else if (!block.textList()) {
+                paragraph.setBottomMargin(9);
+            }
         }
+        if (code)
+            paragraph.setBackground(colors.codeBg);
 
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const auto fragment = it.fragment();
             auto style = fragment.charFormat();
             scaleText(style, bodyPixels, level, code);
             if (style.isImageFormat()) {
+                // The original alt suffix was consumed on first render.
+                if (pass == Pass::Restyle)
+                    continue;
                 auto alt = style.stringProperty(QTextFormat::ImageAltText);
                 alt.replace("\\", "\\\\").replace("]", "\\]");
                 const auto layout = Images::parse("![" + alt + "](image)");
@@ -253,6 +266,8 @@ void formatDocument(QTextDocument *doc, bool extensions) {
                 } else if (quote) {
                     style.setForeground(colors.quote);
                 }
+                if (style.boolProperty(highlighted))
+                    style.setBackground(colors.highlight);
                 if (extensions)
                     inlineExtensions(fragment, style, edits);
             }
@@ -262,8 +277,10 @@ void formatDocument(QTextDocument *doc, bool extensions) {
                 cursor.setCharFormat(style);
             }
         }
-        cursor.setPosition(block.position());
-        cursor.setBlockFormat(paragraph);
+        if (paragraph != block.blockFormat()) {
+            cursor.setPosition(block.position());
+            cursor.setBlockFormat(paragraph);
+        }
     }
     // Apply replacements back-to-front to preserve all source positions.
     for (auto it = edits.crbegin(); it != edits.crend(); ++it) {
@@ -391,7 +408,6 @@ Reader::Reader(QWidget *parent) : QTextBrowser(parent), images(new ReaderImages(
     setUndoRedoEnabled(false);
     setAcceptDrops(false);
     setTextInteractionFlags(Qt::TextBrowserInteraction | Qt::TextSelectableByKeyboard);
-    setPalette(readingPalette(palette()));
     setAutoFillBackground(true);
     document()->setDocumentMargin(0);
     applyPreferences();
@@ -403,10 +419,13 @@ void Reader::applyPreferences(const QVariantMap &settings) {
     const auto prefs = EditorPreferences::fromSettings(settings);
     auto *doc = document();
     const bool resizeText = doc->defaultFont().pixelSize() != prefs.fontSize;
+    const bool recolor = colorScheme != Ui::scheme();
     auto body = font();
     body.setPixelSize(prefs.fontSize);
     const qreal tabs = QFontMetricsF(body).horizontalAdvance(' ') * prefs.tabWidth;
-    if (!resizeText && textWidth == prefs.textWidth && qFuzzyCompare(tabStopDistance(), tabs))
+    const bool reflow =
+        resizeText || textWidth != prefs.textWidth || !qFuzzyCompare(tabStopDistance(), tabs);
+    if (!reflow && !recolor)
         return;
 
     // Pin the top visible character, not the scroll percentage. A change in
@@ -414,42 +433,33 @@ void Reader::applyPreferences(const QVariantMap &settings) {
     auto *scroll = verticalScrollBar();
     const bool bottom = scroll->maximum() > 0 && scroll->value() == scroll->maximum();
     const bool top = scroll->value() == 0;
+    const int horizontal = horizontalScrollBar()->value();
     const auto anchor = cursorForPosition({0, 0});
     const int offset = cursorRect(anchor).top();
     const bool modified = doc->isModified();
     const QSignalBlocker quiet(this);
     doc->setLayoutEnabled(false);
-    textWidth = prefs.textWidth;
-    updateMargins();
-    setFont(body);
-    doc->setDefaultFont(body);
-    doc->setIndentWidth(qRound(prefs.fontSize * 25.0 / 16.0));
-    setTabStopDistance(tabs);
-    if (resizeText && !doc->isEmpty()) {
-        // Update only explicit run sizes. Re-parsing would drop the selection,
-        // resolved links and in-flight local image previews.
-        QTextCursor cursor(doc);
-        cursor.beginEditBlock();
-        for (auto block = doc->begin(); block.isValid(); block = block.next()) {
-            const auto paragraph = block.blockFormat();
-            const bool code = paragraph.hasProperty(QTextFormat::BlockCodeFence);
-            for (auto it = block.begin(); !it.atEnd(); ++it) {
-                const auto fragment = it.fragment();
-                auto style = fragment.charFormat();
-                scaleText(style, prefs.fontSize, paragraph.headingLevel(), code);
-                if (style != fragment.charFormat()) {
-                    cursor.setPosition(fragment.position());
-                    cursor.setPosition(fragment.position() + fragment.length(), QTextCursor::KeepAnchor);
-                    cursor.setCharFormat(style);
-                }
-            }
-        }
-        cursor.endEditBlock();
+    if (recolor) {
+        colorScheme = Ui::scheme();
+        setPalette(readingPalette(palette()));
     }
+    if (reflow) {
+        textWidth = prefs.textWidth;
+        updateMargins();
+        setFont(body);
+        doc->setDefaultFont(body);
+        doc->setIndentWidth(qRound(prefs.fontSize * 25.0 / 16.0));
+        setTabStopDistance(tabs);
+    }
+    // Restyle the existing document without disturbing resolved links,
+    // in-flight image previews, or the current selection.
+    if ((resizeText || recolor) && !doc->isEmpty())
+        formatDocument(doc, Pass::Restyle);
     doc->setLayoutEnabled(true);
     doc->setModified(modified);
     const int delta = cursorRect(anchor).top() - offset;
     scroll->setValue(top ? 0 : bottom ? scroll->maximum() : scroll->value() + delta);
+    horizontalScrollBar()->setValue(horizontal);
 }
 
 void Reader::clear() {
@@ -472,7 +482,7 @@ void Reader::render(const QString &root, const QString &note, const QString &mar
     doc->setMarkdown(prepareMarkdown(markdown),
                      QTextDocument::MarkdownFeatures(QTextDocument::MarkdownNoHTML) |
                          QTextDocument::MarkdownDialectGitHub);
-    formatDocument(doc, markdown.contains("[[") || markdown.contains("=="));
+    formatDocument(doc, Pass::Render, markdown.contains("[[") || markdown.contains("=="));
     doc->setLayoutEnabled(true);
     doc->setModified(false);
     moveCursor(QTextCursor::Start);

@@ -25,4 +25,5 @@ class Reader final : public QTextBrowser {
     void updateMargins();
     ReaderImages *images;
     int textWidth = 0;
+    QString colorScheme;
 };
