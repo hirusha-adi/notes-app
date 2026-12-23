@@ -1,0 +1,343 @@
+#include "Explorer.h"
+#include "Theme.h"
+#include <QBoxLayout>
+#include <QButtonGroup>
+#include <QDir>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QSettings>
+#include <QStackedWidget>
+#include <QtConcurrentRun>
+
+namespace {
+QHBoxLayout *row(QBoxLayout *parent) {
+    auto *layout = new QHBoxLayout;
+    layout->setSpacing(2);
+    parent->addLayout(layout);
+    return layout;
+}
+
+QString parentOf(const QString &path) {
+    return path.contains('/') ? path.left(path.lastIndexOf('/')) : QString();
+}
+} // namespace
+
+Explorer::Explorer(QWidget *parent) : QFrame(parent) {
+    setObjectName("side");
+    setMinimumWidth(165);
+    setMaximumWidth(540);
+    auto *col = new QVBoxLayout(this);
+    col->setContentsMargins(0, 0, 0, 0);
+    col->setSpacing(0);
+
+    auto *top = new QFrame;
+    top->setObjectName("nav");
+    top->setFixedHeight(40);
+    auto *nav = new QHBoxLayout(top);
+    nav->setContentsMargins(10, 4, 8, 4);
+    nav->setSpacing(4);
+    col->addWidget(top);
+    auto *group = new QButtonGroup(this);
+    stack = new QStackedWidget;
+    col->addWidget(stack, 1);
+    auto tab = [&](QString name, QString tip) {
+        auto *b = Ui::button(name, tip);
+        group->addButton(b, group->buttons().size());
+        b->setCheckable(true);
+        nav->addWidget(b);
+        return b;
+    };
+    filesTab = tab("files", "Files");
+    searchTab = tab("search", "Search workspace  Ctrl+Shift+F");
+    tab("bookmark", "Bookmarks");
+    nav->addStretch();
+    filesTab->setChecked(true);
+    connect(group, &QButtonGroup::idClicked, this, [this](int i) {
+        stack->setCurrentIndex(i);
+        if (i == 1) {
+            query->setFocus();
+            query->selectAll();
+        }
+    });
+
+    auto *files = new QWidget;
+    auto *list = new QVBoxLayout(files);
+    list->setContentsMargins(7, 5, 7, 4);
+    list->setSpacing(4);
+    auto *tools = row(list);
+    tools->addStretch();
+    auto tool = [&](QString name, QString tip, auto fn) {
+        auto *b = Ui::button(name, tip, 17);
+        tools->addWidget(b);
+        connect(b, &QToolButton::clicked, this, fn);
+    };
+    tool("square-pen", "New note  Ctrl+N", [this] { emit createRequested(selection(), false); });
+    tool("folder-plus", "New folder", [this] { emit createRequested(selection(), true); });
+    tool("arrow-down-a-z", "Reverse name order", [this] {
+        reverse = !reverse;
+        renderTree();
+    });
+    tool("chevrons-down-up", "Collapse all folders", [this] { tree->collapseAll(); });
+    tools->addStretch();
+    tree = new QTreeWidget;
+    tree->setObjectName("files");
+    tree->setHeaderHidden(true);
+    tree->setIndentation(16);
+    tree->setUniformRowHeights(true);
+    tree->setExpandsOnDoubleClick(false);
+    tree->setAnimated(false);
+    tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    tree->setTextElideMode(Qt::ElideMiddle);
+    list->addWidget(tree);
+    stack->addWidget(files);
+    auto activate = [this](QTreeWidgetItem *item) {
+        if (item->data(0, Qt::UserRole + 1).toBool())
+            item->setExpanded(!item->isExpanded());
+        else
+            emit openRequested(QDir(folder).filePath(item->data(0, Qt::UserRole).toString()));
+    };
+    connect(tree, &QTreeWidget::itemClicked, this, activate);
+    connect(tree, &QTreeWidget::itemActivated, this, [activate](QTreeWidgetItem *item) {
+        if (!item->data(0, Qt::UserRole + 1).toBool())
+            activate(item);
+    });
+    connect(tree, &QTreeWidget::customContextMenuRequested, this, &Explorer::contextMenu);
+    auto *searchPage = new QWidget;
+    auto *searchLayout = new QVBoxLayout(searchPage);
+    query = new QLineEdit;
+    query->setPlaceholderText("Search files and contents");
+    query->setClearButtonEnabled(true);
+    query->setMaxLength(512);
+    searchLayout->addWidget(query);
+    results = new QListWidget;
+    searchLayout->addWidget(results);
+    stack->addWidget(searchPage);
+    delay.setSingleShot(true);
+    delay.setInterval(230);
+    connect(query, &QLineEdit::textChanged, this, [this] { delay.start(); });
+    connect(&delay, &QTimer::timeout, this, &Explorer::search);
+    connect(query, &QLineEdit::returnPressed, this, [this] {
+        if (results->count() && results->item(0)->data(Qt::UserRole).isValid())
+            emit results->itemClicked(results->item(0));
+    });
+    auto openResult = [this](QListWidgetItem *item) {
+        const auto path = item->data(Qt::UserRole).toString();
+        if (!path.isEmpty())
+            emit openRequested(QDir(folder).filePath(path), item->data(Qt::UserRole + 1).toLongLong(),
+                               item->data(Qt::UserRole + 2).toString());
+    };
+    pins = new QListWidget;
+    stack->addWidget(pins);
+    for (auto *view : {results, pins}) {
+        view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        view->setTextElideMode(Qt::ElideMiddle);
+        connect(view, &QListWidget::itemClicked, this, openResult);
+        connect(view, &QListWidget::itemActivated, this, openResult);
+    }
+    auto *bottom = new QFrame;
+    bottom->setObjectName("profile");
+    auto *bar = new QHBoxLayout(bottom);
+    bar->setContentsMargins(7, 6, 6, 6);
+    bar->setSpacing(1);
+    profile = Ui::button("chevrons-up-down", "Open another workspace  Ctrl+Shift+O", 16);
+    profile->setMaximumWidth(QWIDGETSIZE_MAX);
+    profile->setMinimumWidth(34);
+    profile->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    profile->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    profile->setStyleSheet("font-weight:600; color:#d2d2d2;");
+    auto *help = Ui::button("circle-help", "Keyboard shortcuts");
+    auto *settings = Ui::button("settings", "Settings  Ctrl+,");
+    bar->addWidget(profile, 1);
+    bar->addWidget(help);
+    bar->addWidget(settings);
+    col->addWidget(bottom);
+    connect(profile, &QToolButton::clicked, this, &Explorer::workspaceRequested);
+    connect(settings, &QToolButton::clicked, this, &Explorer::settingsRequested);
+    connect(help, &QToolButton::clicked, this, &Explorer::helpRequested);
+    connect(&scanner, &QFutureWatcherBase::finished, this, [this] {
+        if (scanRoot == folder) {
+            auto next = scanner.result();
+            if (next.folders != index.folders || next.notes != index.notes) {
+                index = std::move(next);
+                renderTree();
+                if (!query->text().isEmpty())
+                    delay.start();
+            }
+            emit indexed();
+        }
+        scanRoot.clear();
+        if (again) {
+            again = false;
+            refresh();
+        }
+    });
+}
+Explorer::~Explorer() {
+    if (finder)
+        finder->cancel();
+}
+
+void Explorer::setRoot(const QString &path) {
+    folder = path;
+    current.clear();
+    index = {};
+    items.clear();
+    tree->clear();
+    query->clear();
+    search();
+    showFiles();
+    profile->setText(QDir(folder).dirName());
+    profile->setToolTip(folder + "\nOpen another workspace  Ctrl+Shift+O");
+    key = "bookmarks/" + QString::fromLatin1(folder.toUtf8().toBase64(QByteArray::Base64UrlEncoding));
+    bookmarks = QSettings().value(key).toStringList();
+    renderBookmarks();
+    refresh();
+}
+void Explorer::refresh() {
+    if (scanner.isRunning() || !scanRoot.isEmpty()) {
+        again = true;
+        return;
+    }
+    scanRoot = folder;
+    scanner.setFuture(QtConcurrent::run(Vault::scan, folder));
+}
+
+void Explorer::renderTree() {
+    QSet<QString> expanded;
+    for (auto it = items.cbegin(); it != items.cend(); ++it)
+        if (it.value()->isExpanded())
+            expanded.insert(it.key());
+    tree->setUpdatesEnabled(false);
+    items.clear();
+    tree->clear();
+    auto add = [&](const QString &path, bool dir) {
+        auto *parent = items.value(parentOf(path), tree->invisibleRootItem());
+        auto *item = new QTreeWidgetItem;
+        item->setText(0, dir ? path.section('/', -1) : Vault::title(path));
+        item->setToolTip(0, path);
+        item->setData(0, Qt::UserRole, path);
+        item->setData(0, Qt::UserRole + 1, dir);
+        if (dir)
+            item->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+        parent->addChild(item);
+        items.insert(path, item);
+        if (expanded.contains(path))
+            item->setExpanded(true);
+    };
+    for (const auto &path : index.folders)
+        add(path, true);
+    for (const auto &path : index.notes)
+        add(path, false);
+    tree->sortItems(0, reverse ? Qt::DescendingOrder : Qt::AscendingOrder);
+    reveal(current);
+    tree->setUpdatesEnabled(true);
+}
+
+void Explorer::reveal(const QString &path) {
+    current = path;
+    auto *item = items.value(Vault::relative(folder, path));
+    tree->setCurrentItem(item);
+    if (item)
+        tree->scrollToItem(item);
+}
+
+QString Explorer::selection() const {
+    auto *item = tree->currentItem();
+    if (!item)
+        return folder;
+    const auto path = QDir(folder).filePath(item->data(0, Qt::UserRole).toString());
+    return item->data(0, Qt::UserRole + 1).toBool() ? path : QFileInfo(path).absolutePath();
+}
+
+void Explorer::contextMenu(QPoint pos) {
+    auto *item = tree->itemAt(pos);
+    auto path = item ? QDir(folder).filePath(item->data(0, Qt::UserRole).toString()) : folder;
+    bool dir = QFileInfo(path).isDir();
+    QMenu menu;
+    auto directory = dir ? path : QFileInfo(path).absolutePath();
+    menu.addAction(Ui::icon("square-pen"), "New note", this,
+                   [=, this] { emit createRequested(directory, false); });
+    menu.addAction(Ui::icon("folder-plus"), "New folder", this,
+                   [=, this] { emit createRequested(directory, true); });
+    if (item) {
+        menu.addSeparator();
+        if (!dir)
+            menu.addAction(Ui::icon("bookmark"), bookmarked(path) ? "Remove bookmark" : "Bookmark", this,
+                           [=, this] { setBookmark(path, !bookmarked(path)); });
+        menu.addAction(Ui::icon("pencil-line"), "Rename", this,
+                       [=, this] { emit renameRequested(path); });
+        menu.addAction(Ui::icon("trash-2"), "Move to trash", this,
+                       [=, this] { emit trashRequested(path); });
+    }
+    menu.addSeparator();
+    menu.addAction(Ui::icon("rotate-ccw"), "Refresh", this, &Explorer::refresh);
+    menu.exec(tree->viewport()->mapToGlobal(pos));
+}
+
+void Explorer::showFiles() { filesTab->click(); }
+void Explorer::showSearch() { searchTab->click(); }
+bool Explorer::bookmarked(const QString &path) const {
+    return bookmarks.contains(Vault::relative(folder, path));
+}
+void Explorer::setBookmark(const QString &path, bool pin) {
+    const auto name = Vault::relative(folder, path);
+    bookmarks.removeAll(name);
+    if (pin)
+        bookmarks.prepend(name);
+    renderBookmarks();
+}
+void Explorer::relocate(const QString &from, const QString &to) {
+    const auto old = Vault::relative(folder, from);
+    for (auto &name : bookmarks)
+        if (name == old || name.startsWith(old + "/"))
+            name = to.isEmpty() ? QString() : Vault::relative(folder, to) + name.mid(old.size());
+    bookmarks.removeAll({});
+    renderBookmarks();
+    refresh();
+}
+void Explorer::renderBookmarks() {
+    QSettings().setValue(key, bookmarks);
+    pins->clear();
+    for (const auto &name : bookmarks) {
+        auto *item = new QListWidgetItem(Ui::icon("bookmark", "#b299ff", 15), Vault::title(name), pins);
+        item->setData(Qt::UserRole, name);
+        item->setToolTip(name);
+    }
+    if (bookmarks.isEmpty())
+        pins->addItem("No bookmarks yet");
+}
+
+void Explorer::search() {
+    if (finder) {
+        finder->cancel();
+        finder->disconnect(this);
+        finder->deleteLater();
+        finder = nullptr;
+    }
+    results->clear();
+    const auto term = query->text().trimmed();
+    if (term.isEmpty())
+        return;
+    finder = new QFutureWatcher<Vault::Hit>(this);
+    connect(finder, &QFutureWatcherBase::resultReadyAt, this, [this, term](int n) {
+        const auto hit = finder->resultAt(n);
+        auto *item = new QListWidgetItem(
+            Ui::icon(hit.snippet.isEmpty() ? "file-text" : "text-search", "#999999", 15),
+            hit.snippet.isEmpty() ? Vault::title(hit.relative) : hit.snippet, results);
+        item->setToolTip(hit.relative + "\n" + hit.snippet);
+        item->setData(Qt::UserRole, hit.relative);
+        item->setData(Qt::UserRole + 1, hit.offset);
+        if (!hit.snippet.isEmpty())
+            item->setData(Qt::UserRole + 2, term);
+    });
+    connect(finder, &QFutureWatcherBase::finished, this, [this] {
+        if (!results->count())
+            results->addItem("No matches");
+        else if (results->count() >= 200)
+            results->addItem("First 200 matches");
+    });
+    finder->setFuture(QtConcurrent::run(Vault::search, folder, index.notes, term));
+}

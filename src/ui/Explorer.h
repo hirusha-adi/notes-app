@@ -1,0 +1,58 @@
+#pragma once
+#include "workspace/Vault.h"
+#include <QFrame>
+#include <QFutureWatcher>
+#include <QTimer>
+#include <QTreeWidget>
+
+class QLineEdit;
+class QListWidget;
+class QStackedWidget;
+class QToolButton;
+
+class Explorer : public QFrame {
+    Q_OBJECT
+  public:
+    explicit Explorer(QWidget *parent = nullptr);
+    ~Explorer() override;
+    void setRoot(const QString &path);
+    QString root() const { return folder; }
+    const QStringList &notes() const { return index.notes; }
+    void reveal(const QString &path);
+    void showFiles();
+    void showSearch();
+    void refresh();
+    bool bookmarked(const QString &path) const;
+    void setBookmark(const QString &path, bool pin);
+    void relocate(const QString &from, const QString &to);
+    QString selection() const;
+  signals:
+    void openRequested(QString file, qint64 offset = 0, QString term = {});
+    void createRequested(QString directory, bool subfolder);
+    void renameRequested(QString path);
+    void trashRequested(QString path);
+    void workspaceRequested();
+    void settingsRequested();
+    void helpRequested();
+    void indexed();
+
+  private:
+    void renderTree();
+    void search();
+    void contextMenu(QPoint pos);
+    void renderBookmarks();
+    QString folder, current, key;
+    QStringList bookmarks;
+    Vault::Index index;
+    QFutureWatcher<Vault::Index> scanner;
+    QFutureWatcher<Vault::Hit> *finder = nullptr;
+    QTimer delay;
+    QTreeWidget *tree;
+    QStackedWidget *stack;
+    QLineEdit *query;
+    QListWidget *results, *pins;
+    QToolButton *profile, *filesTab, *searchTab;
+    QHash<QString, QTreeWidgetItem *> items;
+    QString scanRoot;
+    bool again = false, reverse = false;
+};
