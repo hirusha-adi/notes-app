@@ -1,0 +1,329 @@
+#include "Reader.h"
+#include "images/Images.h"
+
+#include <QAbstractTextDocumentLayout>
+#include <QCache>
+#include <QFutureWatcher>
+#include <QPainter>
+#include <QRegularExpression>
+#include <QScrollBar>
+#include <QTextBlock>
+#include <QTextTable>
+#include <QtConcurrentRun>
+
+namespace {
+
+// Markdown soft breaks normally combine adjacent lines into one paragraph.
+// Imported images need their own block so alignment doesn't affect nearby prose.
+QString separateImages(const QString &source) {
+    if (!source.contains("!["))
+        return source;
+    QString output;
+    output.reserve(source.size());
+    QStringView fence;
+    for (const auto line : QStringView(source).tokenize(u'\n')) {
+        const auto trimmed = line.trimmed();
+        if (trimmed.startsWith(u"~~~") || trimmed.startsWith(u"```")) {
+            if (fence.isEmpty()) {
+                qsizetype length = 3;
+                while (length < trimmed.size() && trimmed[length] == trimmed.front())
+                    ++length;
+                fence = trimmed.left(length);
+            } else if (trimmed.startsWith(fence) && trimmed.count(trimmed.front()) == trimmed.size()) {
+                fence = {};
+            }
+        }
+        const bool standalone = fence.isEmpty() && trimmed.startsWith(u"![") &&
+                                Images::parse(trimmed.toString()).has_value();
+        if (standalone)
+            output += '\n';
+        output += line;
+        output += standalone ? u"\n\n" : u"\n";
+    }
+    return output;
+}
+
+void linkStyle(QTextCharFormat &style) {
+    style.setForeground(QColor("#b198ff"));
+    style.setFontUnderline(true);
+}
+
+struct Replacement {
+    int start, end;
+    QString text;
+    QTextCharFormat format;
+};
+
+// Run only on prose fragments already parsed by Qt. This keeps code samples
+// and existing Markdown links literal, including any [[...]] they contain.
+void inlineExtensions(const QTextFragment &fragment, QList<Replacement> &edits) {
+    static const QRegularExpression pattern(
+        R"((?<![!\\])\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]*))?\]\]|==([^=\n]+)==)");
+    const auto text = fragment.text();
+    if (!text.contains("[[") && !text.contains("=="))
+        return;
+    auto matches = pattern.globalMatch(text);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        auto style = fragment.charFormat();
+        QString label;
+        if (match.hasCaptured(3)) {
+            label = match.captured(3);
+            style.setBackground(QColor("#645018"));
+        } else {
+            const auto target = match.captured(1).trimmed();
+            if (target.isEmpty())
+                continue;
+            label = match.captured(2).isEmpty() ? target : match.captured(2);
+            style.setAnchor(true);
+            style.setAnchorHref(target);
+            linkStyle(style);
+        }
+        edits.append({int(fragment.position() + match.capturedStart()),
+                      int(fragment.position() + match.capturedEnd()), label, style});
+    }
+}
+
+void styleTables(QTextFrame *root) {
+    for (auto *frame : root->childFrames()) {
+        if (auto *table = qobject_cast<QTextTable *>(frame)) {
+            auto style = table->format();
+            style.setCellPadding(7);
+            style.setCellSpacing(0);
+            style.setBorder(1);
+            style.setBorderStyle(QTextFrameFormat::BorderStyle_Solid);
+            style.setBorderBrush(QColor("#48484c"));
+            style.setBorderCollapse(true);
+            style.setTopMargin(8);
+            style.setBottomMargin(12);
+            table->setFormat(style);
+        }
+    }
+}
+
+void formatDocument(QTextDocument *doc, bool extensions) {
+    static constexpr int headingPixels[]{30, 24, 20, 18, 17, 16};
+    QList<Replacement> edits;
+    QTextCursor cursor(doc);
+    cursor.beginEditBlock();
+    for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+        auto paragraph = block.blockFormat();
+        const int level = paragraph.headingLevel();
+        const bool code = paragraph.hasProperty(QTextFormat::BlockCodeFence);
+        const bool quote = paragraph.hasProperty(QTextFormat::BlockQuoteLevel);
+
+        paragraph.setLineHeight(5, QTextBlockFormat::LineDistanceHeight);
+        if (level > 0) {
+            paragraph.setTopMargin(block.position() ? 21 : 0);
+            paragraph.setBottomMargin(9);
+        } else if (code) {
+            paragraph.setBackground(QColor("#29292d"));
+            paragraph.setTextIndent(12);
+            paragraph.setLineHeight(118, QTextBlockFormat::ProportionalHeight);
+            paragraph.setNonBreakableLines(false);
+        } else if (quote) {
+            paragraph.setLeftMargin(18);
+            paragraph.setRightMargin(12);
+            paragraph.setBottomMargin(9);
+        } else if (!block.textList()) {
+            paragraph.setBottomMargin(9);
+        }
+
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const auto fragment = it.fragment();
+            auto style = fragment.charFormat();
+            if (style.isImageFormat()) {
+                const auto alt = style.stringProperty(QTextFormat::ImageAltText);
+                const auto layout = Images::parse("![" + alt + "](image)");
+                if (layout) {
+                    style.setProperty(QTextFormat::ImageAltText, layout->alt);
+                    style.setProperty(QTextFormat::ImageWidth, qreal(layout->width));
+                    if (block.length() == 2) {
+                        paragraph.setAlignment(layout->alignment);
+                        paragraph.setLineHeight(0, QTextBlockFormat::SingleHeight);
+                        paragraph.setTopMargin(9);
+                        paragraph.setBottomMargin(9);
+                    }
+                }
+            } else if (style.isAnchor()) {
+                linkStyle(style);
+            } else if (code || style.fontFixedPitch()) {
+                style.setProperty(QTextFormat::FontPixelSize, 15);
+                style.setForeground(QColor(code ? "#d8d8dc" : "#e7ac96"));
+                if (!code)
+                    style.setBackground(QColor("#313033"));
+            } else {
+                if (level > 0 && level <= 6) {
+                    style.clearProperty(QTextFormat::FontSizeAdjustment);
+                    style.setProperty(QTextFormat::FontPixelSize, headingPixels[level - 1]);
+                    style.setFontWeight(QFont::Bold);
+                    style.setForeground(QColor("#efeff1"));
+                } else if (quote) {
+                    style.setForeground(QColor("#b9b6c0"));
+                }
+                if (extensions)
+                    inlineExtensions(fragment, edits);
+            }
+            if (style != fragment.charFormat()) {
+                cursor.setPosition(fragment.position());
+                cursor.setPosition(fragment.position() + fragment.length(), QTextCursor::KeepAnchor);
+                cursor.setCharFormat(style);
+            }
+        }
+        if (!block.textList() || doc->blockCount() < 2000) {
+            cursor.setPosition(block.position());
+            cursor.setBlockFormat(paragraph);
+        }
+    }
+    // Apply replacements back-to-front to preserve all source positions.
+    for (auto it = edits.crbegin(); it != edits.crend(); ++it) {
+        cursor.setPosition(it->start);
+        cursor.setPosition(it->end, QTextCursor::KeepAnchor);
+        cursor.insertText(it->text, it->format);
+    }
+    styleTables(doc->rootFrame());
+    cursor.endEditBlock();
+}
+
+} // namespace
+
+// Replace Qt's built-in image handler entirely. It can fall back to opening a
+// file directly when a resource is missing. Here even inline/reference images
+// must go through the same workspace checks as images in the editor.
+class ReaderImages final : public QObject, public QTextObjectInterface {
+    Q_OBJECT
+    Q_INTERFACES(QTextObjectInterface)
+
+  public:
+    explicit ReaderImages(Reader *reader) : QObject(reader), view(reader) {
+        view->document()->documentLayout()->registerHandler(QTextFormat::ImageObject, this);
+    }
+
+    void reset(const QString &workspace, const QString &path) {
+        root = workspace;
+        note = path;
+        ++generation;
+        cache.clear();
+        sizes.clear();
+    }
+
+    QSizeF intrinsicSize(QTextDocument *, int, const QTextFormat &format) override {
+        const auto image = format.toImageFormat();
+        const int maxWidth = qMax(1, view->viewport()->width() - 1);
+        const auto size = sizes.value(image.name());
+        if (size.isEmpty())
+            return {qreal(qMin(260, maxWidth)), 32};
+        const int width = qMin(maxWidth, image.width() > 0 ? int(image.width()) : size.width());
+        return size.scaled(width, qMax(160, view->viewport()->height() - 48), Qt::KeepAspectRatio)
+            .expandedTo({1, 1});
+    }
+
+    void drawObject(QPainter *painter, const QRectF &rect, QTextDocument *, int,
+                    const QTextFormat &format) override {
+        const auto url = format.toImageFormat().name();
+        const auto *image = cache.object(url);
+        painter->save();
+        if (image) {
+            painter->setRenderHint(QPainter::SmoothPixmapTransform);
+            painter->drawImage(rect, *image);
+        } else {
+            const bool missing = sizes.contains(url) && sizes.value(url).isEmpty();
+            const auto alt = format.stringProperty(QTextFormat::ImageAltText);
+            painter->fillRect(rect, QColor("#29292d"));
+            painter->setPen(QColor("#aaa7b1"));
+            const auto label =
+                missing ? (alt.isEmpty() ? "Image unavailable" : alt) : QString("Loading…");
+            painter->drawText(
+                rect.adjusted(8, 0, -8, 0), Qt::AlignVCenter,
+                painter->fontMetrics().elidedText(label, Qt::ElideRight, int(rect.width()) - 16));
+            if (!missing && !loading)
+                request(url);
+        }
+        painter->restore();
+    }
+
+    bool hasImages() const { return !sizes.isEmpty(); }
+
+  private:
+    void request(const QString &url) {
+        // Decode only painted images, one at a time. The cache retains the size
+        // after eviction so scrolling never collapses an offscreen image.
+        loading = true;
+        auto *job = new QFutureWatcher<QImage>(this);
+        connect(job, &QFutureWatcher<QImage>::finished, this, [this, job, url, version = generation] {
+            loading = false;
+            job->deleteLater();
+            if (version == generation) {
+                const auto image = job->result();
+                const bool changed = !sizes.contains(url) || sizes.value(url) != image.size();
+                sizes.insert(url, image.size());
+                if (!image.isNull())
+                    cache.insert(url, new QImage(image), 1 + image.sizeInBytes() / 1024);
+                if (changed)
+                    view->document()->markContentsDirty(0, view->document()->characterCount());
+            }
+            view->viewport()->update();
+        });
+        job->setFuture(QtConcurrent::run([root = root, note = note, url] {
+            return Images::preview(Images::resolve(root, note, url), 1480, 2048);
+        }));
+    }
+
+    Reader *view;
+    QString root, note;
+    QCache<QString, QImage> cache{24 * 1024};
+    QHash<QString, QSize> sizes;
+    int generation = 0;
+    bool loading = false;
+};
+
+Reader::Reader(QWidget *parent) : QTextBrowser(parent), images(new ReaderImages(this)) {
+    setFrameStyle(QFrame::NoFrame);
+    setOpenLinks(false);
+    setOpenExternalLinks(false);
+    setReadOnly(true);
+    setUndoRedoEnabled(false);
+    setAcceptDrops(false);
+    setTextInteractionFlags(Qt::TextBrowserInteraction | Qt::TextSelectableByKeyboard);
+    auto body = font();
+    body.setPixelSize(16);
+    setFont(body);
+    auto colors = palette();
+    colors.setColor(QPalette::Base, QColor("#1e1e1e"));
+    colors.setColor(QPalette::Window, QColor("#1e1e1e"));
+    colors.setColor(QPalette::Text, QColor("#dadada"));
+    colors.setColor(QPalette::Link, QColor("#b198ff"));
+    setPalette(colors);
+    setAutoFillBackground(true);
+    document()->setDefaultFont(body);
+    document()->setDocumentMargin(0);
+    document()->setIndentWidth(25);
+    connect(this, &QTextBrowser::anchorClicked, this,
+            [this](const QUrl &url) { emit linkActivated(url.toString()); });
+}
+
+void Reader::render(const QString &root, const QString &note, const QString &markdown) {
+    images->reset(root, note);
+    auto *doc = document();
+    doc->setLayoutEnabled(false);
+    doc->setMarkdown(separateImages(markdown),
+                     QTextDocument::MarkdownFeatures(QTextDocument::MarkdownNoHTML) |
+                         QTextDocument::MarkdownDialectGitHub);
+    formatDocument(doc, markdown.contains("[[") || markdown.contains("=="));
+    doc->setLayoutEnabled(true);
+    doc->setModified(false);
+    moveCursor(QTextCursor::Start);
+    verticalScrollBar()->setValue(0);
+}
+
+QVariant Reader::loadResource(int, const QUrl &) { return QByteArray(""); }
+
+void Reader::resizeEvent(QResizeEvent *event) {
+    const int side = qMax(24, (width() - 740) / 2);
+    setViewportMargins(side, 24, side, 24);
+    QTextBrowser::resizeEvent(event);
+    if (images->hasImages())
+        document()->markContentsDirty(0, document()->characterCount());
+}
+
+#include "Reader.moc"
