@@ -50,6 +50,54 @@ class ReplaceTest : public QObject {
             qputenv(name, QFile::encodeName(sandbox.path()));
     }
 
+    void scannerOffsetsDriveSingleAndWorkspaceReplacements() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto a = root.filePath("index.md");
+        const auto b = root.filePath("notes/Tasks.markdown");
+        const auto bom = QByteArray::fromHex("efbbbf");
+        const auto note = bom + "Plan for 🗺️ tomorrow\r\n🪐 plan\r\n";
+        write(a, note);
+        write(b, "é PLAN\n");
+        Search::Query query;
+        query.mode = Search::Mode::Regex;
+        query.text = R"(plan\b)";
+        const auto found = Search::run(root.path(), {"index.md", "notes/Tasks.markdown"}, query);
+        QVERIFY2(found.error.isEmpty(), qPrintable(found.error));
+        QCOMPARE(found.hits.size(), 3);
+        Transaction single, all;
+        succeeds(single.apply(root.path(), {found.hits.at(1)}, "$1"));
+        QCOMPARE(read(a), bom + "Plan for 🗺️ tomorrow\r\n🪐 $1\r\n");
+        QCOMPARE(read(b), "é PLAN\n");
+        QVERIFY(!all.apply(root.path(), found.hits, "new").isEmpty());
+        succeeds(single.undo());
+        succeeds(all.apply(root.path(), found.hits, "new"));
+        QCOMPARE(read(a), bom + "new for 🗺️ tomorrow\r\n🪐 new\r\n");
+        QCOMPARE(read(b), "é new\n");
+        succeeds(all.undo());
+        QCOMPARE(read(a), note);
+        QCOMPARE(read(b), "é PLAN\n");
+    }
+
+    void denseLineAtDefaultResultLimit() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto path = root.filePath("Many.md");
+        const QByteArray old(10000, 'a');
+        write(path, old);
+        Search::Query query;
+        query.mode = Search::Mode::Literal;
+        query.text = "a";
+        const auto result = Search::run(root.path(), {"Many.md"}, query);
+        QCOMPARE(result.hits.size(), 10000);
+        QVERIFY(!result.truncated);
+        Transaction change;
+        succeeds(change.apply(root.path(), result.hits, "é"));
+        QCOMPARE(read(path), QByteArray("é").repeated(10000));
+        succeeds(change.undo());
+        QCOMPARE(read(path), old);
+    }
+
     void multipleFilesAndUnsortedRanges() {
         QTemporaryDir root;
         QVERIFY(root.isValid());
