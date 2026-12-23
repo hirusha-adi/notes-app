@@ -27,5 +27,5 @@ Result initialize(const QString &root);
 Result commit(const QString &root, const QString &subject);
 Result restore(const QString &root, const QString &id);
 Result setOrigin(const QString &root, const QString &url);
-Result push(const QString &root);
+Result push(const QString &root, const QString &expectedOrigin = {});
 } // namespace Git
