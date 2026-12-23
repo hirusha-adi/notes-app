@@ -11,6 +11,12 @@
 #include <QRegularExpression>
 #include <QUuid>
 #include <algorithm>
+#include <vector>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#elif defined(Q_OS_LINUX)
+#include <fcntl.h>
+#endif
 
 namespace Backups {
 namespace {
@@ -225,11 +231,111 @@ Tree capture(const Path &workspace, Kind kind, const QList<Snapshot> &older, con
         throw Failure{"This backup already exists."};
     fs::rename(scratch.path, destination);
     scratch.preserve = true;
+    // A safety copy is a last-resort recovery point. Read it back in full
+    // before allowing either a local restore or a Git checkout to proceed.
+    if (kind == Kind::Safety)
+        validate(base, id, {}, cancelled);
     result.snapshot = {id, now, kind, tree.files, tree.bytes};
     if (tree.skipped)
         warn(result, QString("Skipped %1 links or special entries.").arg(tree.skipped));
     return tree;
 }
+
+// Use no-replace moves in both directions. A late file created by another
+// application must never be overwritten during installation or rollback.
+void moveEntry(const Path &source, const Path &destination) {
+#ifdef Q_OS_WIN
+    if (MoveFileW(source.c_str(), destination.c_str()))
+        return;
+#elif defined(Q_OS_LINUX) && defined(RENAME_NOREPLACE)
+    if (::renameat2(AT_FDCWD, source.c_str(), AT_FDCWD, destination.c_str(), RENAME_NOREPLACE) == 0)
+        return;
+#else
+    if (type(destination) == Type::not_found) {
+        fs::rename(source, destination);
+        return;
+    }
+#endif
+    throw Failure{"Could not safely move " + display(source) + " to " + display(destination)};
+}
+
+class Restore {
+  public:
+    explicit Restore(const Tree &safety) : safety(safety) {}
+
+    void install(const Path &workspace, Scratch &stage, Result &result) {
+        const auto old = stage.path / "original";
+        if (!fs::create_directory(old))
+            throw Failure{"Cannot prepare rollback folder."};
+        try {
+            transfer(workspace, old, {}, true);
+            // Close the gap between safety capture and the actual switch. A
+            // later edit must be rolled back, never discarded with staging.
+            if (scan(old).digest != safety.digest)
+                throw Failure{"The workspace changed during restore. Try again."};
+            transfer(stage.path / "incoming", workspace, {}, false);
+        } catch (...) {
+            bool complete = true;
+            for (auto i = moves.rbegin(); i != moves.rend(); ++i) {
+                if (!attempt([&] { moveEntry(i->second, i->first); }).isEmpty())
+                    complete = false;
+            }
+            if (!complete) {
+                result.workspaceChanged = true;
+                stage.preserve = true;
+                throw Failure{"Rollback was incomplete. Your safety backup is " + result.snapshot.id +
+                              ". Recovery files were preserved in " + display(stage.path)};
+            }
+            throw;
+        }
+        result.workspaceChanged = true;
+    }
+
+  private:
+    const Tree &safety;
+    std::vector<std::pair<Path, Path>> moves;
+
+    // Move whole folders where possible. Descend around protected paths so
+    // Git metadata, links and special files stay in place throughout restore.
+    void transfer(const Path &source, const Path &target, const Path &relative, bool outgoing) {
+        std::vector<Path> names;
+        for (const auto &item : fs::directory_iterator(source))
+            names.push_back(item.path().filename());
+        for (const auto &name : names) {
+            if (excluded(name, relative.empty())) {
+                if (outgoing)
+                    continue;
+                throw Failure{"Unexpected reserved entry in staged backup."};
+            }
+            const auto from = source / name;
+            const auto to = target / name;
+            const auto kind = type(from);
+            if (kind != Type::regular && kind != Type::directory) {
+                if (outgoing)
+                    continue;
+                throw Failure{"Unexpected link or special entry in staged backup."};
+            }
+            const auto child = relative / name;
+            if (safety.protectedFolders.contains(child)) {
+                if (kind != Type::directory ||
+                    !(outgoing ? fs::create_directory(to) : type(to) == Type::directory))
+                    throw Failure{"Restore would replace a protected folder. " + display(to)};
+                transfer(from, to, child, outgoing);
+                continue;
+            }
+            if (type(to) != Type::not_found)
+                throw Failure{"Restore would overwrite a protected or newly created entry. " +
+                              display(to)};
+            moves.emplace_back(from, to);
+            try {
+                moveEntry(from, to);
+            } catch (...) {
+                moves.pop_back();
+                throw;
+            }
+        }
+    }
+};
 
 } // namespace
 
@@ -270,5 +376,17 @@ Result verify(const QString &root, const QString &id) {
 Result remove(const QString &root, const QString &id) {
     return locked(root, false,
                   [&](const Path &workspace, Result &) { erase(workspace / "_backups", id); });
+}
+
+Result restore(const QString &root, const QString &id) {
+    return locked(root, false, [&](const Path &workspace, Result &result) {
+        const auto base = workspace / "_backups";
+        Scratch stage(base);
+        const auto incoming = stage.path / "incoming";
+        const auto selected = validate(base, id, incoming);
+        selected.checkTree(scan(incoming));
+        const auto safety = capture(workspace, Kind::Safety, inventory(base), {}, result);
+        Restore(safety).install(workspace, stage, result);
+    });
 }
 } // namespace Backups
