@@ -1,9 +1,11 @@
 #include "editor/Editor.h"
 #include "editor/MarkdownLayout.h"
+#include "ui/Colors.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QDropEvent>
 #include <QMimeData>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -154,6 +156,74 @@ class EditorTest : public QObject {
         QVERIFY(!editor.document()->isUndoAvailable());
     }
 
+    void themeSwitchRecolorsExistingBlocks() {
+        const auto restore = qScopeGuard([original = Ui::scheme()] { Ui::selectScheme(original); });
+        Editor editor;
+        editor.resize(860, 560);
+        const QString body = "# Heading\n> Quoted\n[[Link]] `code` ==highlight==\n- [x] Completed\n"
+                             "```js\nconst x = \"value\"; // comment\n```\nKeep this selection";
+        editor.setPlainText(body);
+        editor.show();
+        editor.moveCursor(QTextCursor::End);
+        editor.insertPlainText(" edited");
+        const auto selection = editor.document()->find("selection");
+        editor.setTextCursor(selection);
+        editor.grab();
+        const auto steps = editor.document()->availableUndoSteps();
+        const auto revision = editor.document()->revision();
+        QSignalSpy edits(&editor, &QPlainTextEdit::textChanged);
+        auto styleAt = [&](int line, const QString &word) {
+            const auto block = editor.document()->findBlockByNumber(line);
+            const auto pos = block.text().indexOf(word);
+            QTextCharFormat result;
+            for (const auto &range : block.layout()->formats())
+                if (range.start <= pos && pos < range.start + range.length)
+                    result.merge(range.format);
+            return result;
+        };
+        for (const auto &scheme : Ui::schemes()) {
+            Ui::selectScheme(scheme);
+            editor.applyPreferences();
+            auto *viewport = editor.viewport();
+            const auto pixels = viewport->grab().toImage().scaled(viewport->size());
+            const auto &c = Ui::colors();
+            QCOMPARE(viewport->x(), 0);
+            QCOMPARE(viewport->palette().color(QPalette::Base), c.paper);
+            QCOMPARE(viewport->palette().color(QPalette::Highlight), c.selection);
+            QCOMPARE(styleAt(0, "Heading").foreground().color(), c.heading);
+            QCOMPARE(styleAt(1, "Quoted").foreground().color(), c.quote);
+            QCOMPARE(styleAt(2, "Link").foreground().color(), c.link);
+            QCOMPARE(styleAt(2, "code").foreground().color(), c.code);
+            QCOMPARE(styleAt(2, "highlight").background().color(), c.highlight);
+            QCOMPARE(styleAt(3, "Completed").foreground().color(), c.muted);
+            QCOMPARE(styleAt(5, "const").foreground().color(), c.accent);
+            QCOMPARE(styleAt(5, "value").foreground().color(), c.green);
+            QCOMPARE(styleAt(5, "comment").foreground().color(), c.muted);
+            const int codeY = editor.cursorRect(editor.document()->find("value")).center().y();
+            QCOMPARE(pixels.pixelColor(pixels.width() - 24, codeY), c.codeBg);
+            QCOMPARE(editor.textCursor().position(), selection.position());
+            QCOMPARE(editor.textCursor().anchor(), selection.anchor());
+        }
+        editor.setEditingMode(EditingMode::MarkdownOnly);
+        auto *gutter = editor.findChild<QWidget *>("lineNumbers");
+        QVERIFY(gutter && gutter->isVisible());
+        for (const auto &scheme : Ui::schemes()) {
+            Ui::selectScheme(scheme);
+            editor.applyPreferences();
+            const auto pixels = gutter->grab().toImage();
+            QCOMPARE(pixels.pixelColor(0, 0), Ui::colors().paper);
+            QCOMPARE(pixels.pixelColor(pixels.width() - 1, 0), Ui::colors().border);
+        }
+        QCOMPARE(editor.document()->revision(), revision);
+        QCOMPARE(editor.document()->availableUndoSteps(), steps);
+        QCOMPARE(edits.count(), 0);
+        QCOMPARE(editor.toPlainText(), body + " edited");
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), body);
+        editor.redo();
+        QCOMPARE(editor.toPlainText(), body + " edited");
+    }
+
     void markdownOnlyIsLiteralAndEditable() {
         Editor editor;
         editor.resize(850, 570);
@@ -255,10 +325,15 @@ class EditorTest : public QObject {
     }
 
     void largeNotesStayLazy() {
+        const auto restore = qScopeGuard([original = Ui::scheme()] { Ui::selectScheme(original); });
         Editor editor;
         editor.resize(800, 500);
         editor.setPlainText(QString("## Header\nA **short** paragraph\n\n").repeated(15000));
         editor.show();
+        editor.grab();
+        QVERIFY(!editor.document()->findBlockByNumber(25000).userData());
+        Ui::selectScheme("porcelain");
+        editor.applyPreferences();
         editor.grab();
         QVERIFY(!editor.document()->findBlockByNumber(25000).userData());
         const QString longWord(65536, 'a');
@@ -323,6 +398,7 @@ class EditorTest : public QObject {
     }
 
     void imagePasteResizeAndAlign() {
+        const auto restore = qScopeGuard([original = Ui::scheme()] { Ui::selectScheme(original); });
         QTemporaryDir workspace;
         QVERIFY(workspace.isValid());
         Editor editor;
@@ -341,7 +417,13 @@ class EditorTest : public QObject {
         auto *viewport = editor.viewport();
         QTRY_COMPARE(viewport->grab().toImage().pixelColor(100, 80), QColor("#ec67af"));
         QTest::mouseClick(viewport, Qt::LeftButton, {}, QPoint(120, 80));
-        viewport->grab();
+        for (const auto &scheme : Ui::schemes()) {
+            Ui::selectScheme(scheme);
+            editor.applyPreferences();
+            const auto pixels = viewport->grab().toImage().scaled(viewport->size());
+            QCOMPARE(pixels.pixelColor(6, 9), Ui::colors().accent); // top left resize handle
+            QCOMPARE(pixels.pixelColor(120, 80), image.pixelColor(120, 80));
+        }
         QTest::mouseClick(viewport, Qt::LeftButton, {}, QPoint(130, 42));
         QVERIFY2(editor.toPlainText().contains("|center]"), qPrintable(editor.toPlainText()));
         viewport->grab();
