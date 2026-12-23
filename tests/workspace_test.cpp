@@ -1,3 +1,4 @@
+#include "app/Terminal.h"
 #include "editor/Editor.h"
 #include "reader/Reader.h"
 #include "ui/Explorer.h"
@@ -7,11 +8,14 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include <QSettings>
 #include <QSignalSpy>
@@ -211,6 +215,81 @@ class WorkspaceTest : public QObject {
         QVERIFY2(folder ? created.isDir() : created.isFile(), qPrintable(created.absoluteFilePath()));
         QVERIFY(w.close());
     }
+
+    void terminalTarget() {
+        QTemporaryDir vault;
+        const auto directory = vault.filePath("Plans & ideas");
+        QVERIFY(QDir().mkdir(directory));
+        writeFile(directory + "/Trip.md", "Notes");
+        writeFile(vault.filePath("Home.md"), "Home");
+        Explorer explorer;
+        explorer.resize(260, 640);
+        explorer.setRoot(vault.path());
+        explorer.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&explorer));
+        auto *tree = explorer.findChild<QTreeWidget *>("files");
+        QVERIFY(tree);
+        QTRY_COMPARE(tree->topLevelItemCount(), 2);
+        auto *folder = tree->findItems("Plans & ideas", Qt::MatchExactly).value(0);
+        QVERIFY(folder && folder->childCount() == 1);
+        folder->setExpanded(true);
+        explorer.reveal(vault.filePath("Home.md"));
+        QSignalSpy requests(&explorer, &Explorer::terminalRequested);
+        QSignalSpy opened(&explorer, &Explorer::openRequested);
+        auto invoke = [&](QPoint pos, const QString &expected) {
+            auto *viewport = tree->viewport();
+            QContextMenuEvent event(QContextMenuEvent::Mouse, pos, viewport->mapToGlobal(pos));
+            QTimer::singleShot(30, &explorer, [] {
+                auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+                QVERIFY(menu);
+                menu->close();
+                for (auto *action : menu->actions()) {
+                    if (action->text() == "Open in terminal") {
+                        action->trigger();
+                        return;
+                    }
+                }
+                QFAIL("Missing Open in terminal");
+            });
+            QApplication::sendEvent(viewport, &event);
+            QCOMPARE(requests.count(), 1);
+            QCOMPARE(requests.takeFirst().first().toString(), expected);
+        };
+        invoke(tree->visualItemRect(folder).center(), directory);
+        invoke(tree->visualItemRect(folder->child(0)).center(), directory);
+        explorer.reveal(directory);
+        invoke({20, tree->viewport()->height() - 5}, vault.path());
+        QCOMPARE(opened.count(), 0);
+        QVERIFY(!Terminal::open(vault.filePath("missing")).isEmpty());
+    }
+
+#ifdef Q_OS_LINUX
+    void detachedTerminal() {
+        QTemporaryDir vault;
+        const auto folder = vault.filePath("Notes & drafts $1");
+        QVERIFY(QDir().mkdir(folder));
+        const auto executable = vault.filePath("test terminal");
+        writeFile(executable, "#!/bin/sh\npwd -P > observed\n");
+        QVERIFY(QFile::setPermissions(executable, QFile::ReadOwner | QFile::ExeOwner));
+        const auto restore = qScopeGuard([path = qgetenv("PATH"), terminal = qgetenv("TERMINAL")] {
+            qputenv("PATH", path);
+            if (terminal.isNull())
+                qunsetenv("TERMINAL");
+            else
+                qputenv("TERMINAL", terminal);
+        });
+        qputenv("PATH", vault.path().toLocal8Bit());
+        qputenv("TERMINAL", executable.toLocal8Bit());
+        const auto original = QDir::currentPath();
+        QCOMPARE(Terminal::open(folder), QString());
+        QCOMPARE(QDir::currentPath(), original);
+        const auto observed = folder + "/observed";
+        QTRY_VERIFY(QFileInfo(observed).size() > 0);
+        QCOMPARE(QString::fromLocal8Bit(contents(observed)).trimmed(), QDir(folder).canonicalPath());
+        qunsetenv("TERMINAL");
+        QVERIFY(!Terminal::open(folder).isEmpty());
+    }
+#endif
 
     void markdownOnlyMode() {
         QTemporaryDir vault;
