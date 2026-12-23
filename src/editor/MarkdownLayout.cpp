@@ -162,10 +162,10 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
             style.marker =
                 task ? checked ? MarkdownBlock::Done : MarkdownBlock::Task : MarkdownBlock::Dot;
             prefix.setForeground(Qt::transparent);
-            if (task) {
-                // Reserve the same gutter as a bullet, regardless of marker syntax.
-                formats.append({style.markerStart + 1, start - style.markerStart - 2, marker(true)});
-            }
+            // Collapse the syntax into a fixed-size gutter for our custom marker.
+            prefix.setProperty(QTextFormat::FontPixelSize, 1);
+            prefix.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+            prefix.setFontLetterSpacing((task ? 20.0 : 16.0) / (start - style.markerStart));
             if (checked) {
                 QTextCharFormat done;
                 done.setFontStrikeOut(true);
@@ -240,11 +240,13 @@ const MarkdownBlock *MarkdownLayout::prepare(QTextBlock block) const {
     const bool active = live && activeBlock == number;
     if (const auto *cache = data(block); cache && cache->preview == live && cache->active == active &&
                                          cache->revision == block.revision() && cache->fence == fence &&
-                                         cache->code == code)
+                                         cache->code == code && cache->length == block.length() &&
+                                         cache->formatted == !block.layout()->formats().isEmpty())
         return cache;
 
     auto *style = new MarkdownBlock;
     style->revision = block.revision();
+    style->length = block.length();
     style->preview = live;
     style->active = active;
     style->code = code;
@@ -252,6 +254,7 @@ const MarkdownBlock *MarkdownLayout::prepare(QTextBlock block) const {
     block.setUserData(style);
     auto *layout = block.layout();
     auto formats = highlight(*style, block.text());
+    style->formatted = !formats.isEmpty();
     if (layout->formats() != formats) {
         layout->setFormats(formats);
         layout->clearLayout();

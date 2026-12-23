@@ -15,6 +15,8 @@ struct MarkdownBlock final : QTextBlockUserData {
     bool code = false;
     bool fence = false;
     int revision = -1;
+    int length = 0;
+    bool formatted = false;
     bool preview = false;
     bool active = false;
     std::optional<Images::Reference> image;

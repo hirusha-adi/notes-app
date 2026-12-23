@@ -18,6 +18,9 @@ Editor::Editor(QWidget *parent) : QPlainTextEdit(parent) {
     setFont(body);
     setTabStopDistance(QFontMetricsF(body).horizontalAdvance(' ') * 4);
     setFrameShape(QFrame::NoFrame);
+    setObjectName("paper");
+    setBackgroundRole(QPalette::Base);
+    setAutoFillBackground(true);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setCenterOnScroll(true);
     setPlaceholderText(tr("Start writing…"));

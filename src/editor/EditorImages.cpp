@@ -1,0 +1,165 @@
+#include "Editor.h"
+#include "MarkdownLayout.h"
+
+#include <QPainter>
+#include <QtConcurrentRun>
+
+namespace {
+constexpr int buttonWidth = 30;
+constexpr int toolbarWidth = 3 * buttonWidth;
+constexpr Qt::Alignment alignments[] = {Qt::AlignLeft, Qt::AlignHCenter, Qt::AlignRight};
+
+void drawToolbar(QPainter &painter, QRect bar, Qt::Alignment alignment) {
+    painter.setPen(QColor("#515156"));
+    painter.setBrush(QColor("#28282d"));
+    painter.drawRoundedRect(bar.adjusted(-3, -3, 3, 3), 7, 7);
+    for (int i = 0; i < 3; ++i) {
+        const QRect button(bar.x() + i * buttonWidth, bar.y(), buttonWidth, bar.height());
+        const bool selected = alignment == alignments[i];
+        if (selected) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor("#563e84"));
+            painter.drawRoundedRect(button.adjusted(1, 1, -1, -1), 4, 4);
+        }
+        painter.setPen(QPen(selected ? Qt::white : QColor("#d2d2d5"), 1.7, Qt::SolidLine, Qt::RoundCap));
+        for (int row = 0; row < 4; ++row) {
+            const int length = row % 2 ? 9 : 15;
+            const int x = button.x() + 7 + i * (15 - length) / 2;
+            const int y = button.y() + 7 + 4 * row;
+            painter.drawLine(x, y, x + length, y);
+        }
+    }
+}
+} // namespace
+
+void Editor::requestPreview(const QString &url) {
+    // Only decode visible images, one at a time. Scrolling past a long note
+    // should never enqueue work for every image on the way down.
+    if (loading || previews.contains(url))
+        return;
+    loading = new QFutureWatcher<QImage>(this);
+    connect(loading, &QFutureWatcherBase::finished, this, [this, url, path = note, workspace = root] {
+        if (path == note && workspace == root) {
+            auto *image = new QImage(loading->result());
+            previews.insert(url, image, qMax<qsizetype>(1, image->sizeInBytes() / 1024));
+        }
+        loading->deleteLater();
+        loading = nullptr;
+        viewport()->update();
+    });
+    loading->setFuture(QtConcurrent::run([root = root, note = note, url] {
+        auto path = Images::resolve(root, note, url);
+        return path.isEmpty() ? QImage{} : Images::preview(path, 1480, 1800);
+    }));
+}
+
+QSize Editor::imageSize(const Images::Reference &ref) const {
+    const int available = qMax(1, viewport()->width() - 20);
+    auto *image = previews.object(ref.url);
+    if (!image || image->isNull())
+        return {available, 32};
+    const int width = qMin(available, ref.width > 0 ? ref.width : image->width());
+    const int height = qMax(160, viewport()->height() - 48);
+    return image->size().scaled(width, height, Qt::KeepAspectRatio).expandedTo({1, 1});
+}
+
+void Editor::paintImage(QPainter &painter, const QTextBlock &block, QRectF area) {
+    const auto *style = MarkdownLayout::data(block);
+    auto ref = *style->image;
+    const bool selected = !selectedImage.isNull() && selectedImage.block() == block;
+    const auto natural = imageSize(ref);
+    if (selected && drag.edge)
+        ref.width = drag.width;
+    const auto size = imageSize(ref);
+    int left = qRound(area.left());
+    if (ref.alignment == Qt::AlignRight)
+        left = qRound(area.right()) - size.width();
+    else if (ref.alignment == Qt::AlignHCenter)
+        left = qRound(area.center().x()) - size.width() / 2;
+    const int top = !style->active
+                        ? qRound(area.top() + 9)
+                        : qRound(area.bottom() - natural.height() - 9 -
+                                 (!block.next().isValid() ? document()->documentMargin() : 0));
+    const QRect rect(QPoint(left, top), size);
+
+    auto *image = previews.object(ref.url);
+    if (!image || image->isNull()) {
+        requestPreview(ref.url);
+        painter.setPen(QColor("#96959b"));
+        painter.drawText(rect, Qt::AlignLeft | Qt::AlignVCenter,
+                         image ? tr("Image unavailable · %1").arg(ref.alt) : tr("Loading image…"));
+        return;
+    }
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(rect, *image);
+    visibleImages.append({rect, block.blockNumber()});
+    if (!selected)
+        return;
+
+    const QColor accent("#ab8bfd");
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(accent, 1.5));
+    painter.drawRect(rect);
+    painter.setPen(QPen(QColor("#26232e"), 1));
+    painter.setBrush(accent);
+    for (auto point : {rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight()})
+        painter.drawRoundedRect(QRect(point.x() - 5, point.y() - 5, 10, 10), 2, 2);
+
+    const int x =
+        qBound(6, rect.center().x() - toolbarWidth / 2, qMax(6, viewport()->width() - toolbarWidth - 6));
+    toolbar = QRect(x, qMax(6, rect.top() + 10), toolbarWidth, 27);
+    if (rect.height() < 52)
+        toolbar.moveTop(qMax(6, rect.top() - 34));
+    if (drag.edge) {
+        painter.setBrush(QColor("#28282d"));
+        painter.setPen(Qt::NoPen);
+        painter.drawRoundedRect(toolbar, 6, 6);
+        painter.setPen(Qt::white);
+        painter.drawText(toolbar, Qt::AlignCenter, tr("%1 px").arg(rect.width()));
+    } else {
+        drawToolbar(painter, toolbar, ref.alignment);
+    }
+}
+
+bool Editor::imagePressed(QPoint point) {
+    if (!selectedImage.isNull() && toolbar.contains(point)) {
+        const int button = (point.x() - toolbar.left()) / buttonWidth;
+        changeImage(0, alignments[button]);
+        return true;
+    }
+    for (const auto &image : visibleImages) {
+        const auto rect = image.rect;
+        if (!rect.adjusted(-6, -6, 6, 6).contains(point))
+            continue;
+        selectedImage = QTextCursor(document()->findBlockByNumber(image.block));
+        if (qAbs(rect.left() - point.x()) <= 6 || qAbs(rect.right() - point.x()) <= 6)
+            drag = {rect.width(), point.x() < rect.center().x() ? -1 : 1, point.x(), rect.width()};
+        viewport()->update();
+        return true;
+    }
+    if (!selectedImage.isNull()) {
+        selectedImage = {};
+        viewport()->update();
+    }
+    return false;
+}
+
+void Editor::changeImage(int width, Qt::Alignment alignment) {
+    if (selectedImage.isNull() || isReadOnly())
+        return;
+    const auto block = selectedImage.block();
+    auto reference = Images::parse(block.text());
+    if (!reference)
+        return;
+    if (width)
+        reference->width = width;
+    if (alignment)
+        reference->alignment = alignment;
+    QTextCursor cursor(block);
+    cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+    const auto text = Images::serialize(*reference);
+    if (cursor.selectedText() != text)
+        cursor.insertText(text);
+    selectedImage = QTextCursor(cursor.block());
+    viewport()->update();
+}
