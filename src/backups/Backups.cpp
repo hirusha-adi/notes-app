@@ -64,6 +64,14 @@ template <class Action> Result locked(const QString &root, bool create, Action a
         lock.setStaleLockTime(0);
         if (!lock.tryLock())
             throw Failure{"Backups are busy or the backup folder is not writable."};
+        // Also cover existing folders that have not opted into Git management.
+        // Protect the archive without rewriting their root ignore rules.
+        if (create && type(base / ".gitignore") == Type::not_found) {
+            QFile ignore(base / ".gitignore");
+            if (!ignore.open(QIODevice::NewOnly | QIODevice::WriteOnly) || ignore.write("*\n") != 2 ||
+                !ignore.flush())
+                throw Failure{"Cannot exclude the backup folder from Git."};
+        }
         action(workspace, result);
     });
     return result;

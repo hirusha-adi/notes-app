@@ -247,7 +247,10 @@ class BackupTest : public QObject {
         QVERIFY(!blocked.error.isEmpty());
         QVERIFY(list(root.path()).isEmpty());
         const QDir backups(root.filePath("_backups"));
-        QVERIFY(backups.entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+        QCOMPARE(backups.entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList{".gitignore"});
+        QCOMPARE(read(backups.filePath(".gitignore")), "*\n");
+        QVERIFY(!QFileInfo::exists(root.filePath(".gitignore")));
         QVERIFY(create(root.path(), Kind::Manual, 1).error.isEmpty());
     }
 
