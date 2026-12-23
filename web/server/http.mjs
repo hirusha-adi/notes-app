@@ -79,7 +79,7 @@ export function server(workspaces, options) {
       const session = sessions.require(req,res,op)
       if (op === 'session' || op === 'logout') return send(res,200,session)
       const body = image ? Object.fromEntries(url.searchParams) :
-        await read(req,op === 'save' ? 96 * 1024 * 1024 : 1024 * 1024)
+        await read(req,op === 'save' ? 50 * 1024 * 1024 : 1024 * 1024)
       const upload = image && !download ? await read(req,32 * 1024 * 1024,true) : undefined
       const result = await workspaces.dispatch(op,body,upload)
       if (download) {
