@@ -35,7 +35,9 @@ class ReaderTest : public QObject {
         QCOMPARE(doc->find("open").blockFormat().marker(), QTextBlockFormat::MarkerType::Unchecked);
         QCOMPARE(doc->rootFrame()->childFrames().size(), 1);
         QVERIFY(qobject_cast<QTextTable *>(doc->rootFrame()->childFrames().front()));
-        QVERIFY(view.viewport()->width() <= 740);
+        QCOMPARE(view.viewport()->x(), 0);
+        QCOMPARE(view.document()->documentMargin(), 0);
+        QVERIFY(view.viewport()->width() > 900);
 
         QSignalSpy activated(&view, &Reader::linkActivated);
         auto link = doc->find("my journal");
@@ -50,6 +52,23 @@ class ReaderTest : public QObject {
         QVERIFY(view.textCursor().hasSelection());
         QTest::keyClicks(&view, "cannot edit");
         QCOMPARE(view.toPlainText(), before);
+    }
+
+    void fullWidthFollowsPane() {
+        Reader view;
+        view.applyPreferences({{"editor/readableWidth", true}});
+        view.render({}, {}, QString("word ").repeated(200));
+        view.show();
+        for (int width : {420, 1450}) {
+            view.resize(width, 500);
+            view.grab();
+            auto *bar = view.verticalScrollBar();
+            QCOMPARE(view.viewport()->x(), 0);
+            QCOMPARE(view.viewport()->width(), width - (bar->isVisible() ? bar->width() : 0));
+            const auto line = view.document()->firstBlock().layout()->lineAt(0);
+            QCOMPARE(line.x(), 0);
+            QVERIFY(line.naturalTextWidth() > view.viewport()->width() - 65);
+        }
     }
 
     void reflowKeepsPositionAndSelection() {
@@ -74,14 +93,15 @@ class ReaderTest : public QObject {
         QVERIFY(scroll->value() > 0);
         QSignalSpy changes(&view, &QTextEdit::textChanged);
         view.applyPreferences(
-            {{"editor/fontSize", 22}, {"editor/readableWidth", false}, {"editor/tabWidth", 2}});
+            {{"editor/fontSize", 22}, {"editor/textWidth", 740}, {"editor/tabWidth", 2}});
         QCoreApplication::processEvents();
         QCOMPARE(view.font().pixelSize(), 22);
         QCOMPARE(doc->defaultFont().pixelSize(), 22);
         QCOMPARE(doc->find("Heading").charFormat().intProperty(QTextFormat::FontPixelSize), 41);
         QCOMPARE(doc->find("inline code").charFormat().intProperty(QTextFormat::FontPixelSize), 21);
         QCOMPARE(view.tabStopDistance(), QFontMetricsF(view.font()).horizontalAdvance(' ') * 2);
-        QVERIFY(view.viewport()->width() > column);
+        QVERIFY(view.viewport()->width() < column);
+        QCOMPARE(view.viewport()->x(), (view.width() - 740) / 2);
         QCOMPARE(doc->find("this link").charFormat().anchorHref(), "Notes");
         QCOMPARE(view.textCursor().selectedText(), "Paragraph 91.");
         QCOMPARE(view.textCursor().anchor(), selection.anchor());

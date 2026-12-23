@@ -271,7 +271,7 @@ class WorkspaceTest : public QObject {
         QTimer::singleShot(40, &w, [] {
             auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
             QVERIFY(dialog);
-            auto *choice = dialog->findChild<QComboBox *>();
+            auto *choice = dialog->findChild<QComboBox *>("defaultMode");
             if (!choice) {
                 dialog->reject();
                 QFAIL("Missing default view setting");

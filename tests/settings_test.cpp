@@ -5,6 +5,7 @@
 #include "ui/Window.h"
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -79,6 +80,7 @@ class SettingsTest : public QObject {
     void applyWorkspacePreferences() {
         QTemporaryDir root;
         write(root.filePath("Today.md"), "My notes");
+        write(root.filePath("config.json"), R"({"vesper":{"editor/readableWidth":true}})");
         Window window(root.path());
         window.show();
         QTRY_VERIFY(window.active());
@@ -88,6 +90,11 @@ class SettingsTest : public QObject {
         SettingsDialog dialog(&window, 0);
         dialog.show();
         auto *extensions = dialog.findChild<QCheckBox *>("showExtensions");
+        auto *width = dialog.findChild<QComboBox *>("editor/textWidth");
+        QVERIFY(width);
+        QCOMPARE(width->currentText(), "Full width");
+        QCOMPARE(window.active()->editor()->viewport()->x(), 0);
+        width->setCurrentText("740 px");
         auto *interval = dialog.findChild<QSpinBox *>("backup/hours");
         auto *keep = dialog.findChild<QSpinBox *>("backup/keep");
         auto *push = dialog.findChild<QSpinBox *>("git/pushHours");
@@ -103,14 +110,18 @@ class SettingsTest : public QObject {
         QCOMPARE(files->topLevelItem(0)->text(0), "Today");
         WorkspaceConfig prefs;
         QVERIFY(prefs.load(root.path()));
+        QCOMPARE(prefs.value("editor/textWidth").toInt(), 740);
         QCOMPARE(prefs.value("backup/hours").toInt(), 4);
         QCOMPARE(prefs.value("backup/keep").toInt(), 6);
         QVERIFY(!prefs.value("showExtensions", true).toBool());
         extensions->click();
+        width->setCurrentText("Full width");
         dialog.accept();
+        QCOMPARE(window.active()->editor()->viewport()->x(), 0);
         QCOMPARE(files->topLevelItem(0)->text(0), "Today.md");
         QVERIFY(prefs.load(root.path()));
         QVERIFY(prefs.value("showExtensions").toBool());
+        QCOMPARE(prefs.value("editor/textWidth", -1).toInt(), 0);
     }
 
     void backupAndRestoreOpenTab() {

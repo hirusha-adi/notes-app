@@ -4,6 +4,7 @@
 #include <QClipboard>
 #include <QDropEvent>
 #include <QMimeData>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -11,6 +12,36 @@
 class EditorTest : public QObject {
     Q_OBJECT
   private slots:
+    void fullWidthFollowsPane() {
+        Editor editor;
+        // Older settings saved the former limit automatically.
+        editor.applyPreferences({{"editor/readableWidth", true}});
+        editor.setPlainText(QString("word ").repeated(180));
+        editor.show();
+        for (auto mode : {EditingMode::Live, EditingMode::Source, EditingMode::MarkdownOnly}) {
+            editor.setEditingMode(mode);
+            for (int width : {420, 1450}) {
+                editor.resize(width, 500);
+                editor.grab();
+                auto *gutter = editor.findChild<QWidget *>("lineNumbers");
+                const auto area = editor.viewport()->geometry();
+                if (mode == EditingMode::MarkdownOnly) {
+                    QVERIFY(gutter && gutter->isVisible());
+                    QCOMPARE(gutter->x(), 0);
+                    QCOMPARE(area.left(), gutter->width());
+                } else {
+                    QCOMPARE(area.left(), 0);
+                }
+                auto *bar = editor.verticalScrollBar();
+                QCOMPARE(area.right() + 1, bar->isVisible() ? width - bar->width() : width);
+                QCOMPARE(editor.document()->documentMargin(), 0);
+                const auto line = editor.document()->begin().layout()->lineAt(0);
+                QCOMPARE(line.x(), 0);
+                QVERIFY(line.naturalTextWidth() > area.width() - 65);
+            }
+        }
+    }
+
     void applyingPreferencesPreservesEditingState() {
         Editor editor;
         editor.resize(1200, 520);
@@ -32,13 +63,14 @@ class EditorTest : public QObject {
         config.insert("editor/fontSize", 20);
         config.insert("editor/monoSize", 18);
         config.insert("editor/tabWidth", 3);
-        config.insert("editor/readableWidth", false);
+        config.insert("editor/textWidth", 740);
         config.insert("editor/lineNumbers", false);
         editor.applyPreferences(config);
         editor.grab();
         QCOMPARE(editor.font().pixelSize(), 20);
         QCOMPARE(editor.document()->defaultFont().pixelSize(), 20);
-        QVERIFY(editor.viewport()->width() > originalWidth);
+        QVERIFY(editor.viewport()->width() < originalWidth);
+        QCOMPARE(editor.viewport()->x(), (editor.width() - 740) / 2);
         const auto heading = editor.document()->begin().layout()->formats();
         QVERIFY(!heading.isEmpty());
         QCOMPARE(heading.first().format.intProperty(QTextFormat::FontPixelSize), 38);
@@ -353,11 +385,19 @@ class EditorTest : public QObject {
         auto *viewport = editor.viewport();
         QTRY_COMPARE(viewport->grab().toImage().pixelColor(60, 150), QColor(Qt::green));
         const int before = editor.cursorRect().top();
-        QTest::mousePress(viewport, Qt::LeftButton, {}, QPoint(109, 318));
-        QTest::mouseMove(viewport, QPoint(109, 228));
+        const auto pixels = viewport->grab().toImage().scaled(viewport->size());
+        QPoint corner;
+        for (int y = 0; y < pixels.height(); ++y)
+            for (int x = 0; x < pixels.width(); ++x)
+                if (pixels.pixelColor(x, y) == QColor(Qt::green))
+                    corner = {x, y};
+        QCOMPARE(corner.x(), image.width() - 1);
+        const auto target = corner - QPoint(0, 90);
+        QTest::mousePress(viewport, Qt::LeftButton, {}, corner);
+        QTest::mouseMove(viewport, target);
         viewport->grab();
         QCOMPARE(editor.cursorRect().top(), before - 90);
-        QTest::mouseRelease(viewport, Qt::LeftButton, {}, QPoint(109, 228));
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, target);
         QVERIFY2(editor.toPlainText().contains("|70|left]"), qPrintable(editor.toPlainText()));
     }
 
