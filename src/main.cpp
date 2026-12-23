@@ -13,6 +13,7 @@ int main(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setOrganizationName("Vesper");
     app.setApplicationName("Vesper");
+    app.setDesktopFileName("vesper");
     Ui::applyTheme();
     QCommandLineParser parser;
     parser.setApplicationDescription("Local Markdown notes");

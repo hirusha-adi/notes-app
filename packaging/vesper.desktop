@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Vesper
+Comment=Edit local Markdown notes
+Exec=vesper %f
+Icon=vesper
+Categories=Office;TextEditor;
+Terminal=false
+MimeType=text/markdown;
+StartupWMClass=vesper
