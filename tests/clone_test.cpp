@@ -163,6 +163,24 @@ class CloneTest : public QObject {
         QCOMPARE(git(remote, {"rev-parse", "refs/heads/" + branch}), previous);
     }
 
+    void githubRemoteFormats() {
+        populate();
+        const auto tip = git(work, {"rev-parse", "HEAD"});
+        // Change only the local clone's metadata. Do not contact a server.
+        for (const auto *url :
+             {"https://github.com/example/notes.git", "git@github.com:example/notes.git"}) {
+            git(work, {"remote", "set-url", "origin", url});
+            Window window(work);
+            window.show();
+            checkGitPage(window);
+            window.close();
+            QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 20000);
+            QCOMPARE(git(work, {"config", "--get", "remote.origin.url"}), QByteArray(url));
+            QCOMPARE(git(work, {"rev-parse", "HEAD"}), tip);
+            QVERIFY(git(work, {"status", "--porcelain"}).isEmpty());
+        }
+    }
+
     void editBeforeDetectionFinishes() {
         populate();
         Window window(work + "/Journal.md");
