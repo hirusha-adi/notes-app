@@ -1,7 +1,10 @@
 #include "Explorer.h"
+#include "SearchPanel.h"
+#include "TagsDialog.h"
 #include "Theme.h"
 #include "Window.h"
 #include "editor/Editor.h"
+#include "search/Search.h"
 #include "workspace/Vault.h"
 #include <QApplication>
 #include <QClipboard>
@@ -33,7 +36,17 @@ void Window::registerCommands() {
     command("Git history and push", {}, [this] { showSettings(3); });
     command("Open workspace", "Ctrl+Shift+O", [this] { switchWorkspace(); });
     command("Quick switcher", "Ctrl+O", [this] { choose(false); });
-    command("Search workspace", "Ctrl+Shift+F", [this] {
+    command("Search workspace", "Ctrl+Shift+F", [this] { search->open(true, false); });
+    command("Replace in workspace", "Ctrl+Shift+H", [this] { search->open(true, true); });
+    command("Replace in note", "Ctrl+H", [this] { search->open(false, true); });
+    command("Search pattern cheat sheet", {}, [this] { search->cheatSheet(); });
+    command("Edit tags", "Ctrl+Alt+T", [this] {
+        if (active())
+            editTags(active()->path());
+    });
+    command("Undo replacement", {}, [this] { search->undoReplace(); });
+    command("Redo replacement", {}, [this] { search->undoReplace(true); });
+    command("Quick search files and tags", "Ctrl+Alt+F", [this] {
         files->show();
         files->showSearch();
     });
@@ -43,8 +56,8 @@ void Window::registerCommands() {
     });
     command("Today's note", "Ctrl+Alt+D", [this] { daily(); });
     command("Find in note", "Ctrl+F", [this] { showFind(); });
-    command("Find next", "F3", [this] { doFind(false); });
-    command("Find previous", "Shift+F3", [this] { doFind(true); });
+    command("Find next", "F3", [this] { search->step(false); });
+    command("Find previous", "Shift+F3", [this] { search->step(true); });
     command("Save current note", "Ctrl+S", [this] {
         if (active())
             active()->flush();
@@ -97,8 +110,7 @@ void Window::registerCommands() {
     new QShortcut(QKeySequence("Escape"), this, [this] {
         if (active())
             active()->cancelSearch();
-        if (findPanel->isVisible())
-            findPanel->hide();
+        search->dismiss();
         if (active())
             active()->focusText();
     });
@@ -121,7 +133,10 @@ void Window::actionsMenu() {
     addViewOptions(menu);
     menu.addSeparator();
     menu.addAction(Ui::icon("image"), "Insert image…", this, &Window::insertImage);
+    menu.addAction(Ui::icon("tag"), "Edit tags…", this, [this, path] { editTags(path); });
     menu.addAction(Ui::icon("search"), "Find in note", this, &Window::showFind);
+    menu.addAction(Ui::icon("text-search"), "Replace in note…", this,
+                   [this] { search->open(false, true); });
     menu.addAction(Ui::icon("bookmark"), files->bookmarked(path) ? "Remove bookmark" : "Bookmark", this,
                    [this, path] { files->setBookmark(path, !files->bookmarked(path)); });
     menu.addAction(Ui::icon("pencil-line"), "Rename…", this, [this, path] { renameEntry(path); });
@@ -169,15 +184,17 @@ void Window::choose(bool actions) {
     auto filter = [&] {
         list->clear();
         const auto terms = input->text().split(' ', Qt::SkipEmptyParts);
+        const bool glob = !actions && Search::hasMagic(input->text());
         const auto count = actions ? commands.size() : notes.size();
         for (int i = 0; i < count && list->count() < 150; ++i) {
             const auto label = actions ? commands[i]->text() : notes[i];
-            bool match = true;
-            for (const auto &term : terms)
-                if (!label.contains(term, Qt::CaseInsensitive)) {
-                    match = false;
-                    break;
-                }
+            bool match = !glob || Search::matchesPath(label, input->text());
+            if (!glob)
+                for (const auto &term : terms)
+                    if (!label.contains(term, Qt::CaseInsensitive)) {
+                        match = false;
+                        break;
+                    }
             if (!match)
                 continue;
             const auto text =
@@ -210,6 +227,11 @@ void Window::help() {
         "Ctrl+O     Jump to a note\n"
         "Ctrl+N     Create a note\n"
         "Ctrl+Shift+O     Open a workspace\n\n"
+        "Ctrl+F / Ctrl+H     Find or replace in note\n"
+        "Ctrl+Shift+F / H     Search or replace across files\n"
+        "Ctrl+Alt+T     Edit tags\n"
+        "Ctrl+Alt+F     Quick file and tag search\n"
+        "Ctrl+Z / Ctrl+Shift+Z     Undo or redo replacements\n\n"
         "Ctrl+E     Toggle reading view\n"
         "Ctrl+Shift+E     Toggle source mode\n"
         "Ctrl+Shift+M     Toggle Markdown only\n"
@@ -217,4 +239,24 @@ void Window::help() {
         "Ctrl+Enter     Toggle task\n"
         "Ctrl+click     Follow a link while editing\n\n"
         "Paste or drop an image, then select the preview to change its size or alignment.");
+}
+
+void Window::editTags(const QString &path) {
+    if (timeline.recovering())
+        return;
+    if (!active() || active()->path() != path)
+        openNote(path);
+    auto *pane = active();
+    if (!pane || pane->path() != path)
+        return;
+    if (pane->start() && (!pane->flush() || !pane->load(0)))
+        return;
+    if (pane->mode() == NotePane::Read)
+        pane->setMode(pane->editingMode());
+    TagsDialog dialog(pane, this);
+    dialog.exec();
+    if (!dialog.searchTag().isEmpty())
+        search->open(true, false, dialog.searchTag());
+    else
+        pane->focusText();
 }

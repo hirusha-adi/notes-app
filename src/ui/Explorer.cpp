@@ -145,9 +145,12 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     query = new QLineEdit;
     query->setObjectName("workspaceSearch");
     query->setAccessibleName("Search workspace");
-    query->setPlaceholderText("Search notes");
-    query->setToolTip("Search files and contents  Ctrl+Shift+F");
+    query->setPlaceholderText("Notes, globs or #tags");
+    query->setToolTip("Quick search  Ctrl+Alt+F\nTry *est, {t,l}est, #work or tag:urgent");
     query->addAction(Ui::icon("search", {}, 16), QLineEdit::LeadingPosition);
+    auto *advanced = query->addAction(Ui::icon("filters", {}, 16), QLineEdit::TrailingPosition);
+    advanced->setToolTip("Search and replace  Ctrl+Shift+F");
+    connect(advanced, &QAction::triggered, this, &Explorer::advancedRequested);
     query->setClearButtonEnabled(true);
     query->setFixedHeight(34);
     query->setMaxLength(512);
@@ -475,6 +478,9 @@ void Explorer::contextMenu(QPoint pos) {
                    [=, this] { emit createRequested(directory, true); });
     if (item) {
         menu.addSeparator();
+        if (!dir)
+            menu.addAction(Ui::icon("tag"), "Edit tags…", this,
+                           [this, path] { emit tagsRequested(path); });
         if (!dir)
             menu.addAction(Ui::icon("bookmark"), bookmarked(path) ? "Remove bookmark" : "Bookmark", this,
                            [=, this] { setBookmark(path, !bookmarked(path)); });

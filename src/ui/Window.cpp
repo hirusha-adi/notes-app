@@ -1,5 +1,6 @@
 #include "Window.h"
 #include "Explorer.h"
+#include "SearchPanel.h"
 #include "Theme.h"
 #include "editor/Editor.h"
 #include "workspace/Vault.h"
@@ -76,7 +77,7 @@ Window::Window(const QString &path, bool fresh) {
     if (fresh)
         initializeWorkspace();
     connect(&check, &QTimer::timeout, this, [this] {
-        if (!timeline.recovering() && active())
+        if (!timeline.recovering() && !search->changingFiles() && active())
             active()->checkExternal();
     });
     check.start(1600);
@@ -86,7 +87,7 @@ Window::Window(const QString &path, bool fresh) {
     });
     scan.start(20000);
     connect(qApp, &QApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
-        if (!timeline.recovering() && state == Qt::ApplicationActive) {
+        if (!timeline.recovering() && !search->changingFiles() && state == Qt::ApplicationActive) {
             files->refresh();
             if (active())
                 active()->checkExternal();
@@ -102,8 +103,10 @@ void Window::layoutWindow() {
     splitter->addWidget(files);
     splitter->addWidget(centerPane());
     splitter->addWidget(detailsPane());
+    search = new SearchPanel(this);
+    splitter->addWidget(search);
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({256, 880, 230});
+    splitter->setSizes({256, 880, 230, 350});
     setCentralWidget(splitter);
     historyButton = files->findChild<QToolButton *>("historyButton");
     connect(files, &Explorer::newWorkspaceRequested, this, &Window::newWorkspace);
@@ -112,6 +115,8 @@ void Window::layoutWindow() {
     connect(files, &Explorer::gitRequested, this, [this] { showSettings(3); });
     connect(files, &Explorer::appearanceRequested, this, [this] { showSettings(4); });
     connect(files, &Explorer::openRequested, this, &Window::openNote);
+    connect(files, &Explorer::tagsRequested, this, &Window::editTags);
+    connect(files, &Explorer::advancedRequested, this, [this] { search->open(true, false); });
     connect(files, &Explorer::workspaceRequested, this, &Window::switchWorkspace);
     connect(files, &Explorer::settingsRequested, this, &Window::settings);
     connect(files, &Explorer::helpRequested, this, &Window::help);
@@ -169,6 +174,9 @@ QWidget *Window::centerPane() {
     tabsRow->addWidget(tabs);
     tool(tabsRow, "plus", "New note  Ctrl+N", [this] { newNote(); });
     tabsRow->addStretch();
+    tool(
+        tabsRow, "text-search", "Search workspace  Ctrl+Shift+F", [this] { search->open(true, false); },
+        17);
     tool(tabsRow, "file-search", "Find a note  Ctrl+O", [this] { choose(false); }, 17);
     tool(tabsRow, "square-terminal", "Command palette  Ctrl+P", [this] { choose(true); }, 17);
     tool(tabsRow, "chevron-down", "Open tabs", [this] {
@@ -223,9 +231,15 @@ QWidget *Window::centerPane() {
     }
     nav->addWidget(views);
     nav->addSpacing(5);
+    tool(
+        nav, "tag", "Edit tags  Ctrl+Alt+T",
+        [this] {
+            if (active())
+                editTags(active()->path());
+        },
+        17);
     tool(nav, "ellipsis", "More options", [this] { actionsMenu(); });
     col->addWidget(header);
-    col->addWidget(findBar());
     documents = new QStackedWidget;
     documents->setObjectName("paper");
     empty = emptyView();
@@ -303,40 +317,6 @@ QWidget *Window::emptyView() {
     connect(open, &QPushButton::clicked, this, &Window::switchWorkspace);
     connect(jump, &QPushButton::clicked, this, [this] { choose(false); });
     return widget;
-}
-
-QWidget *Window::findBar() {
-    findPanel = new QFrame;
-    auto *bar = makeLayout<QHBoxLayout>(findPanel, 5, 4);
-    bar->addStretch();
-    findStatus = new QLabel;
-    findStatus->setObjectName("muted");
-    bar->addWidget(findStatus);
-    findText = new QLineEdit;
-    findText->setPlaceholderText("Find in note");
-    findText->setClearButtonEnabled(true);
-    findText->setFixedWidth(210);
-    bar->addWidget(findText);
-    connect(findText, &QLineEdit::returnPressed, this, [this] { doFind(false); });
-    connect(findText, &QLineEdit::textEdited, this, [this] {
-        if (active())
-            active()->cancelSearch();
-        findStatus->clear();
-    });
-    tool(bar, "chevron-up", "Previous match", [this] { doFind(true); }, 16);
-    tool(bar, "chevron-down", "Next match", [this] { doFind(false); }, 16);
-    tool(
-        bar, "x", "Close find  Esc",
-        [this] {
-            if (active())
-                active()->cancelSearch();
-            findPanel->hide();
-            if (active())
-                active()->focusText();
-        },
-        16);
-    findPanel->hide();
-    return findPanel;
 }
 
 QWidget *Window::detailsPane() {
@@ -434,6 +414,12 @@ void Window::updateDetails() {
 
 void Window::toggleLeft() { files->setVisible(files->isHidden()); }
 void Window::toggleRight() {
+    if (!search->isHidden()) {
+        search->dismiss();
+        details->show();
+        updateDetails();
+        return;
+    }
     details->setVisible(details->isHidden());
     updateDetails();
 }
@@ -451,14 +437,4 @@ void Window::cycleMode(NotePane::Mode mode) {
         return;
     active()->setMode(mode);
 }
-void Window::showFind() {
-    if (!active())
-        return;
-    findPanel->show();
-    findText->setFocus();
-    findText->selectAll();
-}
-void Window::doFind(bool backward) {
-    if (active())
-        active()->findNext(findText->text(), backward);
-}
+void Window::showFind() { search->open(false, false); }

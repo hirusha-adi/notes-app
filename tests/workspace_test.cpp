@@ -323,7 +323,7 @@ class WorkspaceTest : public QObject {
         bookmark->click();
         QVERIFY(pins->isVisible() && bookmark->isChecked());
         QCOMPARE(pins->item(0)->text(), "Notebook.md");
-        QTest::keyClick(&window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(&window, Qt::Key_F, Qt::ControlModifier | Qt::AltModifier);
         QTRY_VERIFY(query->hasFocus());
         QTest::keyClicks(query, "distinctive");
         QVERIFY(hits->isVisible() && !bookmark->isChecked());

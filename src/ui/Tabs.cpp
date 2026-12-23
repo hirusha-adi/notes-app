@@ -1,4 +1,5 @@
 #include "Explorer.h"
+#include "SearchPanel.h"
 #include "Theme.h"
 #include "Window.h"
 #include "editor/Editor.h"
@@ -82,11 +83,10 @@ void Window::activate(int index) {
         return;
     if (active())
         active()->cancelSearch();
-    findPanel->hide();
-    findStatus->clear();
     if (index < 0) {
         documents->setCurrentWidget(empty);
         files->reveal({});
+        search->noteChanged();
         updateHeader();
         updateDetails();
         return;
@@ -108,14 +108,11 @@ void Window::activate(int index) {
         pane = new NotePane(root, path);
         pane->applyPreferences(config.values());
         connect(pane, &NotePane::savedToDisk, this, [this] { commitTimer.start(); });
+        connect(pane, &NotePane::savedToDisk, search, &SearchPanel::refresh);
         opened.insert(path, pane);
         documents->addWidget(pane);
         connect(pane, &NotePane::linkActivated, this, &Window::followLink);
         connect(pane, &NotePane::errorOccurred, this, &Window::notify);
-        connect(pane, &NotePane::findStatus, this, [this, pane](const QString &status) {
-            if (active() == pane)
-                findStatus->setText(status);
-        });
         connect(pane, &NotePane::modeChanged, this, [this, pane] {
             if (active() == pane)
                 updateHeader();
@@ -123,6 +120,8 @@ void Window::activate(int index) {
         connect(pane, &NotePane::changed, this, [this, pane] {
             if (active() == pane)
                 updateStatus();
+            if (pane->dirty())
+                search->refresh();
             int index = indexOf(pane->path());
             if (index >= 0) {
                 const auto label = Vault::title(pane->path()) + (pane->dirty() ? "  •" : "");
@@ -155,6 +154,7 @@ void Window::activate(int index) {
     updateHeader();
     updateDetails();
     pane->focusText();
+    search->noteChanged();
     trimCache();
 }
 
@@ -221,6 +221,7 @@ void Window::setWorkspace(const QString &directory, const QString &initial) {
     if (!flushAll())
         return;
     saveSession();
+    search->reset();
     restoring = true;
     while (tabs->count())
         closeTab(0);
@@ -276,13 +277,14 @@ void Window::saveSession() {
     prefs.setValue(settingsKey + "tabs", values);
     prefs.setValue(settingsKey + "current", tabs->tabData(tabs->currentIndex()));
     prefs.setValue("geometry", saveGeometry());
-    prefs.setValue("splitter", splitter->saveState());
-    prefs.setValue("left", !files->isHidden());
-    prefs.setValue("right", !details->isHidden());
+    const bool searching = !search->isHidden();
+    prefs.setValue("splitter", searching ? search->savedLayout() : splitter->saveState());
+    prefs.setValue("left", searching ? search->hadExplorer() : !files->isHidden());
+    prefs.setValue("right", searching ? search->hadDetails() : !details->isHidden());
 }
 
 void Window::closeEvent(QCloseEvent *event) {
-    if (!finishEditing([this] { close(); })) {
+    if (search->changingFiles() || !finishEditing([this] { close(); })) {
         event->ignore();
         return;
     }

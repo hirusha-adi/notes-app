@@ -28,6 +28,8 @@ class NotePane final : public QWidget {
     bool safeToEvict() const;
     QString path() const { return file.path; }
     qint64 start() const { return file.start; }
+    qint64 end() const { return file.end; }
+    bool stale() const { return !valid || file.changedOnDisk(); }
     QString markdown() const;
     Editor *editor() const { return edit; }
     Mode mode() const;

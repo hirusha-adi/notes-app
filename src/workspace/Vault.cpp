@@ -1,4 +1,5 @@
 #include "Vault.h"
+#include "search/Search.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -86,6 +87,25 @@ Index scan(const QString &root) {
 void search(QPromise<Hit> &promise, const QString &root, const QStringList &notes, const QString &term) {
     if (term.isEmpty() || isBackupPath({}, root))
         return;
+    // Explicit tags and shell expressions narrow the file list. A plain
+    // query keeps the fast name pass and first content match per file.
+    const bool byTag = term.startsWith('#') || term.startsWith("tag:", Qt::CaseInsensitive);
+    if (byTag || Search::hasMagic(term)) {
+        Search::Query query;
+        if (byTag)
+            query.tags = term.startsWith('#') ? term : term.mid(4).trimmed();
+        else
+            query.include = term;
+        if (query.tags.isEmpty() && query.include.isEmpty())
+            return;
+        const auto matched = Search::run(root, notes, query, [&] { return promise.isCanceled(); }, 200);
+        for (const auto &hit : matched.hits) {
+            if (promise.isCanceled())
+                return;
+            promise.addResult(Hit{hit.path, {}, 0});
+        }
+        return;
+    }
     const QDir workspace(root);
     int count = 0;
     for (const auto &path : notes) {

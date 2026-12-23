@@ -33,6 +33,8 @@ class Explorer : public QFrame {
     void openRequested(QString file, qint64 offset = 0, QString term = {});
     void createRequested(QString selection, bool subfolder);
     void renameRequested(QString path);
+    void tagsRequested(QString path);
+    void advancedRequested();
     void trashRequested(QString path);
     void workspaceRequested();
     void newWorkspaceRequested();

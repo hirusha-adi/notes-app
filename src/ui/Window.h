@@ -8,6 +8,7 @@
 #include <functional>
 
 class Explorer;
+class SearchPanel;
 class QListWidget;
 class QTabBar;
 class QLineEdit;
@@ -30,7 +31,7 @@ class Window final : public QMainWindow {
     QWidget *centerPane();
     QWidget *detailsPane();
     QWidget *emptyView();
-    QWidget *findBar();
+    friend class SearchPanel;
     void registerCommands();
     void actionsMenu();
     void addViewOptions(QMenu &menu);
@@ -56,7 +57,7 @@ class Window final : public QMainWindow {
     void toggleReading();
     void toggleMarkdownOnly();
     void showFind();
-    void doFind(bool backward);
+    void editTags(const QString &path);
     void updateDetails();
     void updateHeader();
     void updateStatus();
@@ -83,14 +84,14 @@ class Window final : public QMainWindow {
 
     Explorer *files;
     QSplitter *splitter;
-    QWidget *details, *empty, *findPanel, *header, *footer;
+    QWidget *details, *empty, *header, *footer;
+    SearchPanel *search;
     QStackedWidget *documents;
     QTabBar *tabs;
-    QLineEdit *findText;
     QListWidget *toc;
     QToolButton *liveButton, *sourceButton, *readButton, *markdownButton, *back, *forward, *modeButton;
     QToolButton *saveIndicator;
-    QLabel *breadcrumb, *stats, *state, *findStatus;
+    QLabel *breadcrumb, *stats, *state;
     QString root, settingsKey;
     QStringList history, access;
     struct ViewOption {
