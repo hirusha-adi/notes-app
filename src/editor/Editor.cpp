@@ -47,6 +47,9 @@ void Editor::applyPreferences(const QVariantMap &settings) {
     colors.setColor(QPalette::HighlightedText, theme.heading);
     colors.setColor(QPalette::Link, theme.link);
     setPalette(colors);
+    // Stylesheet repolishing can retain the viewport's previous text and
+    // selection roles even after it has updated the paper background.
+    viewport()->setPalette(colors);
     preferences = EditorPreferences::fromSettings(settings);
     updateTypography();
 }
