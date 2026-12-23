@@ -15,12 +15,13 @@ const escape = md.utils.escapeHtml
 
 // Only application-generated markup reaches the reader. In particular no
 // <img src> is parsed before its destination has passed the workspace check.
-md.renderer.rules.image = (tokens, index, _options, env: {images: Reference[]}) => {
+md.renderer.rules.image = (tokens, index, _options, env) => {
+  const images = env!.images as Reference[]
   const token = tokens[index]
-  const url = token.attrGet("src") ?? ""
+  const url = String(token.attrGet("src") ?? "")
   const ref = parseImage("![" + token.content + "](" + url + ")")
     ?? {alt: token.content, url, align: "left", width: 0}
-  return '<span data-ve-image="' + (env.images.push(ref) - 1) + '"></span>'
+  return '<span data-ve-image="' + (images.push(ref) - 1) + '"></span>'
 }
 
 md.renderer.rules.text = (tokens, index) => {
@@ -56,6 +57,7 @@ export function render(host: HTMLElement, text: string, resolve: Resolve) {
   const fragment = DOMPurify.sanitize(md.renderer.render(tokens, md.options, {images}), {
     RETURN_DOM_FRAGMENT: true, USE_PROFILES: {html: true}, FORBID_TAGS: ["img", "style", "script"]
   })
+  if (!fragment) throw new Error("Markdown could not be rendered safely.")
   for (const holder of fragment.querySelectorAll<HTMLElement>("[data-ve-image]")) {
     const ref = images[Number(holder.dataset.veImage)]
     holder.replaceWith(imageElement(ref, localURL(ref.url, resolve)))
