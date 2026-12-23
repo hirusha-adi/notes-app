@@ -7,6 +7,8 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QInputDialog>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
 #include <QSlider>
 #include <QTabBar>
@@ -120,6 +122,63 @@ class WorkspaceTest : public QObject {
             QVERIFY(w.close());
         }
     }
+    void externalConflict() {
+        QTemporaryDir vault;
+        const auto path = vault.filePath("Unsaved.md");
+        writeFile(path, "Start");
+        Window w(path);
+        w.show();
+        auto *pane = w.active();
+        pane->editor()->moveCursor(QTextCursor::End);
+        pane->editor()->insertPlainText(" of local work");
+        writeFile(path, "External update");
+        pane->checkExternal();
+        auto choose = [](QMessageBox::ButtonRole role) {
+            QTimer::singleShot(30, qApp, [role] {
+                auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                QVERIFY(box);
+                for (auto *button : box->buttons()) {
+                    if (box->buttonRole(button) == role) {
+                        button->click();
+                        return;
+                    }
+                }
+                box->reject();
+                QFAIL("Missing conflict resolution action");
+            });
+        };
+        choose(QMessageBox::RejectRole);
+        QVERIFY(!w.close());
+        QCOMPARE(contents(path), "External update");
+        QCOMPARE(pane->markdown(), "Start of local work");
+        choose(QMessageBox::DestructiveRole);
+        QVERIFY(pane->flush());
+        QCOMPARE(pane->markdown(), "External update");
+        QCOMPARE(contents(path), "External update");
+        QVERIFY(w.close());
+    }
+
+    void twoEditsAcrossAutosave() {
+        QTemporaryDir vault;
+        const auto path = vault.filePath("Fast.md");
+        writeFile(path, "");
+        Window w(path);
+        w.show();
+        auto *pane = w.active();
+        auto *editor = pane->editor();
+        bool second = false;
+        connect(pane, &NotePane::changed, &w, [&] {
+            if (!second && pane->status().startsWith("Saving")) {
+                second = true;
+                editor->insertPlainText(" + second");
+            }
+        });
+        editor->insertPlainText("first");
+        QTRY_VERIFY_WITH_TIMEOUT(second, 3000);
+        QVERIFY(w.close());
+        QCOMPARE(contents(path), "first + second");
+    }
+
     void paging() {
         QTemporaryDir vault;
         const auto path = vault.filePath("Big.md");
