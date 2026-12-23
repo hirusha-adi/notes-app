@@ -286,13 +286,18 @@ void Window::updateHeader() {
     const bool reading = pane->mode() == NotePane::Read;
     readButton->setIcon(Ui::icon(reading ? "pencil-line" : "book-open"));
     readButton->setToolTip(reading ? "Return to editing  Ctrl+E" : "Reading view  Ctrl+E");
-    modeButton->setIcon(Ui::icon(reading                            ? "book-open"
-                                 : pane->mode() == NotePane::Source ? "code-xml"
-                                                                    : "pencil-line",
-                                 "#bcbcbc", 15));
-    modeButton->setToolTip(reading                            ? "Reading view"
-                           : pane->mode() == NotePane::Source ? "Source mode"
-                                                              : "Live Preview");
+    const bool markdownOnly = pane->mode() == NotePane::MarkdownOnly;
+    markdownButton->setChecked(markdownOnly);
+    markdownButton->setIcon(Ui::icon("code-xml", markdownOnly ? "#c1a9ff" : "#bcbcbc"));
+    markdownButton->setToolTip(markdownOnly ? "Return to Live Preview  Ctrl+Shift+M"
+                                            : "Markdown only  Ctrl+Shift+M");
+    for (const auto &option : viewOptions) {
+        if (option.mode == pane->mode()) {
+            modeButton->setIcon(Ui::icon(option.icon, "#bcbcbc", 15));
+            modeButton->setToolTip(option.label);
+            break;
+        }
+    }
     stats->setText(pane->statistics());
     updateStatus();
 }

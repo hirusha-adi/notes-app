@@ -32,12 +32,14 @@ class Window final : public QMainWindow {
     QWidget *findBar();
     void registerCommands();
     void actionsMenu();
+    void addViewOptions(QMenu &menu);
     void choose(bool commands);
     void settings();
     void help();
     void toggleLeft();
     void toggleRight();
     void toggleReading();
+    void toggleMarkdownOnly();
     void showFind();
     void doFind(bool backward);
     void updateDetails();
@@ -71,10 +73,21 @@ class Window final : public QMainWindow {
     QTabBar *tabs;
     QLineEdit *findText;
     QListWidget *toc;
-    QToolButton *readButton, *back, *forward, *modeButton;
+    QToolButton *readButton, *markdownButton, *back, *forward, *modeButton;
     QLabel *breadcrumb, *stats, *state, *findStatus;
     QString root, settingsKey;
     QStringList history, access;
+    struct ViewOption {
+        NotePane::Mode mode;
+        const char *label;
+        const char *icon;
+    };
+    static constexpr ViewOption viewOptions[] = {
+        {NotePane::Live, "Live Preview", "pencil-line"},
+        {NotePane::Source, "Source mode", "file-text"},
+        {NotePane::MarkdownOnly, "Markdown only", "code-xml"},
+        {NotePane::Read, "Reading view", "book-open"},
+    };
     struct Position {
         qint64 offset = 0;
         int cursor = 0;

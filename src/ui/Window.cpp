@@ -185,6 +185,10 @@ QWidget *Window::centerPane() {
     breadcrumb->setAlignment(Qt::AlignCenter);
     breadcrumb->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     nav->addWidget(breadcrumb, 1);
+    markdownButton =
+        tool(nav, "code-xml", "Markdown only  Ctrl+Shift+M", [this] { toggleMarkdownOnly(); });
+    markdownButton->setObjectName("markdownOnly");
+    markdownButton->setCheckable(true);
     readButton = tool(nav, "book-open", "Toggle reading view  Ctrl+E", [this] { toggleReading(); });
     tool(nav, "ellipsis", "More options", [this] { actionsMenu(); });
     col->addWidget(header);
@@ -208,9 +212,7 @@ QWidget *Window::centerPane() {
         bar, "pencil-line", "Change view",
         [this] {
             QMenu menu;
-            menu.addAction("Live Preview", this, [this] { cycleMode(NotePane::Live); });
-            menu.addAction("Source mode", this, [this] { cycleMode(NotePane::Source); });
-            menu.addAction("Reading view", this, [this] { cycleMode(NotePane::Read); });
+            addViewOptions(menu);
             menu.exec(QCursor::pos());
         },
         15);
@@ -373,6 +375,10 @@ void Window::toggleReading() {
     if (!active())
         return;
     cycleMode(active()->mode() == NotePane::Read ? active()->editingMode() : NotePane::Read);
+}
+void Window::toggleMarkdownOnly() {
+    if (active())
+        cycleMode(active()->mode() == NotePane::MarkdownOnly ? NotePane::Live : NotePane::MarkdownOnly);
 }
 void Window::cycleMode(NotePane::Mode mode) {
     if (!active())

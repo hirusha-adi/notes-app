@@ -54,6 +54,7 @@ void Window::registerCommands() {
     command("Toggle source mode", "Ctrl+Shift+E", [this] {
         cycleMode(active() && active()->mode() == NotePane::Source ? NotePane::Live : NotePane::Source);
     });
+    command("Toggle Markdown only", "Ctrl+Shift+M", [this] { toggleMarkdownOnly(); });
     command("Insert image", "Ctrl+Shift+I", [this] { insertImage(); });
     command("Rename note", "F2", [this] {
         if (active())
@@ -103,19 +104,21 @@ void Window::registerCommands() {
     });
 }
 
+void Window::addViewOptions(QMenu &menu) {
+    for (const auto &option : viewOptions) {
+        auto *action =
+            menu.addAction(option.label, this, [this, mode = option.mode] { cycleMode(mode); });
+        action->setCheckable(true);
+        action->setChecked(active() && active()->mode() == option.mode);
+    }
+}
+
 void Window::actionsMenu() {
     if (!active())
         return;
     QMenu menu;
     const auto path = active()->path();
-    for (auto mode : {NotePane::Live, NotePane::Source, NotePane::Read}) {
-        const auto label = mode == NotePane::Live     ? "Live Preview"
-                           : mode == NotePane::Source ? "Source mode"
-                                                      : "Reading view";
-        auto *a = menu.addAction(label, this, [this, mode] { cycleMode(mode); });
-        a->setCheckable(true);
-        a->setChecked(active()->mode() == mode);
-    }
+    addViewOptions(menu);
     menu.addSeparator();
     menu.addAction(Ui::icon("image"), "Insert image…", this, &Window::insertImage);
     menu.addAction(Ui::icon("search"), "Find in note", this, &Window::showFind);
@@ -209,8 +212,10 @@ void Window::settings() {
     form->setContentsMargins(22, 22, 22, 22);
     form->setSpacing(16);
     QComboBox mode;
-    mode.addItems({"Live Preview", "Source mode", "Reading view"});
-    mode.setCurrentIndex(QSettings().value("mode", 0).toInt());
+    const auto saved = NotePane::storedMode(QSettings().value("mode", 0).toInt());
+    for (const auto &option : viewOptions)
+        mode.addItem(option.label, int(option.mode));
+    mode.setCurrentIndex(mode.findData(int(saved)));
     form->addRow("Default view for new tabs", &mode);
     auto *path = new QLabel(QDir::toNativeSeparators(root));
     path->setTextFormat(Qt::PlainText);
@@ -222,7 +227,7 @@ void Window::settings() {
     connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     form->addRow(&buttons);
     if (dialog.exec() == QDialog::Accepted)
-        QSettings().setValue("mode", mode.currentIndex());
+        QSettings().setValue("mode", mode.currentData());
 }
 
 void Window::help() {
@@ -234,6 +239,7 @@ void Window::help() {
         "Ctrl+Shift+O     Open a workspace\n\n"
         "Ctrl+E     Toggle reading view\n"
         "Ctrl+Shift+E     Toggle source mode\n"
+        "Ctrl+Shift+M     Toggle Markdown only\n"
         "Ctrl+B / I / K     Bold, italic or link\n"
         "Ctrl+Enter     Toggle task\n"
         "Ctrl+click     Follow a link while editing\n\n"
