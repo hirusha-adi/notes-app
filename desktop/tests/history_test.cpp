@@ -34,8 +34,8 @@ class HistoryTest : public QObject {
         worker.start(action, argument);
         QCOMPARE(worker.action(), action);
         QVERIFY(worker.busy());
-        QCOMPARE(worker.recovering(),
-                 action == History::RestoreBackup || action == History::RestoreCommit);
+        QCOMPARE(worker.recovering(), action == History::RestoreBackup ||
+                                          action == History::RestoreCommit || action == History::Pull);
         QCOMPARE(worker.due(QDateTime::currentDateTimeUtc().addDays(2)), History::Idle);
         worker.start(History::ListBackups);
         QCOMPARE(started.size(), 1);
@@ -56,6 +56,11 @@ class HistoryTest : public QObject {
         QSettings::setDefaultFormat(QSettings::IniFormat);
         for (auto scope : {QSettings::UserScope, QSettings::SystemScope})
             QSettings::setPath(QSettings::IniFormat, scope, sandbox.path());
+        for (const auto &name : QProcessEnvironment::systemEnvironment().keys())
+            if (name.startsWith("GIT_", Qt::CaseInsensitive))
+                qunsetenv(name.toUtf8().constData());
+        for (const auto *key : {"HOME", "USERPROFILE", "XDG_CONFIG_HOME"})
+            qputenv(key, sandbox.path().toUtf8());
         qRegisterMetaType<History::Outcome>();
     }
 
@@ -211,6 +216,45 @@ class HistoryTest : public QObject {
         QVERIFY(worker.automaticCommitsEnabled());
         QCOMPARE(worker.due(next), History::ScheduledPush);
         QCOMPARE(Git::inspect(root.path()).commits.size(), 2);
+    }
+
+    void lastPushOnlyAfterSuccess() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is unavailable");
+        QTemporaryDir root, remote;
+        QVERIFY(root.isValid() && remote.isValid());
+        put(root.filePath("note.md"), "original");
+        const QVariantMap options{{"backup/enabled", false}, {"git/pushEnabled", true}};
+        History worker;
+        worker.configure(root.path(), options);
+        run(worker, History::Initialize);
+        run(worker, History::SetOrigin, remote.path());
+        QVERIFY(!worker.canPull());
+        worker.approvePush(remote.path());
+        QVERIFY(worker.canPull());
+        QVERIFY(!worker.lastPush().isValid());
+        run(worker, History::ScheduledPush, {}, true);
+        QVERIFY(!worker.lastPush().isValid());
+        QCOMPARE(QProcess::execute("git", {"init", "--quiet", "--bare", "--template=", remote.path()}),
+                 0);
+        const auto before = QDateTime::currentDateTimeUtc();
+        run(worker, History::ScheduledPush);
+        const auto pushed = worker.lastPush();
+        QVERIFY(pushed.isValid() && pushed >= before);
+        worker.approvePush({});
+        QVERIFY(worker.canPull());
+        QVERIFY(!worker.next(History::ScheduledPush).isValid());
+        run(worker, History::Pull);
+        QVERIFY(!outcome.reload);
+        QCOMPARE(worker.lastPush(), pushed);
+        run(worker, History::Push, remote.path() + "-wrong", true);
+        QCOMPARE(worker.lastPush(), pushed);
+        run(worker, History::SetOrigin, remote.path() + "-other");
+        run(worker, History::Pull, {}, true);
+        History reopened;
+        reopened.configure(root.path(), {});
+        QVERIFY(reopened.canPull());
+        QCOMPARE(reopened.lastPush(), pushed);
     }
 
     void managedGitAndPushScheduleRequireLocalApproval() {

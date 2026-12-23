@@ -55,6 +55,8 @@ History::Outcome execute(History::Action action, const QString &root, const QStr
             out.git = Git::restore(root, argument);
     } else if (action == History::SetOrigin) {
         out.git = Git::setOrigin(root, argument);
+    } else if (action == History::Pull) {
+        out.git = Git::pull(root, argument);
     } else if (action == History::Push || action == History::ScheduledPush) {
         const auto repo = Git::inspect(root, 1);
         if (!repo.error.isEmpty())
@@ -113,6 +115,12 @@ WorkspaceHistory::WorkspaceHistory(QObject *parent) : QObject(parent) {
             local.setValue(prefix + "Error", outcome.error);
             if (outcome.error.isEmpty()) {
                 local.setValue(prefix + "At", now);
+                // pushAt also anchors a newly enabled schedule. Only a
+                // successful transfer grants ongoing pull access.
+                if (action == Push || action == ScheduledPush) {
+                    local.setValue(key + "lastSuccessfulPush", now);
+                    local.setValue(key + "lastPushOrigin", outcome.git.origin);
+                }
                 retry = {};
             }
         }
@@ -172,6 +180,12 @@ void WorkspaceHistory::approvePush(const QString &origin) {
     retryPush = {};
 }
 
+QDateTime WorkspaceHistory::lastPush() const {
+    return QSettings().value(key + "lastSuccessfulPush").toDateTime();
+}
+
+bool WorkspaceHistory::canPull() const { return lastPush().isValid() || next(ScheduledPush).isValid(); }
+
 QDateTime WorkspaceHistory::next(Action action) const {
     const bool backup = action == ScheduledBackup;
     if (!settings.value(backup ? "backup/enabled" : "git/pushEnabled", backup).toBool())
@@ -213,8 +227,11 @@ void WorkspaceHistory::start(Action action, const QString &argument) {
         (reviewChanges && (action == AutoCommit || action == ScheduledPush)))
         return;
     current = action;
-    const auto arg =
-        action == ScheduledPush ? QSettings().value(key + "approvedOrigin").toString() : argument;
+    auto arg = argument;
+    if (action == ScheduledPush || action == Pull) {
+        const bool previous = action == Pull && !next(ScheduledPush).isValid();
+        arg = QSettings().value(key + (previous ? "lastPushOrigin" : "approvedOrigin")).toString();
+    }
     const int keepDays = qBound(1, settings.value("backup/keepDays", 2).toInt(), 3650);
     emit started(action);
     watcher.setFuture(

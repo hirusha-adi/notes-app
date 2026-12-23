@@ -24,6 +24,7 @@ class WorkspaceHistory final : public QObject {
         SetOrigin,
         Push,
         ScheduledPush,
+        Pull,
         Detect
     };
     Q_ENUM(Action)
@@ -43,12 +44,16 @@ class WorkspaceHistory final : public QObject {
     bool automaticCommitsEnabled() const;
     bool pushApproved(const QString &origin) const;
     void approvePush(const QString &origin);
+    QDateTime lastPush() const;
+    bool canPull() const;
     QDateTime next(Action action) const;
     Action due(QDateTime now) const;
     QString lastError(Action action) const;
     Action action() const { return current; }
     bool busy() const { return current != Idle; }
-    bool recovering() const { return current == RestoreBackup || current == RestoreCommit; }
+    bool recovering() const {
+        return current == RestoreBackup || current == RestoreCommit || current == Pull;
+    }
     void start(Action action, const QString &argument = {});
 
   signals:
