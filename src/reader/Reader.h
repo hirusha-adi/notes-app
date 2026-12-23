@@ -24,5 +24,5 @@ class Reader final : public QTextBrowser {
   private:
     void updateMargins();
     ReaderImages *images;
-    bool readableWidth = true;
+    int textWidth = 0;
 };

@@ -12,7 +12,12 @@ EditorPreferences EditorPreferences::fromSettings(const QVariantMap &settings) {
     prefs.monoSize = number("editor/monoSize", prefs.monoSize, 11, 24);
     prefs.tabWidth = number("editor/tabWidth", prefs.tabWidth, 2, 8);
     prefs.lineNumbers = settings.value("editor/lineNumbers", prefs.lineNumbers).toBool();
-    prefs.readableWidth = settings.value("editor/readableWidth", prefs.readableWidth).toBool();
+    // Earlier versions wrote readableWidth=true even when accepting unrelated
+    // defaults. Only an explicit column size should constrain the text.
+    const int width = settings.value("editor/textWidth").toInt();
+    for (int column : columnWidths)
+        if (column == width)
+            prefs.textWidth = width;
     prefs.continueLists = settings.value("editor/continueLists", prefs.continueLists).toBool();
     return prefs;
 }

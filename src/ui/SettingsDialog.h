@@ -46,7 +46,7 @@ class SettingsDialog final : public QDialog {
     QStackedWidget *pages;
     QDialogButtonBox *buttons;
     QLabel *message;
-    QComboBox *mode;
+    QComboBox *mode, *textWidth;
     QMap<QString, QCheckBox *> switches;
     QMap<QString, QSpinBox *> numbers;
     QTreeWidget *copies, *commits;

@@ -1,7 +1,6 @@
 #include "Editor.h"
 
 #include <QPainter>
-#include <QScrollBar>
 #include <QTextBlock>
 #include <QTextLayout>
 
@@ -76,11 +75,8 @@ void Editor::updateMargins() {
         lineNumbers->setFont(face);
     }
     const int column = numbered ? lineNumbers->requiredWidth() : 0;
-    // Use the existing margin on wide windows to keep the text centered.
-    const int side = preferences.readableWidth
-                         ? qMax(14, (width() - 760 - verticalScrollBar()->sizeHint().width()) / 2)
-                         : 14;
-    const QMargins margins(qMax(side, column), 14, side, 0);
+    const int side = EditorPreferences::sideMargin(width(), preferences.textWidth);
+    const QMargins margins(qMax(side, column), 24, side, 0);
     if (viewportMargins() != margins)
         setViewportMargins(margins);
     if (lineNumbers) {

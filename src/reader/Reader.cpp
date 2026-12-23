@@ -386,7 +386,7 @@ void Reader::applyPreferences(const QVariantMap &settings) {
     auto body = font();
     body.setPixelSize(prefs.fontSize);
     const qreal tabs = QFontMetricsF(body).horizontalAdvance(' ') * prefs.tabWidth;
-    if (!resizeText && readableWidth == prefs.readableWidth && qFuzzyCompare(tabStopDistance(), tabs))
+    if (!resizeText && textWidth == prefs.textWidth && qFuzzyCompare(tabStopDistance(), tabs))
         return;
 
     // Pin the top visible character, not the scroll percentage. A change in
@@ -399,7 +399,7 @@ void Reader::applyPreferences(const QVariantMap &settings) {
     const bool modified = doc->isModified();
     const QSignalBlocker quiet(this);
     doc->setLayoutEnabled(false);
-    readableWidth = prefs.readableWidth;
+    textWidth = prefs.textWidth;
     updateMargins();
     setFont(body);
     doc->setDefaultFont(body);
@@ -462,9 +462,10 @@ void Reader::render(const QString &root, const QString &note, const QString &mar
 QVariant Reader::loadResource(int, const QUrl &) { return QByteArray(""); }
 
 void Reader::updateMargins() {
-    const int side = readableWidth ? qMax(24, (width() - 740) / 2) : 24;
-    if (viewportMargins().left() != side)
-        setViewportMargins(side, 24, side, 14);
+    const int side = EditorPreferences::sideMargin(width(), textWidth);
+    const QMargins margins(side, 24, side, 14);
+    if (viewportMargins() != margins)
+        setViewportMargins(margins);
 }
 
 void Reader::resizeEvent(QResizeEvent *event) {

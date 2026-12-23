@@ -1,6 +1,7 @@
 #include "SettingsDialog.h"
 #include "Theme.h"
 #include "Window.h"
+#include "editor/EditorPreferences.h"
 #include <QBoxLayout>
 #include <QCheckBox>
 #include <QComboBox>
@@ -254,8 +255,15 @@ void SettingsDialog::editorPage(QVBoxLayout *layout) {
     row(layout, "Indentation", "Spaces per tab.", number("editor/tabWidth", 2, 8, 4));
     row(layout, "Line numbers", "Show line numbers in Markdown only.",
         toggle("editor/lineNumbers", true, "Line numbers"));
-    row(layout, "Limit text width", "Center the text column in wide windows.",
-        toggle("editor/readableWidth", true, "Limit text width"));
+    textWidth = new QComboBox;
+    textWidth->setObjectName("editor/textWidth");
+    textWidth->setAccessibleName("Text width");
+    textWidth->addItem("Full width", 0);
+    for (int width : EditorPreferences::columnWidths)
+        textWidth->addItem(QString("%1 px").arg(width), width);
+    const auto prefs = EditorPreferences::fromSettings(window->config.values());
+    textWidth->setCurrentIndex(textWidth->findData(prefs.textWidth));
+    row(layout, "Text width", "Use the entire pane or choose a centered column.", textWidth);
     row(layout, "Continue lists", "Press Enter to add an item in Live Preview or Source.",
         toggle("editor/continueLists", true, "Continue lists"));
     layout->addStretch();
@@ -270,7 +278,7 @@ void SettingsDialog::showMessage(const QString &text, bool error) {
 }
 
 bool SettingsDialog::apply() {
-    QVariantMap patch{{"mode", mode->currentData()}};
+    QVariantMap patch{{"mode", mode->currentData()}, {"editor/textWidth", textWidth->currentData()}};
     for (auto it = switches.cbegin(); it != switches.cend(); ++it)
         if (it.key() != "git/pushEnabled" || pushChanged)
             patch.insert(it.key(), it.value()->isChecked());

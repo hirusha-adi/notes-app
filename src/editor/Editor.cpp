@@ -28,7 +28,7 @@ Editor::Editor(QWidget *parent) : QPlainTextEdit(parent) {
     setPlaceholderText(tr("Start writing…"));
     setAccessibleName(tr("Markdown editor"));
     viewport()->setMouseTracking(true);
-    doc->setDocumentMargin(10);
+    doc->setDocumentMargin(0);
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, &Editor::updateActiveBlock);
     // Qt sometimes scrolls only the newly exposed strip. Changes to Markdown can
     // influence blocks farther down the viewport (e.g. a closing code fence).
