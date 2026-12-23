@@ -156,7 +156,12 @@ export async function tags(root, body) {
     for (const tag of body.tags) string(tag, 256)
   }
   const result = await core(root, 'tags', { text: note.text, tags: body.tags })
-  if (write) await saveNote(root, { path: body.path, revision: body.revision, text: result.text })
+  if (write) {
+    const saved = await saveNote(root, { path: body.path, revision: body.revision, text: result.text })
+    // Reopening at offset zero could select a different page boundary. Return
+    // the exact changed section so undo cannot duplicate or drop its tail.
+    if (body.returnNote === true) return saved
+  }
   return result.tags
 }
 

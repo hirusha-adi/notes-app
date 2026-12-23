@@ -106,8 +106,9 @@ export async function editTags(s:Shell,path:string){
         d.inert=true
         try{
             if(tags.join('\n')!==existing.join('\n')){
-                await api.tags(path,tags,original.revision)
-                const note=await api.read(path)
+                const note=await api.updateTags(path,tags,original.revision)
+                if(session!==s.tabs.current?.loaded||session.dirty||session.saved!==original)
+                    throw Error('Tags were saved. Reload this note to see the changes.')
                 const text=note.text.replace(/\r\n/g,'\n')
                 const editor=s.tabs.editable()!
                 const prior=editor.text()

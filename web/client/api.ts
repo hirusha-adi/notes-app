@@ -96,7 +96,9 @@ export const api = {
   trash: (path: string) => post<void>('trash', { path }),
   image: (path: string, file: File) => post<string>('image', { path, name: file.name }, file),
   imageUrl: (path: string, ref: string) => '/api/image?' + new URLSearchParams({ workspace, path, ref }),
-  tags: (path: string, tags?: string[], revision?: string) => post<string[]>('tags', { path, tags, revision }),
+  tags: (path: string) => post<string[]>('tags', { path }),
+  updateTags: (path: string, tags: string[], revision: string) =>
+    post<Note>('tags', { path, tags, revision, returnNote: true }),
   settings: (changes: Record<string, any>, revision: string) => post<Workspace>('settings', { changes, revision }),
   async search(query: Query): Promise<Report> {
     const report = await post<Report>("search", { query })
