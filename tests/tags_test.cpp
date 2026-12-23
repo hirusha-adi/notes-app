@@ -175,6 +175,22 @@ class TagsTest : public QObject {
         QCOMPARE(pane.markdown(), "Updated Body");
     }
 
+    void rejectStaleFile() {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const auto path = folder.filePath("Shared.md");
+        writeNote(path, "Original");
+        NotePane pane(folder.path(), path);
+        QVERIFY(pane.load());
+        TagsDialog dialog(&pane);
+        dialog.findChild<QLineEdit *>("tagEntry")->setText("pending");
+        writeNote(path, "Modified by another app");
+        dialog.accept();
+        QVERIFY(!pane.dirty());
+        QCOMPARE(pane.markdown(), "Original");
+        QCOMPARE(NoteFile::load(path).text, "Modified by another app");
+    }
+
     void pagedNoteKeepsRawTailAndBom() {
         QTemporaryDir folder;
         QVERIFY(folder.isValid());

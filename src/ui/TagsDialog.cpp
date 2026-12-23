@@ -40,7 +40,10 @@ TagsDialog::TagsDialog(NotePane *note, QWidget *parent) : QDialog(parent), pane(
     auto *icon = new QLabel;
     icon->setPixmap(Ui::icon("tag", "@accent", 20).pixmap(20, 20));
     head->addWidget(icon);
-    head->addWidget(label(tr("Note tags"), "section"));
+    auto *heading = label(tr("Note tags"), "tagTitle");
+    heading->setStyleSheet(QString("font-size: 18px; font-weight: 600; color: %1; padding: 3px 0;")
+                               .arg(Ui::colors().heading.name()));
+    head->addWidget(heading);
     const auto title = pane ? QFileInfo(pane->path()).fileName() : QString();
     auto *filename = label(fontMetrics().elidedText(title, Qt::ElideMiddle, 235), "muted");
     filename->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -210,7 +213,8 @@ void TagsDialog::accept() { finish({}); }
 void TagsDialog::finish(QString search) {
     if (!entry->isEnabled() || !addTags())
         return;
-    if (!pane || pane->start() || pane->editor()->isReadOnly() || pane->markdown() != source) {
+    if (!pane || pane->start() || pane->editor()->isReadOnly() || pane->markdown() != source ||
+        (!pane->dirty() && pane->stale())) {
         message->setText(tr("The note changed. Close this dialog and reopen its tags."));
         return;
     }
