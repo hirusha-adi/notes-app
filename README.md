@@ -33,6 +33,8 @@ Use `notes-app -v "path to folder or note.md"` to see elapsed times, the Qt plat
 
 ## Build dependencies
 
+Install **Git 2.28 or later** on PATH for workspace history, including when using a portable build. On Windows use Git for Windows. If Git is missing, editing and local backups still work. After installing Git, restart Vesper and use **Settings → Git history → Set up Git**.
+
 ### Linux
 
 Install a C++20 compiler, CMake 3.22 or later, Make or Ninja, and **Qt 6.5 or later** with Widgets, Concurrent and SVG. Qt Test is needed for tests and benchmarks. The additional image format plugins enable codecs such as WebP and TIFF.
@@ -40,14 +42,14 @@ Install a C++20 compiler, CMake 3.22 or later, Make or Ninja, and **Qt 6.5 or la
 On Arch Linux, install the dependencies and Vesper with
 
 ```sh
-sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-svg qt6-imageformats
+sudo pacman -S --needed base-devel git cmake ninja qt6-base qt6-svg qt6-imageformats
 ./notes install
 ```
 
 On Debian or Ubuntu with Qt 6.5+ available, use
 
 ```sh
-sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-svg-dev qt6-image-formats-plugins
+sudo apt install build-essential git cmake ninja-build qt6-base-dev qt6-svg-dev qt6-image-formats-plugins
 ./notes install
 ```
 
@@ -89,15 +91,47 @@ Without an argument, Vesper reopens the last workspace. On first launch it creat
 - **New note** and **New folder** use the folder selected in the sidebar. Click empty space in the file list to clear the selection. With no folder selected, new items go in the open note’s folder, or at the workspace root if no note is open. The same rule applies to **Ctrl+N** and **Ctrl+Shift+N**.
 - Live Preview reveals Markdown syntax on the active line. Click checkboxes to toggle tasks. The book button switches to a separate read-only view with rendered tables, lists and links. The status bar and note menus offer all four views.
 - Press **Ctrl+Shift+M** or click **`</>`** beside the book icon to edit in **Markdown only**. This view uses plain monospace text and highlights the current line number. Blank lines count, and each wrapped line gets a single number. All markup, links, checkboxes and image references remain visible. Enter inserts a newline without continuing a list. The shortcut toggles back to Live Preview. Source mode keeps syntax styling if you prefer it.
-- Choose **Settings → Default view for new tabs → Markdown only** to start new tabs in this mode. Each tab remembers its own view. Ctrl+E opens the rendered view and returns to your previous editor when pressed again.
+- Choose **Settings → General → Default view for new tabs → Markdown only** to start new tabs in this mode. Each tab remembers its own view. Ctrl+E opens the rendered view and returns to your previous editor when pressed again.
 - Link notes with `[[Note title]]`, `[[Folder/Note|display text]]` or standard relative Markdown links. Ctrl+click a link while editing, or click it in reading view. Explicit web and email links open in the system handler. Remote images and raw HTML are disabled.
 - The left sidebar holds files, search and bookmarks. The right sidebar shows headings and outgoing links. Both can be hidden or resized. Search streams through saved content on demand, showing filename matches and the first text match per file, up to 200 results. Clearing the query cancels the scan.
-- Geometry, tab positions, bookmarks and preferences are stored separately using Qt's per-user settings. You can copy or back up the workspace without them.
+- The sidebar shows file extensions by default. Toggle **Show file extensions** under **General**. The **Editor** page controls text size, Markdown only line numbers, indentation, text width and list continuation.
+
+### Workspaces and settings
+
+Use **New workspace** in the left ribbon or press **Ctrl+P** and choose that command. Enter a name and select the parent folder. A new workspace starts with a local Git repository on `main`, an initial commit, a root `config.json` and hourly backups. This also applies to a newly created starter workspace.
+
+For an existing folder, open **Settings** with **Ctrl+,** to create its configuration and set up backups. Choose **Git history → Set up Git** to enable commits for that folder on this computer. Opening a file in an unconfigured folder leaves that folder’s other files alone. Check the workspace path on **General** before enabling history, particularly when starting from a single Markdown file.
+
+**Apply** saves to the `vesper` object in the workspace’s `config.json`. **Done** saves and closes. **Cancel** discards unapplied settings. Backups, restores, Git commands and **Save remote** run immediately. Vesper preserves unrelated JSON keys and refuses to overwrite malformed or concurrently changed configuration. Reopen Settings to pick up external changes. Vesper keeps this JSON file out of the notes list and leaves any separate Obsidian configuration alone. Window layout, tab positions, bookmarks, schedule timestamps and local Git permissions stay in per-user Qt settings.
+
+### Backups and recovery
+
+Click the history icon on the left or choose **Settings → Backups**. **Back up now** makes a manual copy. The default schedule keeps the latest **24 hourly backups**. You can disable it, choose an interval of 1–8,760 whole hours or keep 1–1,000 scheduled copies. The first automatic backup is due after one interval. Pruning runs after a successful scheduled backup. Manual copies and pre-restore safety copies remain until you explicitly delete them.
+
+- Each copy in `_backups` contains ordinary files under `files/` and a SHA-256 integrity manifest. It includes notes, images, settings, hidden files, Git-ignored files and empty folders. Git metadata and the root `_backups` directory are excluded. Links, junctions and special files are skipped.
+- Select a backup and click **Verify**, **Restore** or **Delete**. Restore saves pending edits, checks the selected copy and verifies an independent safety copy before replacing workspace files. Files added since the selected backup leave the working folder. Git metadata stays in place. Open tabs reload from disk. To undo a restore, restore the **Before restore** copy.
+- To recover just one file, click **Open `_backups`** and copy it out of the appropriate `files/` folder. Leave the originals untouched. Unchanged files can share disk space between backups through hard links. These local copies share a disk with your notes. Keep a separate copy on another device for disk failure.
+- Allow room for staging and a full safety copy. Close other editors and Vesper windows using the same workspace before restoring. If power is lost during a restore, preserve any `.vesper-stage-*` directories and check the latest verified safety copy before resuming work.
+
+### Git history and push
+
+Open **Settings → Git history** or find **Git history and push** with **Ctrl+P**. For a managed workspace Vesper automatically commits saved changes after about five idle seconds, checks for other changes about once a minute and finishes pending commits when you leave. Use **Commit changes** for a custom message or turn automatic commits off. Vesper uses your Git identity if configured, with a local fallback.
+
+Git records additions, modifications and deletions across the workspace, including `_images`, `config.json` and other non-Markdown files. It respects Git ignore rules and adds `/_backups/` to the root `.gitignore`. Existing staged changes are included. Review your files before enabling this in an existing repository. Empty directories and ignored, untracked files are available through Backups.
+
+Select a commit, using **Older** or **Newer** to page through long histories, and choose **Restore commit**. Vesper first creates a verified backup and commits outstanding changes. It restores the selected tracked files in a new commit on the current branch, preserving later history.
+
+1. Enter an HTTPS or SSH repository URL, or an absolute path to a local bare repository, and select **Save remote**. This sets the workspace’s Git `origin`. Use a credential manager or SSH agent and establish trust in the host with Git beforehand. Pushes run without interactive prompts. Keep tokens and passwords out of the URL.
+2. Choose **Push now** and confirm the destination for a single push. It commits local changes first and sends the current branch and its history. This can include private notes, images, configuration and previously deleted files.
+3. For automatic pushes turn on **Push every**, set a separate interval of at least one hour, then click **Apply** and approve the destination. Pushes are off by default. Approval is local to this computer and workspace. Changing the saved remote clears it. A copied configuration alone cannot authorize a push.
+
+Both schedules run while the workspace is open. Overdue work catches up after reopening, once edits are saved and dialogs close. The history icon indicates failures. Vesper never force-pushes or automatically merges remote changes. Use Git to reconcile diverged branches. Vesper refuses pushes of branches containing previously tracked `_backups` history. Advanced Git configurations, nested repositories, custom local receiver hooks and linked worktrees may require the Git CLI.
 
 ### Shortcuts
 
 | Keys | Action |
 | --- | --- |
+| Ctrl+, | Workspace settings |
 | Ctrl+P / Ctrl+O | Command palette / quick switcher |
 | Ctrl+N / Ctrl+Shift+N | New note / new folder |
 | Ctrl+Shift+O / Ctrl+Alt+D | Open workspace / today's note |
@@ -131,7 +165,7 @@ The underlying link remains usable in ordinary Markdown readers, which may ignor
 
 ## Storage and performance
 
-- The explorer scans paths in the background. It includes `.md` and `.markdown` files and skips hidden directories, symbolic links, junctions and `_images`. F5 refreshes the list. Only the active tab is loaded at startup. Up to six recently used editors stay resident, with unsaved work protected from eviction.
+- The explorer scans paths in the background. It includes `.md` and `.markdown` files and skips hidden directories, symbolic links, junctions, `_images` and the root `_backups` folder. F5 refreshes the list. Only the active tab is loaded at startup. Up to six recently used editors stay resident, with unsaved work protected from eviction.
 - Write UTF-8 Markdown. Vesper preserves a UTF-8 BOM and conventional LF or CRLF endings. Mixed endings can be normalized on edit. Invalid UTF-8 and binary content are rejected.
 - The editor lays out visible Markdown blocks on demand. Large files are opened in editable sections of approximately 512 KiB. Boundaries prefer line breaks and always respect UTF-8 code points. Use the slider or arrows below the note to jump. Find runs across sections. Line numbers in Markdown only continue across sections. After a jump into a large file, the gutter can briefly stay blank while Vesper counts preceding lines in the background. The outline, word and character counts, rendering context and undo history are local to the displayed section. A Markdown construct spanning a section boundary may render partially.
 - Autosave starts after about 650 ms of inactivity, or 1.8 seconds for a paged note. Saves write a temporary file and replace the original atomically. Saving a large note streams unchanged bytes in bounded chunks and needs free space for the full replacement. Save time therefore scales with file size. Closing waits for pending imports and writes.
@@ -143,7 +177,9 @@ The application uses C++20, CMake and Qt 6. All fonts and icons are bundled. The
 
 | Path | Responsibility |
 | --- | --- |
-| `src/workspace` | Folder enumeration, streaming search and first launch |
+| `src/workspace` | Folder enumeration, streaming search, settings and first launch |
+| `src/backups` | Snapshot creation, verification, retention and reversible restore |
+| `src/history` | Git operations and per-workspace scheduling |
 | `src/storage` | UTF-8 page boundaries, conflict checks and atomic writes |
 | `src/editor` | Live layout, Markdown commands, drag and drop, image controls |
 | `src/images` | Hashing, deduplication, reference syntax and bounded decoding |
