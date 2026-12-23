@@ -18,6 +18,7 @@ class TagsDialog final : public QDialog {
     void accept() override;
 
   private:
+    bool eventFilter(QObject *target, QEvent *event) override;
     void refresh();
     bool addTags();
     void activate(QTreeWidgetItem *item, int column);

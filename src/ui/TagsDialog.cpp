@@ -9,12 +9,12 @@
 #include <QDialogButtonBox>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScreen>
 #include <QSet>
-#include <QShortcut>
 #include <QStackedWidget>
 #include <QTreeWidget>
 
@@ -116,17 +116,29 @@ TagsDialog::TagsDialog(NotePane *note, QWidget *parent) : QDialog(parent), pane(
     connect(buttons, &QDialogButtonBox::accepted, this, &TagsDialog::accept);
     connect(entry, &QLineEdit::textChanged, this,
             [add](const QString &value) { add->setEnabled(!value.trimmed().isEmpty()); });
-    connect(entry, &QLineEdit::returnPressed, this, &TagsDialog::addTags);
+    entry->installEventFilter(this);
+    list->installEventFilter(this);
     connect(add, &QPushButton::clicked, this, &TagsDialog::addTags);
     connect(list, &QTreeWidget::itemClicked, this, &TagsDialog::activate);
-    for (const auto key : {Qt::Key_Delete, Qt::Key_Return, Qt::Key_Enter}) {
-        auto *shortcut = new QShortcut(QKeySequence(key), list);
-        shortcut->setContext(Qt::WidgetShortcut);
-        connect(shortcut, &QShortcut::activated, this,
-                [this, key] { activate(list->currentItem(), key == Qt::Key_Delete ? 1 : 0); });
-    }
     refresh();
     entry->setFocus();
+}
+
+bool TagsDialog::eventFilter(QObject *target, QEvent *event) {
+    if (event->type() == QEvent::KeyPress) {
+        const int key = static_cast<QKeyEvent *>(event)->key();
+        const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;
+        // Keep Return from also activating the dialog's default Done button.
+        if (target == entry && enter) {
+            addTags();
+            return true;
+        }
+        if (target == list && (enter || key == Qt::Key_Delete)) {
+            activate(list->currentItem(), enter ? 0 : 1);
+            return true;
+        }
+    }
+    return QDialog::eventFilter(target, event);
 }
 
 void TagsDialog::refresh() {
