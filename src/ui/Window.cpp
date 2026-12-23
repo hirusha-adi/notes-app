@@ -20,7 +20,7 @@
 #include <QTextBlock>
 
 namespace {
-template <class Layout> Layout *layout(QWidget *widget, int margin = 0, int spacing = 0) {
+template <class Layout> Layout *makeLayout(QWidget *widget, int margin = 0, int spacing = 0) {
     auto *l = new Layout(widget);
     l->setContentsMargins(margin, margin, margin, margin);
     l->setSpacing(spacing);
@@ -71,7 +71,7 @@ Window::Window(const QString &path) {
 
 void Window::layoutWindow() {
     auto *base = new QWidget;
-    auto *row = layout<QHBoxLayout>(base);
+    auto *row = makeLayout<QHBoxLayout>(base);
     row->addWidget(ribbon());
     splitter = new QSplitter;
     splitter->setHandleWidth(1);
@@ -107,7 +107,7 @@ QWidget *Window::ribbon() {
     auto *rail = new QFrame;
     rail->setObjectName("ribbon");
     rail->setFixedWidth(45);
-    auto *bar = layout<QVBoxLayout>(rail, 6, 3);
+    auto *bar = makeLayout<QVBoxLayout>(rail, 6, 3);
     bar->setAlignment(Qt::AlignHCenter);
     tool(bar, "panel-left", "Toggle left sidebar  Ctrl+\\", [this] { toggleLeft(); }, 19);
     bar->addSpacing(7);
@@ -127,10 +127,10 @@ QWidget *Window::centerPane() {
     auto *pane = new QFrame;
     pane->setMinimumWidth(295);
     pane->setObjectName("paper");
-    auto *col = layout<QVBoxLayout>(pane);
+    auto *col = makeLayout<QVBoxLayout>(pane);
     auto *strip = new QFrame;
     strip->setObjectName("strip");
-    auto *tabsRow = layout<QHBoxLayout>(strip, 0, 3);
+    auto *tabsRow = makeLayout<QHBoxLayout>(strip, 0, 3);
     tabsRow->setContentsMargins(5, 5, 7, 0);
     strip->setFixedHeight(40);
     tabs = new QTabBar;
@@ -175,7 +175,7 @@ QWidget *Window::centerPane() {
     col->addWidget(strip);
 
     header = new QWidget;
-    auto *nav = layout<QHBoxLayout>(header, 0, 1);
+    auto *nav = makeLayout<QHBoxLayout>(header, 0, 1);
     nav->setContentsMargins(9, 6, 10, 4);
     back = tool(nav, "arrow-left", "Back  Alt+Left", [this] { historyStep(-1); }, 17);
     forward = tool(nav, "arrow-right", "Forward  Alt+Right", [this] { historyStep(1); }, 17);
@@ -196,11 +196,11 @@ QWidget *Window::centerPane() {
     col->addWidget(documents, 1);
 
     footer = new QWidget;
-    auto *bottom = layout<QHBoxLayout>(footer);
+    auto *bottom = makeLayout<QHBoxLayout>(footer);
     bottom->addStretch();
     auto *status = new QFrame;
     status->setObjectName("status");
-    auto *bar = layout<QHBoxLayout>(status, 0, 9);
+    auto *bar = makeLayout<QHBoxLayout>(status, 0, 9);
     bar->setContentsMargins(9, 0, 12, 0);
     state = new QLabel;
     bar->addWidget(state);
@@ -223,7 +223,7 @@ QWidget *Window::centerPane() {
 
 QWidget *Window::emptyView() {
     auto *widget = new QWidget;
-    auto *col = layout<QVBoxLayout>(widget, 20, 14);
+    auto *col = makeLayout<QVBoxLayout>(widget, 20, 14);
     col->setAlignment(Qt::AlignCenter);
     auto *logo = new QLabel;
     logo->setPixmap(QIcon(":/vesper.svg").pixmap(60));
@@ -248,7 +248,7 @@ QWidget *Window::emptyView() {
 
 QWidget *Window::findBar() {
     findPanel = new QFrame;
-    auto *bar = layout<QHBoxLayout>(findPanel, 5, 4);
+    auto *bar = makeLayout<QHBoxLayout>(findPanel, 5, 4);
     bar->addStretch();
     findStatus = new QLabel;
     findStatus->setObjectName("muted");
@@ -278,11 +278,11 @@ QWidget *Window::detailsPane() {
     details = new QFrame;
     details->setMinimumWidth(165);
     details->setMaximumWidth(490);
-    auto *col = layout<QVBoxLayout>(details);
+    auto *col = makeLayout<QVBoxLayout>(details);
     auto *top = new QFrame;
     top->setObjectName("nav");
     top->setFixedHeight(40);
-    auto *row = layout<QHBoxLayout>(top, 5, 3);
+    auto *row = makeLayout<QHBoxLayout>(top, 5, 3);
     auto *headings = tool(row, "list", "Outline", [this] {
         outline = true;
         updateDetails();
