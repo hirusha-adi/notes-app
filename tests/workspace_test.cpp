@@ -409,7 +409,11 @@ class WorkspaceTest : public QObject {
         QCOMPARE(tabs->x(), -scroll->value());
         QCOMPARE(w.active()->path(), paths.last());
 
+        auto *close = tabs->tabButton(0, QTabBar::RightSide);
+        scroll->setValue(tabs->tabRect(0).right() - close->width());
+        QTRY_VERIFY(!close->isVisible());
         scroll->setValue(0);
+        QTRY_VERIFY(close->isVisible());
         const QPoint grip(8, scroll->height() / 2);
         const QPoint middle(scroll->width() / 2, grip.y());
         QTest::mousePress(scroll, Qt::LeftButton, {}, grip);
@@ -423,6 +427,14 @@ class WorkspaceTest : public QObject {
         QTest::keyClick(&w, Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
         QCOMPARE(w.active()->path(), paths.last());
         QTRY_VERIFY(currentVisible());
+        const auto beforeEdit = tabs->sizeHint().width();
+        w.active()->editor()->insertPlainText("Edited");
+        QTRY_VERIFY(tabs->width() > beforeEdit);
+        QCOMPARE(scroll->maximum(), tabs->width() - clip->width());
+        QTRY_VERIFY(currentVisible());
+        QTest::keyClick(&w, Qt::Key_S, Qt::ControlModifier);
+        QTRY_COMPARE(tabs->width(), beforeEdit);
+        QCOMPARE(scroll->value(), scroll->maximum());
 
         // Closing inactive tabs does not necessarily emit currentChanged.
         while (tabs->count() > 1) {

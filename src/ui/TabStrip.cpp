@@ -32,8 +32,7 @@ TabStrip::TabStrip() : tabs(new NoteTabBar), scroll(new QScrollBar(Qt::Horizonta
     scroll->installEventFilter(this);
     scroll->hide();
     scroll->raise();
-    connect(scroll, &QScrollBar::valueChanged, this,
-            [this](int value) { tabs->move(-value, tabs->y()); });
+    connect(scroll, &QScrollBar::valueChanged, this, &TabStrip::positionTabs);
 }
 
 QSize TabStrip::sizeHint() const { return tabs->count() ? tabs->sizeHint() : QSize(0, 0); }
@@ -50,8 +49,25 @@ void TabStrip::updateRange() {
     scroll->setVisible(overflow > 0);
     const int track = overflow ? 8 : 0;
     scroll->setGeometry(0, height() - track, width(), track);
-    tabs->setGeometry(-scroll->value(), (height() - track - size.height()) / 2, size.width(),
-                      size.height());
+    tabs->resize(size);
+    positionTabs();
+}
+
+void TabStrip::positionTabs() {
+    const int offset = scroll->value();
+    tabs->move(-offset, (scroll->y() - tabs->height()) / 2);
+    // Don't leave a lone close button at the left edge without a readable title.
+    const int first = offset ? tabs->tabAt({offset, tabs->height() / 2}) : -1;
+    auto *button = first >= 0 ? tabs->tabButton(first, QTabBar::RightSide) : nullptr;
+    if (button && tabs->tabRect(first).right() - offset >= 3 * button->width())
+        button = nullptr;
+    if (button != clippedClose) {
+        if (clippedClose)
+            clippedClose->show();
+        clippedClose = button;
+        if (clippedClose)
+            clippedClose->hide();
+    }
 }
 
 void TabStrip::revealCurrent() {

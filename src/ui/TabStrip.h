@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QPointer>
 #include <QWidget>
 
 class QScrollBar;
@@ -22,7 +23,9 @@ class TabStrip final : public QWidget {
 
   private:
     void updateRange();
+    void positionTabs();
     QTabBar *tabs;
     QScrollBar *scroll;
+    QPointer<QWidget> clippedClose;
     bool pressed = false;
 };
