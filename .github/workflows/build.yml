@@ -63,8 +63,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           notes install
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $app = Start-Process -FilePath notes-app.exe -ArgumentList '--build-info' -Wait -PassThru
+          $output = Join-Path $env:RUNNER_TEMP 'notes-version.txt'
+          $app = Start-Process -FilePath notes-app.exe -ArgumentList '--version' -RedirectStandardOutput $output -Wait -PassThru
           if ($app.ExitCode) { exit $app.ExitCode }
+          if ((Get-Content $output -Raw) -notmatch '^Vesper rolling \([0-9a-f]{12}\)') {
+            throw 'Expected the rolling revision on stdout'
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Windows'
         with:

@@ -193,7 +193,8 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     connect(&scanner, &QFutureWatcherBase::finished, this, [this] {
         if (scanRoot == folder) {
             auto next = scanner.result();
-            Diagnostics::log("Indexed", next.notes.size(), "notes and", next.folders.size(), "folders");
+            Diagnostics::log("Indexed workspace | notes", next.notes.size(), "| folders",
+                             next.folders.size());
             if (next.folders != index.folders || next.notes != index.notes) {
                 index = std::move(next);
                 renderTree();
