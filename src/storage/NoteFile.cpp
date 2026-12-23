@@ -3,6 +3,7 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QStringConverter>
 
 #include <filesystem>
@@ -146,4 +147,94 @@ void NoteFile::readPage(QFile &file) {
         }
         text.replace('\r', '\n');
     }
+}
+
+namespace {
+QString copySpan(QFile &source, QSaveFile &target, qint64 offset, qint64 count) {
+    if (!count)
+        return {};
+    if (!source.seek(offset))
+        return readError();
+    QByteArray buffer(qMin<qint64>(count, 1024 * 1024), Qt::Uninitialized);
+    while (count > 0) {
+        const qint64 chunk = qMin<qint64>(count, buffer.size());
+        if (source.read(buffer.data(), chunk) != chunk)
+            return readError();
+        if (target.write(buffer.constData(), chunk) != chunk)
+            return target.errorString();
+        count -= chunk;
+    }
+    return {};
+}
+} // namespace
+
+NoteFile NoteFile::save(const QString &updatedText, bool force) const {
+    NoteFile result = *this;
+    auto fail = [&](const QString &message) {
+        result.error = message;
+        return result;
+    };
+    if (!error.isEmpty() || digest.isEmpty())
+        return fail(QStringLiteral("Cannot save an unreadable note."));
+    if (!updatedText.isValidUtf16() || updatedText.contains(QChar::Null))
+        return fail(
+            QStringLiteral("The note contains invalid text. Remove invalid characters to save."));
+
+    // A changed file may have different page boundaries. Even an explicit
+    // overwrite must never splice a page into unrelated surrounding text.
+    const bool verify = !force || paged();
+    const QString conflict =
+        paged()
+            ? QStringLiteral(
+                  "The file changed on disk. Copy your edits and reopen it before continuing.")
+            : QStringLiteral("The file changed on disk. Reopen it or explicitly overwrite the changes.");
+    QFile source(path);
+    if (verify) {
+        if (changedOnDisk())
+            return fail(conflict);
+        if (!source.open(QIODevice::ReadOnly) || !source.seek(start))
+            return fail(source.errorString());
+        // Catch same-size overwrites even on coarse filesystems.
+        const QByteArray original = source.read(end - start);
+        if (original.size() != end - start ||
+            QCryptographicHash::hash(original, QCryptographicHash::Sha256) != digest)
+            return fail(conflict);
+        if (updatedText == text)
+            return result;
+    }
+
+    QString normalized = updatedText;
+    if (lineEnding != QStringLiteral("\n"))
+        normalized.replace(QStringLiteral("\n"), lineEnding);
+    QByteArray encoded = normalized.toUtf8();
+    if (bom)
+        encoded.prepend(utf8Bom);
+
+    QSaveFile target(path);
+    if (!target.open(QIODevice::WriteOnly))
+        return fail(target.errorString());
+    if (const QString error = copySpan(source, target, 0, start); !error.isEmpty())
+        return fail(error);
+    if (target.write(encoded) != encoded.size())
+        return fail(target.errorString());
+    if (const QString error = copySpan(source, target, end, size - end); !error.isEmpty())
+        return fail(error);
+
+    source.close(); // Allow Windows to replace the original file.
+    if (verify && changedOnDisk())
+        return fail(conflict);
+    if (!target.commit())
+        return fail(target.errorString());
+
+    result.text = updatedText;
+    const qint64 delta = encoded.size() - (end - start);
+    result.end += delta;
+    result.size += delta;
+    for (auto &offset : result.later)
+        offset += delta;
+    result.digest = QCryptographicHash::hash(encoded, QCryptographicHash::Sha256);
+    if (!timestamp(QFileInfo(path), result.modified))
+        return fail(
+            QStringLiteral("Saved, but unable to check the note's timestamp. Please reopen it."));
+    return result;
 }

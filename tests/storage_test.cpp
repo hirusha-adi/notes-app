@@ -52,6 +52,82 @@ class StorageTest : public QObject {
         }
     }
 
+    void preservesEncodingAcrossSaves() {
+        write("\xef\xbb\xbf# Coffee ☕\r\nこれは日本語です\r\n");
+        auto note = NoteFile::load(path);
+        note = note.save(note.text + QStringLiteral("B 🐝\n"));
+        QVERIFY2(note.error.isEmpty(), qPrintable(note.error));
+        QVERIFY(!note.changedOnDisk());
+        QCOMPARE(contents(), QByteArray("\xef\xbb\xbf# Coffee ☕\r\nこれは日本語です\r\nB 🐝\r\n"));
+        QCOMPARE(note.end, contents().size());
+        QCOMPARE(note.text, NoteFile::load(path).text);
+
+        note = note.save(QString());
+        QVERIFY2(note.error.isEmpty(), qPrintable(note.error));
+        QCOMPARE(contents(), QByteArray("\xef\xbb\xbf"));
+        note = note.save(QStringLiteral("A\n"));
+        QCOMPARE(contents(), QByteArray("\xef\xbb\xbf"
+                                        "A\r\n"));
+        QVERIFY(!note.save(QString(QChar(0xd800))).error.isEmpty());
+        QVERIFY(!note.save(QString(QChar::Null)).error.isEmpty());
+        QCOMPARE(contents(), QByteArray("\xef\xbb\xbf"
+                                        "A\r\n"));
+    }
+
+    void preventsSilentConflicts() {
+        write("Mine");
+        auto note = NoteFile::load(path);
+        write("Lost"); // same length, possibly the same filesystem timestamp
+        QVERIFY(!note.save(QStringLiteral("Mine again")).error.isEmpty());
+        QCOMPARE(contents(), QByteArray("Lost"));
+        note = note.save(QStringLiteral("Mine again"), true);
+        QVERIFY2(note.error.isEmpty(), qPrintable(note.error));
+        QCOMPARE(contents(), QByteArray("Mine again"));
+        QVERIFY(!note.changedOnDisk());
+        QVERIFY(QFile::remove(path));
+        QVERIFY(note.changedOnDisk());
+        QVERIFY(!note.save(QStringLiteral("My note")).error.isEmpty());
+        QVERIFY(!QFile::exists(path));
+
+        write(QByteArray(page * 3, 'a'));
+        note = NoteFile::load(path, page);
+        write("replacement");
+        QVERIFY(!note.save(QStringLiteral("My note"), true).error.isEmpty());
+        QVERIFY(!note.adjacent(false).error.isEmpty());
+        QCOMPARE(contents(), QByteArray("replacement"));
+    }
+
+    void editsOnlyOneSpanAndTracksChangedBoundaries() {
+        const QByteArray data = QByteArray("A line of text\r\n").repeated(page / 3);
+        write(data);
+        const auto first = NoteFile::load(path);
+        const auto second = first.adjacent(true);
+        const auto third = second.adjacent(true);
+        // Start from a page with both earlier and later pages already visited.
+        auto edited = third.adjacent(false).save(QStringLiteral("🪐\n"));
+        QVERIFY2(edited.error.isEmpty(), qPrintable(edited.error));
+        QCOMPARE(contents(), data.left(second.start) + "🪐\r\n" + data.mid(second.end));
+        QCOMPARE(edited.end, edited.start + 6);
+        QCOMPARE(edited.size, contents().size());
+        QCOMPARE(edited.adjacent(false).text, first.text);
+        QCOMPARE(edited.adjacent(true).text, third.text);
+        QCOMPARE(edited.adjacent(true).adjacent(false).text, edited.text);
+        QCOMPARE(edited.adjacent(false).adjacent(true).text, edited.text);
+
+        edited = edited.save(QString(page + 100, 'a'));
+        QVERIFY2(edited.error.isEmpty(), qPrintable(edited.error));
+        QCOMPARE(contents(),
+                 data.left(second.start) + QByteArray(page + 100, 'a') + data.mid(second.end));
+        QCOMPARE(edited.adjacent(true).start, edited.end);
+        QCOMPARE(edited.adjacent(true).text, third.text);
+
+        edited = edited.save(QString());
+        QVERIFY2(edited.error.isEmpty(), qPrintable(edited.error));
+        QCOMPARE(contents(), data.left(second.start) + data.mid(second.end));
+        QCOMPARE(edited.adjacent(false).adjacent(true).text, third.text);
+        QCOMPARE(edited.adjacent(true).adjacent(false).text, first.text);
+    }
+
     void jumpsAndNavigatesByLine() {
         const QByteArray data = QByteArray("A line of text\r\n").repeated(page / 3);
         write(data);
