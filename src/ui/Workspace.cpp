@@ -1,5 +1,6 @@
 #include "Colors.h"
 #include "Explorer.h"
+#include "SearchPanel.h"
 #include "Theme.h"
 #include "Window.h"
 #include "workspace/Vault.h"
@@ -151,7 +152,8 @@ void Window::configureHistory() {
     commitTimer.setSingleShot(true);
     commitTimer.setInterval(5000);
     connect(&commitTimer, &QTimer::timeout, this, [this] {
-        if (timeline.busy() || QApplication::activeModalWidget() || leavingWorkspace)
+        if (timeline.busy() || QApplication::activeModalWidget() || leavingWorkspace ||
+            search->changingFiles())
             commitTimer.start();
         else if (autoCommitEnabled())
             startHistory(History::AutoCommit);
@@ -178,7 +180,7 @@ void Window::runScheduled() {
 }
 
 bool Window::startHistory(History::Action action, const QString &argument) {
-    if (timeline.busy() || root.isEmpty())
+    if (timeline.busy() || root.isEmpty() || search->changingFiles())
         return false;
     const bool scheduled = action == History::ScheduledBackup || action == History::ScheduledPush ||
                            action == History::AutoCommit;

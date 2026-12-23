@@ -71,5 +71,10 @@ class SearchPanel final : public QFrame {
     bool writing = false, navigating = false, showFiles = true, showDetails = false;
     QByteArray layoutBefore;
     QPointer<NotePane> marked;
-    QList<std::shared_ptr<Search::Transaction>> applied, reverted;
+    struct Change {
+        std::shared_ptr<Search::Transaction> transaction;
+        QHash<QString, int> steps;
+        void remember(const QHash<QString, NotePane *> &panes);
+    };
+    QList<Change> applied, reverted;
 };

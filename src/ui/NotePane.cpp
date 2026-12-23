@@ -329,6 +329,50 @@ void NotePane::reload() {
         load(file.start);
 }
 
+// Mirror a verified disk transaction in a single editor undo block. Keep
+// ordinary edits made before the replacement, including their undo history.
+// A page change or a reopened tab may have no corresponding native block.
+void NotePane::syncReplacement(int direction) {
+    const auto fresh = NoteFile::load(file.path, file.start);
+    if (!fresh.error.isEmpty()) {
+        showError(fresh.error);
+        return;
+    }
+    if (!valid || file.paged() || fresh.paged() || edit->isReadOnly()) {
+        apply(fresh);
+        return;
+    }
+    loading = true;
+    const int pos = edit->textCursor().position();
+    const int scroll = edit->verticalScrollBar()->value();
+    if (direction < 0 && edit->document()->isUndoAvailable()) {
+        edit->undo();
+    } else if (direction > 0 && edit->document()->isRedoAvailable()) {
+        edit->redo();
+    } else if (!direction) {
+        QTextCursor cursor(edit->document());
+        cursor.beginEditBlock();
+        cursor.select(QTextCursor::Document);
+        cursor.insertText(fresh.text);
+        cursor.endEditBlock();
+    }
+    loading = false;
+    if (markdown() != fresh.text) {
+        apply(fresh);
+        return;
+    }
+    file = fresh;
+    if (mode() == Read)
+        read->render(root, file.path, file.text);
+    auto cursor = edit->textCursor();
+    cursor.setPosition(qMin(pos, edit->document()->characterCount() - 1));
+    edit->setTextCursor(cursor);
+    edit->verticalScrollBar()->setValue(scroll);
+    updateNavigation();
+    showError({});
+    emit contentSettled();
+}
+
 void NotePane::navigate(bool forward) {
     if (!valid || (forward ? file.end >= file.size : file.start == 0) || !flush())
         return;

@@ -44,6 +44,7 @@ class NotePane final : public QWidget {
     QString status() const;
     QString statistics() const;
     void reload();
+    void syncReplacement(int direction);
     void applyPreferences(const QVariantMap &settings);
   signals:
     void changed();
