@@ -19,3 +19,5 @@ CMakeUserPresets.json
 .env
 .env.*
 !.env.example
+/web/test-results/
+/web/playwright-report/

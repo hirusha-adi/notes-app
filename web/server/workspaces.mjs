@@ -52,6 +52,7 @@ export class Workspaces {
     expect(this.data !== parse(this.data).root, 'Select a dedicated directory for your workspaces.')
     await mkdir(this.data, { recursive: true })
     expect(await realpath(this.data) === this.data, 'Use a real directory for the workspace volume.')
+    expect(!await stat(join(this.data,'.git')), 'Mount the parent of your Git workspaces as NOTES_DATA_DIR.')
     for (const path of [this.private, this.trash]) {
       if (!await stat(path)) await mkdir(path, { mode: 0o700 })
       await directory(path)
@@ -118,7 +119,6 @@ export class Workspaces {
     const auto = c['backup/enabled'] !== false
     const push = !!(c['git/pushEnabled'] && s.approvedOrigin)
     return {
-      canPull: !!(push || s.lastPush),
       lastPush: iso(s.lastPush),
       nextBackup: auto ? iso((s.lastBackup || s.since) + bounded(c['backup/hours'],1)*hour) : '',
       nextPush: push ? iso(Math.max(s.lastPush || 0, s.approvedAt || s.since) + bounded(c['git/pushHours'],1)*hour) : ''
@@ -127,7 +127,9 @@ export class Workspaces {
 
   async open(ctx) {
     const { name, root, settings, revision, state } = ctx
-    return { name, settings: { ...settings, 'git/pushEnabled': !!(settings['git/pushEnabled'] && state.approvedOrigin) },
+    const { origin } = await core(root,'inspect').catch(() => ({}))
+    return { name, canPull: this.supportsRemote(origin),
+      settings: { ...settings, 'git/pushEnabled': !!(settings['git/pushEnabled'] && origin && state.approvedOrigin === origin) },
       revision, ...this.schedule(ctx), ...await core(root,'scan') }
   }
 
@@ -158,16 +160,21 @@ export class Workspaces {
     return this.open(ctx)
   }
 
-  validateRemote(origin) {
+  supportsRemote(origin) {
+    if (!origin) return false
     // The deployed service never turns arbitrary browser input into a server-side URL.
-    const github = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)[\w.-]+\/[\w.-]+$/
+    const github = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)[a-zA-Z0-9][a-zA-Z0-9-]*\/[\w.-]+$/
     const local = this.localRemotes && resolve(origin).startsWith(this.localRemotes + '/')
-    expect(local || (github.test(origin) && !origin.split(/[/:]/).some(s => s === '.' || s === '..')),
+    return local || (github.test(origin) && !origin.split(/[/:]/).some(s => s === '.' || s === '..'))
+  }
+
+  validateRemote(origin) {
+    expect(this.supportsRemote(origin),
       'Use a GitHub HTTPS or SSH repository URL without credentials.')
   }
 
   async action(ctx, operation, arg, scheduled = false) {
-    const { root, state, save, settings } = ctx
+    const { root, save, settings } = ctx
     const days = bounded(settings['backup/keepDays'], 2, 3650)
     if (operation === 'backup' || operation === 'automatic' && scheduled) {
       const result = await core(root, operation, { days })
@@ -194,10 +201,8 @@ export class Workspaces {
     this.validateRemote(arg)
     const { origin } = await core(root,'inspect')
     expect(arg && origin === arg, 'The remote changed. Review the Git settings.')
-    if (operation === 'pull') {
-      expect(arg === state.approvedOrigin || arg === state.pushedOrigin, 'Confirm this destination before pulling.')
-      return core(root,'pull',{ arg })
-    }
+    // A fresh clone can pull immediately. Permission to push on a timer is separate.
+    if (operation === 'pull') return core(root,'pull',{ arg })
     await core(root, scheduled ? 'autoCommit' : 'commit', { arg: message() })
     const result = await core(root, 'push', { arg })
     await save({ lastPush: Date.now(), pushedOrigin: arg, needsReview: false, pushError: '', commitError: '' })
@@ -214,7 +219,7 @@ export class Workspaces {
       let result
       switch (op) {
         case 'open': return this.open(ctx)
-        case 'read': return (await readNote(root, body.path)).note
+        case 'read': return (await readNote(root, body.path, body)).note
         case 'save': result = await saveNote(root,body); break
         case 'create': await createEntry(root,body.path,body.folder === true); break
         case 'trash': await trashEntry(root, body.path, this.trash); break
@@ -236,10 +241,12 @@ export class Workspaces {
         case 'undo': result = await core(root,'undo',{ arg: string(body.transaction), redo: body.redo === true }); break
         case 'action': return this.action(ctx, body.action, string(body.argument ?? ''))
         case 'history': {
-          const data = await core(root, 'history')
+          const offset = body.offset ?? 0
+          expect(Number.isInteger(offset) && offset >= 0 && offset < 2147483647, 'Invalid history offset.')
+          const data = await core(root, 'history', { offset })
           const warning = state.needsReview ? 'Automatic commits paused. Review existing changes and commit them to resume.' : ''
           return { ...data, ...this.schedule(ctx),
-            canPull: !!data.origin && [state.approvedOrigin,state.pushedOrigin].includes(data.origin),
+            canPull: this.supportsRemote(data.origin),
             error: [data.error,warning,state.backupError,state.commitError,state.pushError].filter(Boolean).join(' ') }
         }
         default: throw new RequestError('Unknown request.',404)

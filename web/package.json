@@ -3,11 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "core": "cmake -S core -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 4",
+    "core": "cmake -S core -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 1",
     "client": "tsc --noEmit && vite build",
     "build": "npm run core && npm run client",
     "start": "node --env-file-if-exists=../.env server/index.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
   },
   "devDependencies": {
     "@codemirror/commands": "^6.11.2",
