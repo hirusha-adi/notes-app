@@ -143,6 +143,40 @@ class GitTest : public QObject {
         QVERIFY(git(remote, {"branch", "--list"}).isEmpty());
     }
 
+    void refreshTrackingAfterApprovedPush() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto seed = dir.filePath("source");
+        const auto remote = dir.filePath("origin.git");
+        const auto root = dir.filePath("clone");
+        write(seed + "/Note.md", "first");
+        git(seed, {"init", "--template=", "--initial-branch=notes/team"});
+        git(seed, {"add", "."});
+        git(seed, {"-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-m", "first"});
+        git(dir.path(), {"clone", "--bare", "--template=", seed, remote});
+        git(dir.path(), {"clone", "--template=", remote, root});
+        const auto base = git(root, {"rev-parse", "HEAD"});
+        write(root + "/Note.md", "second");
+        okay(Git::commitAutomatic(root, "second"));
+        const auto tip = git(root, {"rev-parse", "HEAD"});
+        QVERIFY(tip != base);
+        QCOMPARE(git(root, {"rev-parse", "@{upstream}"}), base);
+        QVERIFY(!Git::push(root, dir.filePath("unapproved.git")).error.isEmpty());
+        QCOMPARE(git(root, {"rev-parse", "@{upstream}"}), base);
+        okay(Git::push(root, remote));
+        QCOMPARE(git(remote, {"rev-parse", "refs/heads/notes/team"}), tip);
+        QCOMPARE(git(root, {"rev-parse", "@{upstream}"}), tip);
+
+        // A manually managed remote may have no fetch mapping. Leave its
+        // local tracking refs alone even after a successful push.
+        git(root, {"config", "--unset-all", "remote.origin.fetch"});
+        write(root + "/Note.md", "third");
+        okay(Git::commitAutomatic(root, "third"));
+        okay(Git::push(root, remote));
+        QCOMPARE(git(root, {"rev-parse", "refs/remotes/origin/notes/team"}), tip);
+        QCOMPARE(git(remote, {"rev-parse", "refs/heads/notes/team"}), git(root, {"rev-parse", "HEAD"}));
+    }
+
     void snapshot() {
         QTemporaryDir dir;
         const auto root = dir.path();

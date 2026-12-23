@@ -487,6 +487,31 @@ Result setOrigin(const QString &root, const QString &url) {
     });
 }
 
+namespace {
+struct TrackingBranch {
+    QString ref;
+    QString id;
+};
+
+TrackingBranch trackingBranch(const Repository &repo, const QString &origin, const QString &branch) {
+    // Only a clone's standard wildcard or single-branch fetch mapping
+    // unambiguously identifies the tracking ref for this exact destination.
+    bool missing = false;
+    auto fetch =
+        QString::fromUtf8(repo.run({"config", "--get-all", "remote.origin.fetch"}, &missing)).trimmed();
+    if (fetch.startsWith('+'))
+        fetch.remove(0, 1);
+    const QString ref = "refs/remotes/origin/" + branch;
+    if (fetch != "refs/heads/*:refs/remotes/origin/*" && fetch != "refs/heads/" + branch + ":" + ref)
+        return {};
+    if (repo.run({"remote", "get-url", "--all", "origin"}).trimmed() != origin.toUtf8() ||
+        !repo.run({"symbolic-ref", "--quiet", ref}, &missing).isEmpty())
+        return {};
+    return {ref, QString::fromLatin1(
+                     repo.run({"rev-parse", "--verify", "--quiet", ref}, &missing).trimmed())};
+}
+} // namespace
+
 Result push(const QString &root, const QString &expectedOrigin) {
     return execute(root, [&](Repository &repo, Result &result) {
         const auto branch = repo.branch();
@@ -510,10 +535,25 @@ Result push(const QString &root, const QString &expectedOrigin) {
                           "before sharing it."};
         repo.checkLocalDestination(origin);
         const QString ref = "refs/heads/" + branch;
+        const auto before = trackingBranch(repo, origin, branch);
         repo.environment.insert("GIT_ALLOW_PROTOCOL", "file:https:ssh");
         repo.run({"push", "--porcelain", "--no-force", "--no-verify", "--no-follow-tags",
                   "--recurse-submodules=no", "--no-signed", "--", origin, tip + ":" + ref});
         result.message = "Branch pushed to origin.";
+        // Older Git versions do not update remote-tracking refs on a push by
+        // URL. Leave a native update or concurrent fetch intact. update-ref
+        // also checks the old ID while holding the ref lock.
+        if (before.ref.isEmpty() || before.id == tip)
+            return;
+        try {
+            const auto after = trackingBranch(repo, origin, branch);
+            if (after.ref == before.ref && after.id == before.id) {
+                const auto old = before.id.isEmpty() ? QString(tip.size(), '0') : before.id;
+                repo.run({"update-ref", "--no-deref", "-m", "update by push", before.ref, tip, old});
+            }
+        } catch (const Failure &) {
+            result.message += " Fetch in Git to refresh the local tracking branch.";
+        }
     });
 }
 } // namespace Git
