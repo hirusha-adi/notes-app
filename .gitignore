@@ -1,4 +1,5 @@
 /build*/
+/_backups/
 /out/
 /dist/
 /.cache/

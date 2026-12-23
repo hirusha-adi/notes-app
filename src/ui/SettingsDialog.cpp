@@ -68,6 +68,7 @@ void Window::showSettings(int page) {
     }
     SettingsDialog dialog(this, page);
     dialog.exec();
+    QTimer::singleShot(0, this, &Window::runScheduled);
 }
 
 SettingsDialog::SettingsDialog(Window *owner, int page)
@@ -90,10 +91,18 @@ SettingsDialog::SettingsDialog(Window *owner, int page)
         QLabel#feedback {font-size:12px; color:#bca5ff;}
         QLabel#problem {font-size:12px; color:#ffb59e;}
         QComboBox,QSpinBox {background:#303032;color:#ddd;border:1px solid #464648;border-radius:5px;padding:5px 8px;}
+        QSpinBox::up-button,QSpinBox::down-button,QComboBox::drop-down {
+            subcontrol-origin:border; width:23px; border:none; background:transparent;}
+        QSpinBox::up-button {subcontrol-position:top right; border-top-right-radius:5px;}
+        QSpinBox::down-button {subcontrol-position:bottom right; border-bottom-right-radius:5px;}
+        QSpinBox::up-button:hover,QSpinBox::down-button:hover {background:#51416e;}
+        QSpinBox::up-arrow {image:url(:/step-up.svg); width:10px; height:7px;}
+        QSpinBox::down-arrow,QComboBox::down-arrow {image:url(:/step-down.svg); width:10px; height:7px;}
         QComboBox QAbstractItemView {background:#292929;color:#ddd;selection-background-color:#51416e;}
         QSpinBox:disabled,QPushButton:disabled,QLineEdit:disabled {color:#78787c;background:#28282a;}
         QTreeWidget#snapshots,QTreeWidget#commits {background:#232324;border:1px solid #373738;border-radius:5px;}
-        QTreeWidget::item {height:29px; padding:0 5px;}
+        QTreeWidget::item {height:29px; padding:0 5px; border-radius:0;}
+        QTreeWidget::item:selected {background:#44385e;color:#eee9ff;}
         QHeaderView::section {background:#2c2c2e;color:#bfbfc4;padding:6px;border:none;font-size:12px;}
         QPushButton#deleteCopy {color:#efaca4;}
         QPushButton#deleteCopy:disabled {color:#866d6b;}
@@ -207,6 +216,7 @@ QSpinBox *SettingsDialog::number(const QString &key, int first, int last, int fa
     control->setValue(window->config.value(key, fallback).toInt());
     control->setSuffix(suffix);
     control->setObjectName(key);
+    control->setAccessibleName(key.section('/', -1));
     control->setAccelerated(true);
     control->setMinimumWidth(94);
     numbers.insert(key, control);
