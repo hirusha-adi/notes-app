@@ -15,6 +15,7 @@
 #include <QShortcut>
 #include <QTabBar>
 #include <QUrl>
+#include <QVBoxLayout>
 
 void Window::registerCommands() {
     auto command = [&](QString label, QString key, auto fn) {
