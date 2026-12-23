@@ -1,19 +1,26 @@
 #include "editor/Editor.h"
+#include "ui/Colors.h"
 #include "ui/Explorer.h"
 #include "ui/SettingsDialog.h"
 #include "ui/Theme.h"
 #include "ui/Window.h"
 #include <QApplication>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -122,6 +129,112 @@ class SettingsTest : public QObject {
         QVERIFY(prefs.load(root.path()));
         QVERIFY(prefs.value("showExtensions").toBool());
         QCOMPARE(prefs.value("editor/textWidth", -1).toInt(), 0);
+    }
+
+    void appearancePreviewApplyAndCancel() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto path = root.filePath("config.json");
+        const QByteArray original = R"({"vesper":{"appearance/scheme":"harbor"}})";
+        write(path, original);
+        write(root.filePath("Today.md"), "My notes");
+        {
+            Window window(root.path());
+            window.show();
+            QTRY_VERIFY(window.active());
+            QCOMPARE(Ui::scheme(), "harbor");
+            SettingsDialog dialog(&window, 4);
+            dialog.show();
+            auto *sections = dialog.findChild<QListWidget *>("sections");
+            auto *cards = dialog.findChild<QButtonGroup *>("appearance/scheme");
+            auto *buttons = dialog.findChild<QDialogButtonBox *>();
+            QVERIFY(sections && cards && buttons);
+            QCOMPARE(sections->currentItem()->text(), "Appearance");
+            QCOMPARE(cards->buttons().size(), Ui::schemes().size());
+            QVERIFY(cards->checkedButton());
+            QCOMPARE(cards->checkedButton()->text(), "Harbor");
+            for (const auto &id : Ui::schemes()) {
+                auto *card = dialog.findChild<QRadioButton *>("appearance/" + id);
+                QVERIFY(card);
+                QCOMPARE(card->accessibleName(), Ui::schemeName(id));
+                QTest::mouseClick(card, Qt::LeftButton);
+                QCOMPARE(Ui::scheme(), id);
+                QVERIFY(card->isChecked());
+                QCOMPARE(read(path), original);
+                QVERIFY(!window.active()->dirty());
+            }
+            const auto porcelain = Ui::schemes().indexOf("porcelain");
+            QVERIFY(porcelain >= 0);
+            QTest::keyClick(cards->button(porcelain), Qt::Key_Space);
+            QCOMPARE(Ui::scheme(), "porcelain");
+            buttons->button(QDialogButtonBox::Apply)->click();
+            WorkspaceConfig saved;
+            QVERIFY(saved.load(root.path()));
+            QCOMPARE(saved.value("appearance/scheme").toString(), "porcelain");
+            cards->button(0)->click();
+            QCOMPARE(Ui::scheme(), Ui::schemes().first());
+            sections->setCurrentRow(1);
+            buttons->button(QDialogButtonBox::Cancel)->click();
+            QCOMPARE(Ui::scheme(), "porcelain");
+            QVERIFY(!dialog.isVisible());
+            QVERIFY(window.close());
+        }
+        {
+            Window window(root.path());
+            QCOMPARE(Ui::scheme(), "porcelain");
+            SettingsDialog dialog(&window, 4);
+            dialog.show();
+            auto *ember = dialog.findChild<QRadioButton *>("appearance/ember");
+            QVERIFY(ember);
+            ember->click();
+            dialog.accept();
+            QCOMPARE(Ui::scheme(), "ember");
+            WorkspaceConfig saved;
+            QVERIFY(saved.load(root.path()));
+            QCOMPARE(saved.value("appearance/scheme").toString(), "ember");
+        }
+        QTemporaryDir other;
+        QVERIFY(other.isValid());
+        Window otherWindow(other.path());
+        QCOMPARE(Ui::scheme(), "iris");
+    }
+
+    void compactSettingsAndFailedAppearanceSave() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto path = root.filePath("config.json");
+        write(path, "{}");
+        Window window(root.path());
+        SettingsDialog dialog(&window, 4);
+        dialog.resize(570, 390);
+        dialog.show();
+        auto *iris = dialog.findChild<QRadioButton *>("appearance/iris");
+        auto *amoled = dialog.findChild<QRadioButton *>("appearance/amoled");
+        auto *sections = dialog.findChild<QListWidget *>("sections");
+        auto *pages = dialog.findChild<QStackedWidget *>("settingsPages");
+        QVERIFY(iris && amoled && sections && pages);
+        QTRY_VERIFY(amoled->y() > iris->y());
+        for (int i = 0; i < sections->count(); ++i) {
+            sections->setCurrentRow(i);
+            auto *scroll = qobject_cast<QScrollArea *>(pages->currentWidget());
+            QVERIFY(scroll);
+            QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+        }
+        dialog.resize(850, 620);
+        QTRY_COMPARE(iris->y(), amoled->y());
+        QVERIFY(amoled->x() > iris->x());
+        QTest::mouseClick(amoled, Qt::LeftButton);
+        QCOMPARE(Ui::scheme(), "amoled");
+        const QByteArray external = R"({"unrelated":"preserve"})";
+        write(path, external);
+        auto *apply = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Apply);
+        QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), 20000);
+        apply->click();
+        QVERIFY(dialog.findChild<QLabel *>("problem"));
+        QCOMPARE(read(path), external);
+        QTest::keyClick(&dialog, Qt::Key_Escape);
+        QCOMPARE(Ui::scheme(), "iris");
+        QCOMPARE(read(path), external);
     }
 
     void backupAndRestoreOpenTab() {
