@@ -1,5 +1,6 @@
 #include "Explorer.h"
 #include "Theme.h"
+#include "app/Diagnostics.h"
 #include <QBoxLayout>
 #include <QButtonGroup>
 #include <QDir>
@@ -192,6 +193,7 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     connect(&scanner, &QFutureWatcherBase::finished, this, [this] {
         if (scanRoot == folder) {
             auto next = scanner.result();
+            Diagnostics::log("Indexed", next.notes.size(), "notes and", next.folders.size(), "folders");
             if (next.folders != index.folders || next.notes != index.notes) {
                 index = std::move(next);
                 renderTree();
@@ -213,6 +215,7 @@ Explorer::~Explorer() {
 }
 
 void Explorer::setRoot(const QString &path) {
+    Diagnostics::log("Workspace", path);
     folder = path;
     selectedPath.clear();
     index = {};

@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "app/Diagnostics.h"
 
 #include <QDropEvent>
 #include <QMimeData>
@@ -111,6 +112,7 @@ void Editor::applyImports() {
             else
                 references.append(result.markdown);
         }
+        Diagnostics::log("Image import", references.size(), "succeeded,", errors.size(), "failed");
         if (!references.isEmpty()) {
             // A tracked QTextCursor follows edits while hashing. Never replace a
             // selection that has been changed since the user invoked Paste.

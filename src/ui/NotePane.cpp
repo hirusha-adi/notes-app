@@ -1,5 +1,6 @@
 #include "NotePane.h"
 #include "Theme.h"
+#include "app/Diagnostics.h"
 #include "editor/Editor.h"
 #include "reader/Reader.h"
 #include "workspace/Vault.h"
@@ -108,6 +109,8 @@ bool NotePane::dirty() const { return modified || writer || edit->hasPendingImpo
 bool NotePane::safeToEvict() const { return !dirty() && failure.isEmpty(); }
 
 void NotePane::showError(const QString &message) {
+    if (!message.isEmpty())
+        Diagnostics::log("Note error", file.path, message);
     failure = message;
     warning->setText(message);
     warning->setVisible(!message.isEmpty());
@@ -128,6 +131,8 @@ void NotePane::apply(const NoteFile &fresh) {
     cancelSearch();
     loading = true;
     file = fresh;
+    Diagnostics::log("Loaded note", file.path, "offset", file.start, "bytes", file.end - file.start,
+                     "total", file.size);
     edit->setPlainText(file.text);
     edit->setReadOnly(false);
     modified = false;
@@ -196,6 +201,7 @@ void NotePane::saved() {
         return;
     }
     file = result;
+    Diagnostics::log("Saved note", file.path, file.size, "bytes");
     updateNavigation();
     modified = written != revision;
     if (modified && !debounce.isActive())
@@ -243,6 +249,7 @@ bool NotePane::flush() {
             return false;
         }
         file = result;
+        Diagnostics::log("Overwrote note", file.path, file.size, "bytes");
         modified = false;
         showError({});
         return true;
@@ -258,6 +265,7 @@ bool NotePane::flush() {
             showError(out.errorString());
             return false;
         }
+        Diagnostics::log("Saved copy", path, bytes.size(), "bytes");
         modified = false;
         valid = false;
         edit->setReadOnly(true);
