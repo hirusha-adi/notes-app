@@ -1,5 +1,6 @@
 #include "BuildInfo.h"
 #include "app/Diagnostics.h"
+#include "app/TerminalLink.h"
 #include "ui/Theme.h"
 #include "ui/Window.h"
 #include "workspace/Vault.h"
@@ -30,6 +31,13 @@ bool terminalQuery(int argc, char **argv) {
 int main(int argc, char **argv) {
     QElapsedTimer start;
     start.start();
+    // Validate registered protocol requests before Qt can interpret any
+    // extra command-line arguments as application or platform options.
+    std::optional<Terminal::Link> terminalLink;
+    if (argc > 1 && std::string_view(argv[1]) == "--terminal-uri") {
+        if (argc != 3 || !(terminalLink = Terminal::Link::parse(QString::fromUtf8(argv[2]))))
+            return 2;
+    }
     std::unique_ptr<QCoreApplication> app;
     if (terminalQuery(argc, argv))
         app = std::make_unique<QCoreApplication>(argc, argv);
@@ -37,6 +45,10 @@ int main(int argc, char **argv) {
         app = std::make_unique<QApplication>(argc, argv);
     app->setOrganizationName("Vesper");
     app->setApplicationName("Vesper");
+    if (terminalLink) {
+        Ui::applyTheme();
+        return terminalLink->confirmAndOpen();
+    }
     const QString build = QStringLiteral("Vesper rolling (" VESPER_COMMIT ")");
     QCommandLineParser parser;
     parser.setApplicationDescription("Local Markdown notes");

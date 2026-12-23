@@ -1,4 +1,5 @@
 #include "app/Terminal.h"
+#include "app/TerminalLink.h"
 #include "editor/Editor.h"
 #include "reader/Reader.h"
 #include "ui/Explorer.h"
@@ -261,6 +262,57 @@ class WorkspaceTest : public QObject {
         invoke({20, tree->viewport()->height() - 5}, vault.path());
         QCOMPARE(opened.count(), 0);
         QVERIFY(!Terminal::open(vault.filePath("missing")).isEmpty());
+    }
+
+    void webTerminalLink() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const auto root = QFileInfo(data.path()).canonicalFilePath() + "/My Notes";
+        const auto target = root + "/A + B/One & Two";
+        QVERIFY(QDir().mkpath(target));
+        const QString prefix = "vesper-notes://terminal?workspace=My+Notes&folder=";
+        const auto link = Terminal::Link::parse(prefix + "A+%2B%20B%2FOne+%26+Two");
+        QVERIFY(link);
+        QCOMPARE(link->resolve(root), target);
+        QVERIFY(link->resolve(data.path()).isEmpty());
+        const auto top = Terminal::Link::parse(prefix);
+        QVERIFY(top);
+        QCOMPARE(top->resolve(root), root);
+        QSettings().setValue("workspace", root);
+        bool confirmed = false;
+        QTimer::singleShot(30, qApp, [&] {
+            auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (dialog) {
+                confirmed = dialog->textFormat() == Qt::PlainText &&
+                            dialog->text().contains(QDir::toNativeSeparators(target)) &&
+                            dialog->defaultButton() == dialog->button(QMessageBox::Cancel);
+                dialog->reject();
+            }
+        });
+        QCOMPARE(link->confirmAndOpen(), 0);
+        QVERIFY(confirmed);
+        QVERIFY(QDir(target).removeRecursively());
+        QVERIFY(link->resolve(root).isEmpty());
+#ifdef Q_OS_UNIX
+        QVERIFY(QFile::link(data.path(), target));
+        QVERIFY(link->resolve(root).isEmpty());
+#endif
+    }
+
+    void rejectUnsafeTerminalLinks() {
+        const QString prefix = "vesper-notes://terminal?workspace=Notes&folder=";
+        for (const auto *path : {"%2Fetc",         "A%2F..",        "%2e%2E%2Fescape",
+                                 "C%3A%5Cwindows", "A%2F.git",      "_Backups",
+                                 "_images",        "%00",           "%09",
+                                 "x%7F",           "%ff",           "a%2fb//c",
+                                 "a%5cb",          "%E2%80%AEevil", "name%xx",
+                                 "x&cmd=start",    "x#fragment",    "x&folder=y",
+                                 "x%0A",           "a%2F.hidden"})
+            QVERIFY2(!Terminal::Link::parse(prefix + path), path);
+        QVERIFY(!Terminal::Link::parse("vesper-notes://terminal?workspace=..&folder="));
+        QVERIFY(!Terminal::Link::parse("vesper-notes://terminal?workspace=a%2Fb&folder="));
+        QVERIFY(!Terminal::Link::parse("vesper-notes://other?workspace=Notes&folder="));
+        QVERIFY(!Terminal::Link::parse("vesper-notes://terminal?workspace=Notes"));
     }
 
 #ifdef Q_OS_LINUX
