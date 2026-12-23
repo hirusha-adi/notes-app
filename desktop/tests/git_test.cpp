@@ -48,6 +48,76 @@ class GitTest : public QObject {
         qputenv("GIT_ALLOW_PROTOCOL", "file");
     }
 
+    void pullFastForwardOnly() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto seed = dir.filePath("source");
+        const auto remote = dir.filePath("bare origin");
+        const auto root = dir.filePath("local clone");
+        const auto note = root + "/note.md";
+        const auto backup = root + "/_backups/private";
+        git(dir.path(), {"init", "--bare", "--initial-branch=notes/team", "--template=", remote});
+        write(seed + "/note.md", "initial");
+        git(seed, {"init", "--initial-branch=notes/team", "--template="});
+        okay(Git::initialize(seed));
+        okay(Git::setOrigin(seed, remote));
+        okay(Git::push(seed, remote));
+        git(dir.path(), {"clone", "--template=", remote, root});
+        write(backup, "private");
+        write(seed + "/note.md", "new version");
+        write(seed + "/ignored.local", "incoming");
+        okay(Git::commit(seed, "remote change"));
+        okay(Git::push(seed, remote));
+        QVERIFY(!Git::pull(root, {}).error.isEmpty());
+        QVERIFY(!Git::pull(root, remote + "-changed").error.isEmpty());
+        write(note, "uncommitted");
+        QVERIFY(!Git::pull(root, remote).error.isEmpty());
+        git(root, {"update-index", "--assume-unchanged", "note.md"});
+        QVERIFY(!Git::pull(root, remote).error.isEmpty());
+        git(root, {"update-index", "--no-assume-unchanged", "note.md"});
+        git(root, {"add", "note.md"});
+        QVERIFY(!Git::pull(root, remote).error.isEmpty());
+        QCOMPARE(git(root, {"show", ":note.md"}), "uncommitted");
+        QCOMPARE(read(note), "uncommitted");
+        git(root, {"restore", "--staged", "--worktree", "--", "note.md"});
+        write(root + "/.git/info/exclude", "ignored.local\n");
+        write(root + "/ignored.local", "local");
+        QVERIFY(!Git::pull(root, remote).error.isEmpty());
+        QCOMPARE(read(root + "/ignored.local"), "local");
+        QCOMPARE(read(note), "initial");
+        QVERIFY(QFile::remove(root + "/ignored.local"));
+
+        const auto hook = root + "/.git/hooks/post-merge";
+        write(hook, "#!/bin/sh\necho hook > hook-ran\n");
+        QVERIFY(QFile::setPermissions(hook, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        git(remote, {"config", "uploadpack.packObjectsHook", "false"});
+        QVERIFY(Git::pull(root, remote).error.contains("advanced"));
+        git(remote, {"config", "--unset", "uploadpack.packObjectsHook"});
+        const auto pulled = Git::pull(root, remote);
+        okay(pulled);
+        QVERIFY(pulled.workspaceChanged);
+        QVERIFY(!QFileInfo::exists(root + "/hook-ran"));
+        QCOMPARE(read(backup), "private");
+        QCOMPARE(read(note), "new version");
+        QCOMPARE(git(root, {"rev-parse", "origin/notes/team"}), git(seed, {"rev-parse", "HEAD"}));
+        QCOMPARE(git(root, {"rev-parse", "HEAD"}), git(seed, {"rev-parse", "HEAD"}));
+        const auto again = Git::pull(root, remote);
+        okay(again);
+        QVERIFY(!again.workspaceChanged);
+        write(note, "mine");
+        okay(Git::commit(root, "local"));
+        okay(Git::pull(root, remote));
+        QCOMPARE(read(note), "mine");
+        write(seed + "/note.md", "theirs");
+        okay(Git::commit(seed, "diverging"));
+        okay(Git::push(seed, remote));
+        const auto head = git(root, {"rev-parse", "HEAD"});
+        QVERIFY(Git::pull(root, remote).error.contains("diverged"));
+        QCOMPARE(read(note), "mine");
+        QCOMPARE(git(root, {"rev-parse", "HEAD"}), head);
+        QVERIFY(git(root, {"for-each-ref", "refs/vesper-incoming-*"}).isEmpty());
+    }
+
     void detectPopulatedCloneWithoutWrites() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

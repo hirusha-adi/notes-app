@@ -4,10 +4,12 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QUrl>
+#include <QUuid>
 
 namespace Git {
 namespace {
@@ -127,7 +129,8 @@ class Repository {
         process.start(git, options + args);
         if (!process.waitForStarted(10000))
             throw Failure{"Git could not start. Check the installation and PATH."};
-        if (!process.waitForFinished(args.first() == "push" ? 120000 : 300000)) {
+        if (!process.waitForFinished(args.first() == "push" || args.first() == "fetch" ? 120000
+                                                                                       : 300000)) {
             process.kill();
             process.waitForFinished();
             throw Failure{"Git timed out. Check the repository and try again."};
@@ -143,6 +146,8 @@ class Repository {
                     throw Failure{"Push refused. Reconcile remote changes in Git before pushing again."};
                 throw Failure{"Push failed. Check the destination, connection and Git credentials."};
             }
+            if (args.first() == "fetch")
+                throw Failure{"Fetch failed. Check the remote branch, connection and Git credentials."};
             if (diagnostics.contains("index.lock"))
                 throw Failure{"The Git index is locked. Finish other Git operations and try again."};
             throw Failure{
@@ -158,6 +163,7 @@ class Repository {
             {"config", "--file", metadata + "/config", "--no-includes", "-z", "--name-only", "--list"});
         static const QRegularExpression unsafe(
             R"(^(include|filter\.|credential\.|url\.|http\.|protocol\.|diff\.|merge\..*\.driver|)"
+            R"(uploadpack\.|fetch\.bundleuri|branch\..*\.mergeoptions|merge\.verifysignatures|)"
             R"(extensions\.(worktreeconfig|partialclone)|core\.(worktree|askpass|gitproxy|sshcommand|)"
             R"(sparsecheckout|alternaterefscommand)|remote\..*\.(proxy|uploadpack|receivepack|mirror|vcs|)"
             R"(promisor)|push\.pushoption|gpg\.))");
@@ -172,18 +178,21 @@ class Repository {
         const auto path = QDir::isAbsolutePath(origin) ? origin : QUrl(origin).toLocalFile();
         if (path.isEmpty())
             return;
-        if (!bareLayout(path) || linked(QFileInfo(path)) || linked(QFileInfo(path + "/config")) ||
-            QFileInfo::exists(path + "/commondir"))
-            throw Failure{"Choose a standalone bare repository for local pushes."};
+        if (!bareLayout(path) || QFileInfo::exists(path + "/commondir") ||
+            QFileInfo::exists(path + "/objects/info/alternates"))
+            throw Failure{"Choose a standalone bare repository for local transfers."};
+        for (const auto name : {"", "/config", "/HEAD", "/objects", "/objects/info", "/refs"})
+            if (linked(QFileInfo(path + name)))
+                throw Failure{"Linked Git metadata is not supported."};
         // A file transport runs receive-pack on this computer. It discards
         // the sender's hook settings. Never run or bypass receiver hooks.
         checkConfig(path);
         QDir hooksDir(path + "/hooks");
         if (linked(QFileInfo(hooksDir.path())))
-            throw Failure{"Local push destinations must not use linked hooks."};
+            throw Failure{"Local repositories must not use linked hooks."};
         for (const auto &name : hooksDir.entryList(QDir::Files | QDir::Hidden | QDir::System))
             if (!name.endsWith(".sample"))
-                throw Failure{"This local destination uses custom hooks. Push using Git instead."};
+                throw Failure{"The local remote uses custom hooks. Use Git instead."};
     }
 
     QString branch() const {
@@ -407,7 +416,7 @@ Result commitAutomatic(const QString &root, const QString &subject) {
 }
 
 namespace {
-QSet<QString> tree(const Repository &repo, const QString &id) {
+QSet<QString> tree(const Repository &repo, const QString &id, bool pulling) {
     QSet<QString> result;
     const auto files = repo.run({"ls-tree", "-rz", id, "--"});
     for (const auto &entry : files.split('\0')) {
@@ -415,8 +424,11 @@ QSet<QString> tree(const Repository &repo, const QString &id) {
             continue;
         const auto raw = entry.mid(entry.indexOf('\t') + 1);
         const auto name = QString::fromUtf8(raw);
-        if (!name.section('/', 0, 0).compare("_backups", Qt::CaseInsensitive))
+        if (!name.section('/', 0, 0).compare("_backups", Qt::CaseInsensitive)) {
+            if (pulling)
+                throw Failure{"Pull cannot change the protected _backups folder."};
             continue;
+        }
         if (!(entry.startsWith("100644 ") || entry.startsWith("100755 ")) || name.toUtf8() != raw ||
             name.contains('\\') || !QDir::isRelativePath(name) || QDir::cleanPath(name) != name ||
             name.startsWith("../") || name.split('/').contains(".git", Qt::CaseInsensitive))
@@ -426,9 +438,9 @@ QSet<QString> tree(const Repository &repo, const QString &id) {
     return result;
 }
 
-void checkRestore(const Repository &repo, const QString &id) {
-    const auto current = tree(repo, "HEAD");
-    const auto target = tree(repo, id);
+void checkRestore(const Repository &repo, const QString &id, bool pulling = false) {
+    const auto current = repo.head().isEmpty() ? QSet<QString>() : tree(repo, "HEAD", pulling);
+    const auto target = tree(repo, id, pulling);
     for (const auto &path : target) {
         // Avoid Git's normal checkout behavior of silently overwriting ignored
         // files. Refuse file/directory conflicts and links in parent paths too.
@@ -438,10 +450,10 @@ void checkRestore(const Repository &repo, const QString &id) {
             prefix += "/" + parts[i];
             QFileInfo info(prefix);
             const bool leaf = i + 1 == parts.size();
-            if (linked(info) ||
+            if (linked(info) || (!leaf && (QFileInfo::exists(prefix + "/.git") || bareLayout(prefix))) ||
                 (info.exists() && (leaf ? !current.contains(path) || !info.isFile() : !info.isDir())))
-                throw Failure{
-                    "Restore would overwrite an ignored file, link or directory. Move it aside first."};
+                throw Failure{"This operation would overwrite an ignored file, link or directory. Move "
+                              "it aside first."};
             if (!info.exists())
                 break;
         }
@@ -510,6 +522,23 @@ TrackingBranch trackingBranch(const Repository &repo, const QString &origin, con
     return {ref, QString::fromLatin1(
                      repo.run({"rev-parse", "--verify", "--quiet", ref}, &missing).trimmed())};
 }
+
+void updateTracking(const Repository &repo, const QString &origin, const QString &branch,
+                    const TrackingBranch &before, const QString &tip, Result &result) {
+    // A transfer by URL need not update remote-tracking refs. Leave native
+    // updates and concurrent fetches intact with a conditional ref update.
+    if (before.ref.isEmpty() || before.id == tip)
+        return;
+    try {
+        const auto after = trackingBranch(repo, origin, branch);
+        if (after.ref == before.ref && after.id == before.id) {
+            const auto old = before.id.isEmpty() ? QString(tip.size(), '0') : before.id;
+            repo.run({"update-ref", "--no-deref", "-m", "sync with origin", before.ref, tip, old});
+        }
+    } catch (const Failure &) {
+        result.message += " Fetch in Git to refresh the local tracking branch.";
+    }
+}
 } // namespace
 
 Result push(const QString &root, const QString &expectedOrigin) {
@@ -540,20 +569,74 @@ Result push(const QString &root, const QString &expectedOrigin) {
         repo.run({"push", "--porcelain", "--no-force", "--no-verify", "--no-follow-tags",
                   "--recurse-submodules=no", "--no-signed", "--", origin, tip + ":" + ref});
         result.message = "Branch pushed to origin.";
-        // Older Git versions do not update remote-tracking refs on a push by
-        // URL. Leave a native update or concurrent fetch intact. update-ref
-        // also checks the old ID while holding the ref lock.
-        if (before.ref.isEmpty() || before.id == tip)
-            return;
-        try {
-            const auto after = trackingBranch(repo, origin, branch);
-            if (after.ref == before.ref && after.id == before.id) {
-                const auto old = before.id.isEmpty() ? QString(tip.size(), '0') : before.id;
-                repo.run({"update-ref", "--no-deref", "-m", "update by push", before.ref, tip, old});
+        result.origin = origin;
+        updateTracking(repo, origin, branch, before, tip, result);
+    });
+}
+
+Result pull(const QString &root, const QString &expectedOrigin) {
+    return execute(root, [&](Repository &repo, Result &result) {
+        repo.describe(result);
+        const auto origin = result.origin;
+        const auto branch = result.branch;
+        if (origin.isEmpty() || origin != expectedOrigin ||
+            repo.run({"remote", "get-url", "--all", "origin"}).trimmed() != origin.toUtf8() ||
+            repo.run({"remote", "get-url", "--push", "--all", "origin"}).trimmed() != origin.toUtf8() ||
+            repo.run({"remote"}).split('\n').contains(origin.toUtf8()))
+            throw Failure{"Review the remote in Git settings before pulling."};
+        repo.checkLocalDestination(origin);
+        const auto tip = QString::fromLatin1(repo.head());
+        const auto checkClean = [&] {
+            repo.checkWorkspace();
+            if (repo.branch() != branch || repo.head() != tip.toLatin1() ||
+                repo.config("remote.origin.url", true) != origin || repo.hasChanges() ||
+                repo.hasStagedChanges())
+                throw Failure{
+                    "Commit or move local changes before pulling. No local changes were discarded."};
+            // Status alone can miss assume-unchanged and skip-worktree files.
+            for (const auto &entry : repo.run({"ls-files", "-v", "-z"}).split('\0'))
+                if (!entry.isEmpty() && !entry.startsWith("H "))
+                    throw Failure{"Review hidden or sparse index entries in Git before pulling."};
+        };
+        checkClean();
+        const auto before = trackingBranch(repo, origin, branch);
+        // Fetch only one branch into a private ref. Do not use pull settings,
+        // remote fetch refspecs, tags, submodules or a shared FETCH_HEAD.
+        const auto incoming = "refs/vesper-incoming-" + QUuid::createUuid().toString(QUuid::Id128);
+        const auto cleanup = qScopeGuard([&] {
+            try {
+                repo.run({"update-ref", "--no-deref", "-d", incoming});
+            } catch (const Failure &) {
+                // A leftover private ref cannot affect the working tree.
             }
-        } catch (const Failure &) {
-            result.message += " Fetch in Git to refresh the local tracking branch.";
+        });
+        repo.options += {"-c", "fetch.fsckObjects=true", "-c", "core.protectNTFS=true",
+                         "-c", "core.protectHFS=true",   "-c", "merge.autoStash=false"};
+        repo.environment.insert("GIT_ALLOW_PROTOCOL", "file:https:ssh");
+        repo.run({"fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance",
+                  "--no-write-fetch-head", "--", origin, "refs/heads/" + branch + ":" + incoming});
+        repo.environment.insert("GIT_ALLOW_PROTOCOL", "");
+        const auto id =
+            QString::fromLatin1(repo.run({"rev-parse", "--verify", incoming + "^{commit}"}).trimmed());
+        checkClean();
+        bool behind = true;
+        if (!tip.isEmpty())
+            repo.run({"merge-base", "--is-ancestor", id, tip}, &behind);
+        if (behind) {
+            bool diverged = false;
+            if (!tip.isEmpty())
+                repo.run({"merge-base", "--is-ancestor", tip, id}, &diverged);
+            if (diverged)
+                throw Failure{"Branches have diverged. Reconcile them in Git before pulling."};
+            checkRestore(repo, id, true);
+            result.workspaceChanged = true;
+            repo.run({"merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", "--no-verify",
+                      "--quiet", "--no-edit", "--no-stat", id});
+            result.message = "Pulled changes from origin.";
+        } else {
+            result.message = "Already up to date.";
         }
+        updateTracking(repo, origin, branch, before, id, result);
     });
 }
 } // namespace Git
