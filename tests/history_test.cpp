@@ -1,0 +1,218 @@
+#include "history/WorkspaceHistory.h"
+#include <QFile>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QtTest>
+
+namespace {
+using History = WorkspaceHistory;
+
+void put(const QString &path, const QByteArray &bytes) {
+    QFile file(path);
+    QVERIFY2(file.open(QIODevice::WriteOnly), qPrintable(file.errorString()));
+    QCOMPARE(file.write(bytes), bytes.size());
+}
+
+QByteArray read(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return file.readAll();
+}
+} // namespace
+
+class HistoryTest : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir sandbox;
+    History::Outcome outcome;
+
+    void run(History &worker, History::Action action, const QString &argument = {}, bool fail = false) {
+        QSignalSpy started(&worker, &History::started);
+        QSignalSpy finished(&worker, &History::finished);
+        worker.start(action, argument);
+        QCOMPARE(worker.action(), action);
+        QVERIFY(worker.busy());
+        QCOMPARE(worker.recovering(),
+                 action == History::RestoreBackup || action == History::RestoreCommit);
+        QCOMPARE(worker.due(QDateTime::currentDateTimeUtc().addDays(2)), History::Idle);
+        worker.start(History::ListBackups);
+        QCOMPARE(started.size(), 1);
+        QCOMPARE(started.first().first().value<History::Action>(), action);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 15000);
+        QCOMPARE(worker.action(), History::Idle);
+        QVERIFY(!worker.recovering());
+        QCOMPARE(finished.first().first().value<History::Action>(), action);
+        outcome = finished.first().last().value<History::Outcome>();
+        QVERIFY2(outcome.error.isEmpty() != fail, qPrintable(outcome.error));
+    }
+
+  private slots:
+    void initTestCase() {
+        QVERIFY(sandbox.isValid());
+        QCoreApplication::setOrganizationName("VesperTests");
+        QCoreApplication::setApplicationName("HistoryTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        for (auto scope : {QSettings::UserScope, QSettings::SystemScope})
+            QSettings::setPath(QSettings::IniFormat, scope, sandbox.path());
+        qRegisterMetaType<History::Outcome>();
+    }
+
+    void minimumIntervalAndOverdueAfterReopen() {
+        QTemporaryDir root;
+        QDateTime scheduled;
+        {
+            History worker;
+            worker.start(History::Backup);
+            QVERIFY(!worker.busy());
+            const auto before = QDateTime::currentDateTimeUtc();
+            worker.configure(root.path(), {{"backup/hours", 0}});
+            scheduled = worker.next(History::ScheduledBackup);
+            QVERIFY(scheduled >= before.addSecs(3600));
+            QVERIFY(scheduled <= QDateTime::currentDateTimeUtc().addSecs(3600));
+            QCOMPARE(worker.due(scheduled.addMSecs(-1)), History::Idle);
+            QCOMPARE(worker.due(scheduled), History::ScheduledBackup);
+            worker.configure(root.path(), {{"backup/hours", 4}});
+            QCOMPARE(worker.next(History::ScheduledBackup), scheduled.addSecs(3 * 3600));
+            worker.configure(root.path(), {{"backup/enabled", false}});
+            QVERIFY(!worker.next(History::ScheduledBackup).isValid());
+            QCOMPARE(worker.due(scheduled.addDays(2)), History::Idle);
+        }
+        History reopened;
+        reopened.configure(root.path(), {});
+        QCOMPARE(reopened.next(History::ScheduledBackup), scheduled);
+        QCOMPARE(reopened.due(scheduled.addSecs(7200)), History::ScheduledBackup);
+    }
+
+    void manualAndScheduledBackups() {
+        QTemporaryDir root;
+        const auto note = root.filePath("note.md");
+        put(note, "original");
+        History worker;
+        worker.configure(root.path(), {{"backup/keep", 1}});
+        const auto scheduled = worker.next(History::ScheduledBackup);
+        run(worker, History::Backup);
+        QCOMPARE(worker.next(History::ScheduledBackup), scheduled);
+        run(worker, History::ListBackups);
+        QCOMPARE(outcome.copies.size(), 1);
+        const auto manual = outcome.copies.first();
+        QCOMPARE(manual.kind, Backups::Kind::Manual);
+        put(note, "edited");
+        run(worker, History::ScheduledBackup);
+        run(worker, History::ScheduledBackup);
+        run(worker, History::ListBackups);
+        QCOMPARE(outcome.copies.size(), 2);
+        QCOMPARE(outcome.copies.first().kind, Backups::Kind::Automatic);
+        QCOMPARE(outcome.copies.last().id, manual.id);
+        run(worker, History::Verify, manual.id);
+        QVERIFY(!outcome.reload);
+        run(worker, History::RestoreBackup, manual.id);
+        QVERIFY(outcome.reload);
+        QCOMPARE(read(note), "original");
+        run(worker, History::ListBackups);
+        QCOMPARE(outcome.copies.size(), 3);
+        QCOMPARE(outcome.copies.first().kind, Backups::Kind::Safety);
+        run(worker, History::Delete, manual.id);
+        run(worker, History::ListBackups);
+        QCOMPARE(outcome.copies.size(), 2);
+    }
+
+    void failedBackupRetriesAndClearsOnlyItsOwnError() {
+        QTemporaryDir root, other;
+        const auto path = root.filePath("_backups");
+        put(path, "user file");
+        // Seed a persisted time well before startup, without sleeping or changing the clock.
+        const auto key = "history/" + QString::fromLatin1(
+                                          root.path().toUtf8().toBase64(QByteArray::Base64UrlEncoding));
+        QSettings().setValue(key + "/backupAt", QDateTime::currentDateTimeUtc().addDays(-1));
+        History worker;
+        worker.configure(root.path(), {});
+        const auto due = worker.next(History::ScheduledBackup);
+        QCOMPARE(worker.due(QDateTime::currentDateTimeUtc()), History::ScheduledBackup);
+        run(worker, History::ScheduledBackup, {}, true);
+        QCOMPARE(read(path), "user file");
+        QCOMPARE(worker.lastError(History::ScheduledBackup), outcome.error);
+        QCOMPARE(worker.next(History::ScheduledBackup), due);
+        const auto now = QDateTime::currentDateTimeUtc();
+        QCOMPARE(worker.due(now.addSecs(30)), History::Idle);
+        QCOMPARE(worker.due(now.addSecs(301)), History::ScheduledBackup);
+        worker.configure(other.path(), {});
+        QVERIFY(worker.lastError(History::ScheduledBackup).isEmpty());
+        QCOMPARE(worker.due(now), History::Idle);
+        worker.configure(root.path(), {});
+        QCOMPARE(worker.lastError(History::ScheduledBackup), outcome.error);
+        QVERIFY(QFile::remove(path));
+        run(worker, History::ScheduledBackup);
+        QVERIFY(worker.lastError(History::ScheduledBackup).isEmpty());
+        QVERIFY(worker.next(History::ScheduledBackup) >= now.addSecs(3600));
+    }
+
+    void gitRecoveryRequiresVerifiedSafetyBackup() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is unavailable");
+        QTemporaryDir root;
+        const auto note = root.filePath("note.md");
+        put(note, "original");
+        History worker;
+        worker.configure(root.path(), {});
+        run(worker, History::Initialize);
+        run(worker, History::ListCommits);
+        QVERIFY(!outcome.git.commits.isEmpty());
+        const auto id = outcome.git.commits.first().id;
+        put(note, "edited");
+        run(worker, History::AutoCommit);
+        const auto blocked = root.filePath("_backups");
+        put(blocked, "preserve");
+        run(worker, History::RestoreCommit, id, true);
+        QVERIFY(!outcome.reload);
+        QCOMPARE(read(note), "edited");
+        QCOMPARE(read(blocked), "preserve");
+        QVERIFY(QFile::remove(blocked));
+
+        run(worker, History::RestoreCommit, id);
+        QVERIFY(outcome.reload);
+        QCOMPARE(read(note), "original");
+        run(worker, History::ListBackups);
+        QCOMPARE(outcome.copies.size(), 1);
+        QCOMPARE(outcome.copies.first().kind, Backups::Kind::Safety);
+        QCOMPARE(read(root.filePath("_backups/" + outcome.copies.first().id + "/files/note.md")),
+                 "edited");
+    }
+
+    void managedGitAndPushScheduleRequireLocalApproval() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is unavailable");
+        QTemporaryDir root, other;
+        const auto destination = sandbox.filePath("uncontacted.git");
+        put(root.filePath("config.json"), "{}");
+        const QVariantMap options{
+            {"backup/enabled", false}, {"git/pushEnabled", true}, {"git/pushHours", -1}};
+        History worker;
+        worker.configure(root.path(), options);
+        QVERIFY(!worker.managed());
+        QVERIFY(!worker.next(History::ScheduledPush).isValid());
+        run(worker, History::Initialize);
+        QVERIFY(worker.managed());
+        QVERIFY(!worker.next(History::ScheduledPush).isValid());
+        QCOMPARE(worker.due(QDateTime::currentDateTimeUtc().addSecs(65)), History::AutoCommit);
+        const auto before = QDateTime::currentDateTimeUtc();
+        worker.approvePush(destination);
+        const auto next = worker.next(History::ScheduledPush);
+        QVERIFY(next >= before.addSecs(3600));
+        QVERIFY(next <= QDateTime::currentDateTimeUtc().addSecs(3600));
+        QCOMPARE(worker.due(next), History::ScheduledPush);
+        QVERIFY(worker.pushApproved(destination));
+        QVERIFY(!worker.pushApproved(destination + "-other"));
+        worker.configure(other.path(), options);
+        QVERIFY(!worker.pushApproved(destination));
+        QVERIFY(!worker.managed());
+        worker.configure(root.path(), options);
+        QVERIFY(worker.pushApproved(destination));
+        worker.approvePush({});
+        QVERIFY(!worker.next(History::ScheduledPush).isValid());
+    }
+};
+
+QTEST_GUILESS_MAIN(HistoryTest)
+#include "history_test.moc"
