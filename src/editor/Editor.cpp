@@ -2,6 +2,7 @@
 #include "MarkdownLayout.h"
 
 #include <QApplication>
+#include <QFontDatabase>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QScrollBar>
@@ -17,10 +18,10 @@ Editor::Editor(QWidget *parent) : QPlainTextEdit(parent) {
         return imageSize(ref);
     };
 
-    auto body = font();
-    body.setPixelSize(16);
-    setFont(body);
-    setTabStopDistance(QFontMetricsF(body).horizontalAdvance(' ') * 4);
+    proseFont = font();
+    proseFont.setPixelSize(16);
+    setFont(proseFont);
+    setTabStopDistance(QFontMetricsF(proseFont).horizontalAdvance(' ') * 4);
     setFrameShape(QFrame::NoFrame);
     setObjectName("paper");
     setBackgroundRole(QPalette::Base);
@@ -84,17 +85,33 @@ void Editor::setContext(const QString &workspace, const QString &path) {
     viewport()->update();
 }
 
-void Editor::setLivePreview(bool enabled) {
-    if (livePreview() == enabled)
+EditingMode Editor::editingMode() const { return markdown->mode; }
+
+void Editor::setEditingMode(EditingMode mode) {
+    if (editingMode() == mode)
         return;
-    markdown->live = enabled;
+    const bool plain = mode == EditingMode::MarkdownOnly;
+    const bool changeFont = plain != (editingMode() == EditingMode::MarkdownOnly);
+    markdown->mode = mode;
     selectedImage = {};
     drag = {};
+    toolbar = {};
+    tasks.clear();
+    visibleImages.clear();
+    viewport()->setCursor(Qt::IBeamCursor);
+    if (changeFont) {
+        auto typeface = proseFont;
+        if (plain) {
+            typeface = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+            typeface.setStyleHint(QFont::Monospace);
+            typeface.setPixelSize(15);
+        }
+        setFont(typeface);
+        setTabStopDistance(QFontMetricsF(typeface).horizontalAdvance(' ') * 4);
+    }
     updateActiveBlock();
     viewport()->update();
 }
-
-bool Editor::livePreview() const { return markdown->live; }
 
 void Editor::updateActiveBlock() {
     const int current = hasFocus() && livePreview() ? textCursor().blockNumber() : -1;
@@ -117,6 +134,8 @@ void Editor::focusOutEvent(QFocusEvent *event) {
 }
 
 QString Editor::linkAt(QPoint point) const {
+    if (editingMode() == EditingMode::MarkdownOnly)
+        return {};
     const auto cursor = cursorForPosition(point);
     const auto block = cursor.block();
     if (!block.isValid())

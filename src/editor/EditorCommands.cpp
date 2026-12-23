@@ -161,12 +161,15 @@ void Editor::keyPressEvent(QKeyEvent *event) {
     }
     if (modifiers == (Qt::ControlModifier | Qt::ShiftModifier) && key == Qt::Key_X)
         return toggleMarkup("~~");
-    if (modifiers == Qt::NoModifier && (key == Qt::Key_Enter || key == Qt::Key_Return) && continueList())
+    const bool smartLists = editingMode() != EditingMode::MarkdownOnly;
+    if (smartLists && modifiers == Qt::NoModifier && (key == Qt::Key_Enter || key == Qt::Key_Return) &&
+        continueList())
         return;
     if (key == Qt::Key_Backtab || (key == Qt::Key_Tab && modifiers == Qt::ShiftModifier))
         return indentBlocks(true);
     if (key == Qt::Key_Tab && modifiers == Qt::NoModifier &&
-        (textCursor().hasSelection() || listPrefix.match(textCursor().block().text()).hasMatch()))
+        (textCursor().hasSelection() ||
+         (smartLists && listPrefix.match(textCursor().block().text()).hasMatch())))
         return indentBlocks(false);
     QPlainTextEdit::keyPressEvent(event);
 }

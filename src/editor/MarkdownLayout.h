@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EditingMode.h"
 #include "images/Images.h"
 
 #include <QPlainTextDocumentLayout>
@@ -28,7 +29,7 @@ class MarkdownLayout final : public QPlainTextDocumentLayout {
     explicit MarkdownLayout(QTextDocument *document);
     QRectF blockBoundingRect(const QTextBlock &block) const override;
 
-    bool live = true;
+    EditingMode mode = EditingMode::Live;
     int activeBlock = -1;
     std::function<QSize(const QTextBlock &, Images::Reference)> imageSize;
 

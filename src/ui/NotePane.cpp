@@ -284,8 +284,12 @@ void NotePane::navigate(bool forward) {
     focusText();
 }
 
-NotePane::Mode NotePane::mode() const {
-    return pages->currentWidget() == read ? Read : edit->livePreview() ? Live : Source;
+NotePane::Mode NotePane::mode() const { return pages->currentWidget() == read ? Read : editingMode(); }
+
+NotePane::Mode NotePane::editingMode() const {
+    if (edit->editingMode() == EditingMode::MarkdownOnly)
+        return MarkdownOnly;
+    return edit->livePreview() ? Live : Source;
 }
 
 void NotePane::setMode(Mode mode) {
@@ -301,12 +305,14 @@ void NotePane::setMode(Mode mode) {
             read->verticalScrollBar()->setValue(
                 qRound(double(s->value()) / s->maximum() * read->verticalScrollBar()->maximum()));
     } else {
-        edit->setLivePreview(mode == Live);
+        edit->setEditingMode(mode == MarkdownOnly ? EditingMode::MarkdownOnly
+                             : mode == Source     ? EditingMode::Source
+                                                  : EditingMode::Live);
         pages->setCurrentWidget(edit);
         read->clear();
     }
     focusText();
-    emit changed();
+    emit modeChanged();
 }
 
 void NotePane::focusText() { pages->currentWidget()->setFocus(); }
@@ -317,7 +323,7 @@ void NotePane::goToOffset(qint64 offset, const QString &term) {
     if ((offset < file.start || offset >= file.end) && (!flush() || !load(offset)))
         return;
     if (mode() == Read)
-        setMode(Live);
+        setMode(editingMode());
     edit->moveCursor(QTextCursor::Start);
     find(term);
 }

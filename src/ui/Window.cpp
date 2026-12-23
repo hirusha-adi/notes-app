@@ -372,15 +372,12 @@ void Window::toggleRight() {
 void Window::toggleReading() {
     if (!active())
         return;
-    cycleMode(active()->mode() != NotePane::Read  ? NotePane::Read
-              : active()->editor()->livePreview() ? NotePane::Live
-                                                  : NotePane::Source);
+    cycleMode(active()->mode() == NotePane::Read ? active()->editingMode() : NotePane::Read);
 }
 void Window::cycleMode(NotePane::Mode mode) {
     if (!active())
         return;
     active()->setMode(mode);
-    updateHeader();
 }
 void Window::showFind() {
     if (!active())

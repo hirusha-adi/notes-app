@@ -14,7 +14,11 @@ class QStackedWidget;
 class NotePane final : public QWidget {
     Q_OBJECT
   public:
-    enum Mode { Live, Source, Read };
+    // These values are also stored in settings and saved tab sessions.
+    enum Mode { Live = 0, Source = 1, Read = 2, MarkdownOnly = 3 };
+    static Mode storedMode(int value) {
+        return value >= Live && value <= MarkdownOnly ? Mode(value) : Live;
+    }
     NotePane(QString root, QString path, QWidget *parent = nullptr);
     ~NotePane() override;
     bool load(qint64 offset = 0);
@@ -27,6 +31,7 @@ class NotePane final : public QWidget {
     QString markdown() const;
     Editor *editor() const { return edit; }
     Mode mode() const;
+    Mode editingMode() const;
     void setMode(Mode mode);
     void focusText();
     void navigate(bool forward);
@@ -39,6 +44,7 @@ class NotePane final : public QWidget {
     void reload();
   signals:
     void changed();
+    void modeChanged();
     void contentSettled();
     void linkActivated(QString target);
     void errorOccurred(QString text);

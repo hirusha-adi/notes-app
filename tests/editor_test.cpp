@@ -23,13 +23,50 @@ class EditorTest : public QObject {
         QVERIFY(MarkdownLayout::data(code));
         QVERIFY(MarkdownLayout::data(code)->code);
         QVERIFY(code.layout()->formats().size() >= 3);
-        editor.setLivePreview(false);
+        editor.setEditingMode(EditingMode::Source);
         editor.grab();
-        editor.setLivePreview(true);
+        editor.setEditingMode(EditingMode::Live);
         editor.grab();
         QCOMPARE(editor.toPlainText(), body);
         QVERIFY(!editor.document()->isModified());
         QVERIFY(!editor.document()->isUndoAvailable());
+    }
+
+    void markdownOnlyIsLiteralAndEditable() {
+        Editor editor;
+        editor.resize(850, 570);
+        const QString body = "# Heading\n**text** [[Link]]\n![Lake|120|center](picture.png)\n```js\nlet "
+                             "x = 3;\n```\n- [ ] Item";
+        editor.setPlainText(body);
+        editor.show();
+        editor.grab();
+        auto heading = editor.document()->firstBlock();
+        QVERIFY(!heading.layout()->formats().isEmpty());
+        auto selection = editor.document()->find("text");
+        editor.setTextCursor(selection);
+        QSignalSpy changes(&editor, &QPlainTextEdit::textChanged);
+        editor.setEditingMode(EditingMode::MarkdownOnly);
+        editor.grab();
+        QCOMPARE(changes.count(), 0);
+        QCOMPARE(editor.toPlainText(), body);
+        QCOMPARE(editor.textCursor().selectedText(), QString("text"));
+        QVERIFY(!editor.isReadOnly());
+        QVERIFY(!editor.document()->isModified());
+        for (auto block = heading; block.isValid(); block = block.next()) {
+            QVERIFY(block.layout()->formats().isEmpty());
+            QVERIFY(!MarkdownLayout::data(block));
+        }
+        editor.moveCursor(QTextCursor::End);
+        QTest::keyClick(&editor, Qt::Key_Return);
+        QCOMPARE(editor.toPlainText(), body + '\n');
+        editor.setEditingMode(EditingMode::Live);
+        editor.grab();
+        QVERIFY(!heading.layout()->formats().isEmpty());
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), body);
+        editor.setEditingMode(EditingMode::MarkdownOnly);
+        editor.redo();
+        QCOMPARE(editor.toPlainText(), body + '\n');
     }
 
     void largeNotesStayLazy() {

@@ -151,7 +151,7 @@ void Window::insertImage() {
         this, "Insert images", root,
         "Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff *.avif);;All files (*)");
     if (!paths.isEmpty() && active()->mode() == NotePane::Read)
-        cycleMode(NotePane::Live);
+        cycleMode(active()->editingMode());
     for (const auto &path : paths)
         active()->editor()->insertImageFile(path);
 }

@@ -237,6 +237,18 @@ void MarkdownLayout::scanTo(int blockNumber) const {
 }
 
 const MarkdownBlock *MarkdownLayout::prepare(QTextBlock block) const {
+    if (mode == EditingMode::MarkdownOnly) {
+        // Retire presentation data lazily as blocks enter the viewport. In
+        // this mode we do not need to tokenize text or scan for code fences.
+        if (block.userData()) {
+            block.setUserData(nullptr);
+            auto *layout = block.layout();
+            layout->clearFormats();
+            layout->clearLayout();
+        }
+        return nullptr;
+    }
+    const bool live = mode == EditingMode::Live;
     const int number = block.blockNumber();
     scanTo(number);
     const auto next =
@@ -280,7 +292,7 @@ QRectF MarkdownLayout::blockBoundingRect(const QTextBlock &block) const {
         return rect;
 
     // QPlainTextEdit normally stacks lines without any paragraph leading.
-    const qreal leading = block.length() == 1 ? 0 : 5;
+    const qreal leading = style && block.length() == 1 ? 0 : 5;
     if (layout->lineAt(0).y() != leading / 2) {
         qreal y = leading / 2;
         for (int i = 0; i < count; ++i) {
@@ -291,7 +303,7 @@ QRectF MarkdownLayout::blockBoundingRect(const QTextBlock &block) const {
     }
     const auto last = layout->lineAt(count - 1);
     qreal height = last.y() + last.height() + leading / 2;
-    if (style->image && imageSize) {
+    if (style && style->image && imageSize) {
         const auto size = imageSize(block, *style->image);
         height = (style->active ? height : 0) + size.height() + 18;
     }

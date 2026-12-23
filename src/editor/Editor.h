@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EditingMode.h"
 #include "images/Images.h"
 
 #include <QCache>
@@ -16,8 +17,9 @@ class Editor final : public QPlainTextEdit {
     explicit Editor(QWidget *parent = nullptr);
     void setPlainText(const QString &text);
     void setContext(const QString &root, const QString &note);
-    bool livePreview() const;
-    void setLivePreview(bool enabled);
+    EditingMode editingMode() const;
+    void setEditingMode(EditingMode mode);
+    bool livePreview() const { return editingMode() == EditingMode::Live; }
     void insertImageFile(const QString &path);
     void finishImports();
     bool hasPendingImports() const { return !imports.isEmpty(); }
@@ -76,6 +78,7 @@ class Editor final : public QPlainTextEdit {
     };
 
     MarkdownLayout *markdown;
+    QFont proseFont;
     QString root, note;
     QQueue<PendingImport> imports;
     struct Preview {

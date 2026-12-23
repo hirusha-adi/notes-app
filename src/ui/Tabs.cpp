@@ -106,6 +106,10 @@ void Window::activate(int index) {
             if (active() == pane)
                 findStatus->setText(status);
         });
+        connect(pane, &NotePane::modeChanged, this, [this, pane] {
+            if (active() == pane)
+                updateHeader();
+        });
         connect(pane, &NotePane::changed, this, [this, pane] {
             if (active() == pane)
                 updateStatus();
@@ -123,7 +127,7 @@ void Window::activate(int index) {
             }
         });
         Position pos;
-        pos.mode = NotePane::Mode(qBound(0, QSettings().value("mode", 0).toInt(), 2));
+        pos.mode = NotePane::storedMode(QSettings().value("mode", 0).toInt());
         if (parked.contains(path))
             pos = parked.take(path);
         if (pane->load(pos.offset)) {
@@ -218,7 +222,7 @@ void Window::setWorkspace(const QString &directory, const QString &initial) {
         if (inWorkspace(root, path) && indexOf(path) < 0) {
             addTab(path);
             parked[path] = {v.value("offset").toLongLong(), v.value("cursor").toInt(),
-                            NotePane::Mode(qBound(0, v.value("mode").toInt(), 2))};
+                            NotePane::storedMode(v.value("mode").toInt())};
         }
     }
     int current = indexOf(prefs.value(settingsKey + "current").toString());
