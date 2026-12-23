@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QProcess>
 #include <QPushButton>
 #include <QSettings>
 #include <QSpinBox>
@@ -67,6 +68,11 @@ class SettingsTest : public QObject {
         QSettings::setDefaultFormat(QSettings::IniFormat);
         for (auto scope : {QSettings::UserScope, QSettings::SystemScope})
             QSettings::setPath(QSettings::IniFormat, scope, sandbox.path());
+        for (const auto &name : QProcessEnvironment::systemEnvironment().keys())
+            if (name.startsWith("GIT_", Qt::CaseInsensitive))
+                qunsetenv(name.toUtf8().constData());
+        for (const auto *key : {"HOME", "USERPROFILE", "XDG_CONFIG_HOME"})
+            qputenv(key, sandbox.path().toUtf8());
         Ui::applyTheme();
     }
 
@@ -178,6 +184,64 @@ class SettingsTest : public QObject {
         const auto history = Git::inspect(root.path());
         QVERIFY2(history.error.isEmpty(), qPrintable(history.error));
         QCOMPARE(history.commits.size(), 2);
+    }
+
+    void localPushAndScheduleConsent() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is unavailable");
+        QTemporaryDir root, remote;
+        QVERIFY(root.isValid() && remote.isValid());
+        QCOMPARE(QProcess::execute("git", {"init", "--quiet", "--bare", "--template=", remote.path()}),
+                 0);
+        write(root.filePath("Push.md"), "tracking");
+        Window window(root.path(), true);
+        window.show();
+        SettingsDialog dialog(&window, 3);
+        dialog.show();
+        auto *origin = dialog.findChild<QLineEdit *>("origin");
+        auto *save = dialog.findChild<QPushButton *>("setRemote");
+        auto *push = dialog.findChild<QPushButton *>("pushNow");
+        auto *schedule = dialog.findChild<QCheckBox *>("git/pushEnabled");
+        auto *hours = dialog.findChild<QSpinBox *>("git/pushHours");
+        auto *apply = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Apply);
+        QVERIFY(origin && save && push && schedule && hours && apply);
+        QTRY_VERIFY_WITH_TIMEOUT(origin->isEnabled(), 20000);
+        origin->setText(remote.path());
+        QVERIFY(!push->isEnabled());
+        save->click();
+        QTRY_VERIFY_WITH_TIMEOUT(push->isEnabled(), 20000);
+        QVERIFY(!schedule->isChecked());
+        schedule->click();
+        hours->setValue(4);
+        {
+            Confirmations confirm("Schedule Git pushes");
+            apply->click();
+            QCOMPARE(confirm.accepted.size(), 1);
+        }
+        const auto approved = [&] {
+            WorkspaceConfig config;
+            config.load(root.path());
+            WorkspaceHistory history;
+            history.configure(QFileInfo(root.path()).canonicalFilePath(), config.values());
+            return history.pushApproved(remote.path()) &&
+                   history.next(WorkspaceHistory::ScheduledPush) >
+                       QDateTime::currentDateTimeUtc().addSecs(3 * 3600);
+        };
+        QVERIFY(approved());
+        QVERIFY(!QFileInfo::exists(remote.filePath("refs/heads/main")));
+        {
+            Confirmations confirm("Push workspace");
+            push->click();
+            QCOMPARE(confirm.accepted.size(), 1);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(push->isEnabled(), 30000);
+        QCOMPARE(dialog.findChild<QLabel *>("feedback")->text(), "Branch pushed to origin.");
+        QCOMPARE(read(remote.filePath("refs/heads/main")).trimmed(),
+                 read(root.filePath(".git/refs/heads/main")).trimmed());
+        schedule->click();
+        apply->click();
+        QVERIFY(!approved());
+        dialog.reject();
     }
 };
 QTEST_MAIN(SettingsTest)
