@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Vesper VERSION 1.0.0 LANGUAGES CXX)
+project(Vesper LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -18,6 +18,14 @@ file(GLOB assets CONFIGURE_DEPENDS resources/icons/*.svg resources/fonts/*.ttf r
 qt_add_resources(vesper_core "assets" PREFIX "/" BASE "resources" FILES ${assets})
 qt_add_executable(vesper WIN32 src/main.cpp)
 target_link_libraries(vesper PRIVATE vesper_core)
+add_custom_target(checkout_id
+  COMMAND ${CMAKE_COMMAND} "-DSOURCE_ROOT=${CMAKE_CURRENT_SOURCE_DIR}"
+    "-DOUTPUT_HEADER=${CMAKE_CURRENT_BINARY_DIR}/BuildInfo.h"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BuildInfo.cmake"
+  BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/BuildInfo.h"
+  VERBATIM)
+add_dependencies(vesper checkout_id)
+target_include_directories(vesper PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 if(WIN32)
   target_link_libraries(vesper_core PUBLIC dwmapi)
 endif()

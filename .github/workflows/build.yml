@@ -33,7 +33,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           ./run.sh --test --package
-          QT_QPA_PLATFORM=offscreen ./dist/linux-Release/bin/vesper --version
+          QT_QPA_PLATFORM=offscreen ./dist/linux-Release/bin/vesper --build-info
       - name: Build, test and deploy on Windows
         if: runner.os == 'Windows'
         shell: cmd
