@@ -54,12 +54,13 @@ class Window final : public QMainWindow {
     void newNote();
     void saveSession();
     void activate(int index);
+    void addTab(const QString &path);
+    void trimCache();
     void dropPane(const QString &path);
     bool closeTab(int index);
     bool flushAll();
     int indexOf(const QString &path) const;
     void historyStep(int direction);
-    void refreshLabels();
     void cycleMode(NotePane::Mode mode);
     void notify(const QString &message);
 

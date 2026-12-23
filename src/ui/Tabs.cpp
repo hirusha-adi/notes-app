@@ -1,0 +1,283 @@
+#include "Explorer.h"
+#include "Theme.h"
+#include "Window.h"
+#include "editor/Editor.h"
+#include "workspace/Vault.h"
+#include <QCloseEvent>
+#include <QDir>
+#include <QLabel>
+#include <QSettings>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QTabBar>
+
+namespace {
+bool inWorkspace(const QString &root, const QString &path) {
+    const QFileInfo info(path);
+    if (!info.isFile() || info.isSymLink() || !Vault::isMarkdown(path))
+        return false;
+    const auto relative = Vault::relative(root, info.canonicalFilePath());
+    return QDir::isRelativePath(relative) && !relative.startsWith("../");
+}
+} // namespace
+
+NotePane *Window::active() const { return qobject_cast<NotePane *>(documents->currentWidget()); }
+int Window::indexOf(const QString &path) const {
+    for (int i = 0; i < tabs->count(); ++i)
+        if (tabs->tabData(i).toString() == path)
+            return i;
+    return -1;
+}
+
+void Window::addTab(const QString &path) {
+    QSignalBlocker block(tabs);
+    int index = tabs->addTab(Vault::title(path));
+    tabs->setTabData(index, path);
+    tabs->setTabToolTip(index, Vault::relative(root, path));
+    auto *x = Ui::button("x", "Close tab  Ctrl+W", 14);
+    x->setFixedSize(20, 20);
+    tabs->setTabButton(index, QTabBar::RightSide, x);
+    connect(x, &QToolButton::clicked, this, [this, x] {
+        for (int i = 0; i < tabs->count(); ++i)
+            if (tabs->tabButton(i, QTabBar::RightSide) == x) {
+                closeTab(i);
+                break;
+            }
+    });
+}
+
+void Window::openNote(const QString &path, qint64 offset, const QString &term) {
+    if (!inWorkspace(root, path)) {
+        notify("Could not open this Markdown note in the current workspace.");
+        return;
+    }
+    const auto canonical = QFileInfo(path).canonicalFilePath();
+    int i = indexOf(canonical);
+    if (i == -1) {
+        addTab(canonical);
+        i = tabs->count() - 1;
+    }
+    if (tabs->currentIndex() == i)
+        activate(i);
+    else
+        tabs->setCurrentIndex(i);
+    if (active())
+        active()->goToOffset(offset, term);
+}
+
+void Window::activate(int index) {
+    if (restoring)
+        return;
+    findPanel->hide();
+    if (index < 0) {
+        documents->setCurrentWidget(empty);
+        files->reveal({});
+        updateHeader();
+        updateDetails();
+        return;
+    }
+    const auto path = tabs->tabData(index).toString();
+    if (path.isEmpty())
+        return;
+    if (!navigating && history.value(location) != path) {
+        history = history.mid(0, location + 1);
+        history.append(path);
+        if (history.size() > 150)
+            history.removeFirst();
+        location = history.size() - 1;
+    }
+    access.removeAll(path);
+    access.prepend(path);
+    auto *pane = opened.value(path);
+    if (!pane) {
+        pane = new NotePane(root, path);
+        opened.insert(path, pane);
+        documents->addWidget(pane);
+        connect(pane, &NotePane::linkActivated, this, &Window::followLink);
+        connect(pane, &NotePane::errorOccurred, this, &Window::notify);
+        connect(pane, &NotePane::changed, this, [this, pane] {
+            if (active() == pane)
+                updateStatus();
+            int index = indexOf(pane->path());
+            if (index >= 0) {
+                const auto label = Vault::title(pane->path()) + (pane->dirty() ? "  •" : "");
+                if (tabs->tabText(index) != label)
+                    tabs->setTabText(index, label);
+            }
+        });
+        connect(pane, &NotePane::contentSettled, this, [this, pane] {
+            if (active() == pane) {
+                stats->setText(pane->statistics());
+                updateDetails();
+            }
+        });
+        Position pos;
+        pos.mode = NotePane::Mode(qBound(0, QSettings().value("mode", 0).toInt(), 2));
+        if (parked.contains(path))
+            pos = parked.take(path);
+        if (pane->load(pos.offset)) {
+            auto c = pane->editor()->textCursor();
+            c.setPosition(qBound(0, pos.cursor, pane->editor()->document()->characterCount() - 1));
+            pane->editor()->setTextCursor(c);
+            pane->setMode(pos.mode);
+        }
+    } else
+        pane->checkExternal();
+    documents->setCurrentWidget(pane);
+    files->reveal(path);
+    updateHeader();
+    updateDetails();
+    pane->focusText();
+    trimCache();
+}
+
+void Window::trimCache() {
+    for (int i = access.size() - 1; i > 0 && opened.size() > 6; --i) {
+        const auto path = access.at(i);
+        auto *pane = opened.value(path);
+        if (!pane || pane == active() || !pane->safeToEvict())
+            continue;
+        parked[path] = {pane->start(), pane->editor()->textCursor().position(), pane->mode()};
+        dropPane(path);
+    }
+}
+
+void Window::dropPane(const QString &path) {
+    access.removeAll(path);
+    if (auto *pane = opened.take(path)) {
+        documents->removeWidget(pane);
+        pane->disconnect(this);
+        pane->deleteLater();
+    }
+}
+
+bool Window::closeTab(int i) {
+    if (i < 0 || i >= tabs->count())
+        return true;
+    const auto path = tabs->tabData(i).toString();
+    if (opened.contains(path) && !opened[path]->flush())
+        return false;
+    parked.remove(path);
+    dropPane(path);
+    tabs->removeTab(i);
+    return true;
+}
+
+bool Window::flushAll() {
+    for (auto *pane : std::as_const(opened)) {
+        if (!pane->flush()) {
+            tabs->setCurrentIndex(indexOf(pane->path()));
+            return false;
+        }
+    }
+    return true;
+}
+
+void Window::historyStep(int direction) {
+    for (int i = location + direction; i >= 0 && i < history.size(); i += direction) {
+        if (!inWorkspace(root, history.at(i)))
+            continue;
+        location = i;
+        navigating = true;
+        openNote(history.at(i));
+        navigating = false;
+        return;
+    }
+}
+
+void Window::setWorkspace(const QString &directory, const QString &initial) {
+    if (!flushAll())
+        return;
+    saveSession();
+    restoring = true;
+    while (tabs->count())
+        closeTab(0);
+    history.clear();
+    location = -1;
+    root = directory;
+    files->setRoot(root);
+    QSettings prefs;
+    prefs.setValue("workspace", root);
+    settingsKey =
+        "session/" + QString::fromLatin1(root.toUtf8().toBase64(QByteArray::Base64UrlEncoding)) + "/";
+    const auto prior = prefs.value(settingsKey + "tabs").toList();
+    for (const auto &saved : prior) {
+        const auto v = saved.toMap();
+        const auto path = v.value("file").toString();
+        if (inWorkspace(root, path) && indexOf(path) < 0) {
+            addTab(path);
+            parked[path] = {v.value("offset").toLongLong(), v.value("cursor").toInt(),
+                            NotePane::Mode(qBound(0, v.value("mode").toInt(), 2))};
+        }
+    }
+    int current = indexOf(prefs.value(settingsKey + "current").toString());
+    tabs->setCurrentIndex(current < 0 ? 0 : current);
+    restoring = false;
+    openFirst = initial.isEmpty() && !tabs->count() && !prefs.contains(settingsKey + "tabs");
+    if (initial.isEmpty())
+        activate(tabs->currentIndex());
+    else
+        openNote(initial);
+}
+
+void Window::saveSession() {
+    if (root.isEmpty())
+        return;
+    QSettings prefs;
+    QVariantList values;
+    for (int i = 0; i < tabs->count(); ++i) {
+        const auto path = tabs->tabData(i).toString();
+        auto pos = parked.value(path);
+        if (auto *pane = opened.value(path))
+            pos = {pane->start(), pane->editor()->textCursor().position(), pane->mode()};
+        values << QVariantMap{
+            {"file", path}, {"offset", pos.offset}, {"cursor", pos.cursor}, {"mode", int(pos.mode)}};
+    }
+    prefs.setValue(settingsKey + "tabs", values);
+    prefs.setValue(settingsKey + "current", tabs->tabData(tabs->currentIndex()));
+    prefs.setValue("geometry", saveGeometry());
+    prefs.setValue("splitter", splitter->saveState());
+    prefs.setValue("left", !files->isHidden());
+    prefs.setValue("right", !details->isHidden());
+}
+
+void Window::closeEvent(QCloseEvent *event) {
+    if (!flushAll()) {
+        event->ignore();
+        return;
+    }
+    saveSession();
+    event->accept();
+}
+
+void Window::updateStatus() {
+    if (active())
+        state->setText(active()->status());
+}
+
+void Window::updateHeader() {
+    auto *pane = active();
+    header->setVisible(pane);
+    footer->setVisible(pane);
+    const auto vault = QDir(root).dirName();
+    setWindowTitle((pane ? Vault::title(pane->path()) + "  —  " : "") + vault + "  —  Vesper");
+    if (!pane)
+        return;
+    auto rel = Vault::relative(root, pane->path());
+    breadcrumb->setToolTip(rel);
+    breadcrumb->setText(rel.left(rel.lastIndexOf('.')).replace("/", "   /   "));
+    back->setEnabled(location > 0);
+    forward->setEnabled(location + 1 < history.size());
+    const bool reading = pane->mode() == NotePane::Read;
+    readButton->setIcon(Ui::icon(reading ? "pencil-line" : "book-open"));
+    readButton->setToolTip(reading ? "Return to editing  Ctrl+E" : "Reading view  Ctrl+E");
+    modeButton->setIcon(Ui::icon(reading                            ? "book-open"
+                                 : pane->mode() == NotePane::Source ? "code-xml"
+                                                                    : "pencil-line",
+                                 "#bcbcbc", 15));
+    modeButton->setToolTip(reading                            ? "Reading view"
+                           : pane->mode() == NotePane::Source ? "Source mode"
+                                                              : "Live Preview");
+    stats->setText(pane->statistics());
+    updateStatus();
+}
