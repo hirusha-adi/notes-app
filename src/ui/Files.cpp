@@ -95,7 +95,7 @@ void Window::renameEntry(const QString &path) {
             continue;
         const auto updated = target + prior.mid(path.size());
         if (auto *pane = opened.value(prior)) {
-            parked[updated] = {pane->start(), pane->editor()->textCursor().position(), pane->mode()};
+            parked[updated] = Position::capture(pane);
             dropPane(prior);
         } else
             parked[updated] = parked.take(prior);

@@ -22,6 +22,10 @@ bool inWorkspace(const QString &root, const QString &path) {
 }
 } // namespace
 
+Window::Position Window::Position::capture(const NotePane *pane) {
+    return {pane->start(), pane->editor()->textCursor().position(), pane->mode(), pane->editingMode()};
+}
+
 NotePane *Window::active() const { return qobject_cast<NotePane *>(documents->currentWidget()); }
 int Window::indexOf(const QString &path) const {
     for (int i = 0; i < tabs->count(); ++i)
@@ -134,6 +138,8 @@ void Window::activate(int index) {
             auto c = pane->editor()->textCursor();
             c.setPosition(qBound(0, pos.cursor, pane->editor()->document()->characterCount() - 1));
             pane->editor()->setTextCursor(c);
+            if (pos.mode == NotePane::Read && pos.editor != NotePane::Read)
+                pane->setMode(pos.editor);
             pane->setMode(pos.mode);
         }
     } else
@@ -152,7 +158,7 @@ void Window::trimCache() {
         auto *pane = opened.value(path);
         if (!pane || pane == active() || !pane->safeToEvict())
             continue;
-        parked[path] = {pane->start(), pane->editor()->textCursor().position(), pane->mode()};
+        parked[path] = Position::capture(pane);
         dropPane(path);
     }
 }
@@ -222,7 +228,8 @@ void Window::setWorkspace(const QString &directory, const QString &initial) {
         if (inWorkspace(root, path) && indexOf(path) < 0) {
             addTab(path);
             parked[path] = {v.value("offset").toLongLong(), v.value("cursor").toInt(),
-                            NotePane::storedMode(v.value("mode").toInt())};
+                            NotePane::storedMode(v.value("mode").toInt()),
+                            NotePane::storedMode(v.value("editor").toInt())};
         }
     }
     int current = indexOf(prefs.value(settingsKey + "current").toString());
@@ -244,9 +251,12 @@ void Window::saveSession() {
         const auto path = tabs->tabData(i).toString();
         auto pos = parked.value(path);
         if (auto *pane = opened.value(path))
-            pos = {pane->start(), pane->editor()->textCursor().position(), pane->mode()};
-        values << QVariantMap{
-            {"file", path}, {"offset", pos.offset}, {"cursor", pos.cursor}, {"mode", int(pos.mode)}};
+            pos = Position::capture(pane);
+        values << QVariantMap{{"file", path},
+                              {"offset", pos.offset},
+                              {"cursor", pos.cursor},
+                              {"mode", int(pos.mode)},
+                              {"editor", int(pos.editor)}};
     }
     prefs.setValue(settingsKey + "tabs", values);
     prefs.setValue(settingsKey + "current", tabs->tabData(tabs->currentIndex()));

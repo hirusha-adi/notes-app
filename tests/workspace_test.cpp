@@ -6,6 +6,7 @@
 #include "workspace/Vault.h"
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QPushButton>
@@ -14,6 +15,7 @@
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QToolButton>
 #include <QtConcurrentRun>
 
 namespace {
@@ -122,6 +124,90 @@ class WorkspaceTest : public QObject {
             QVERIFY(w.close());
         }
     }
+    void markdownOnlyMode() {
+        QTemporaryDir vault;
+        const auto path = vault.filePath("Raw.md");
+        const auto other = vault.filePath("Second.md");
+        writeFile(path, "# Heading\n\n- [ ] Task");
+        writeFile(other, "**text**");
+        {
+            Window w(path);
+            w.show();
+            QTRY_VERIFY(w.isActiveWindow());
+            auto *pane = w.active();
+            auto *edit = pane->editor();
+            auto *button = w.findChild<QToolButton *>("markdownOnly");
+            QVERIFY(button);
+            QTest::keyClick(edit, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier);
+            QCOMPARE(pane->mode(), NotePane::MarkdownOnly);
+            QVERIFY(button->isChecked());
+            QVERIFY(!pane->dirty());
+            edit->moveCursor(QTextCursor::End);
+            QTest::keyClick(edit, Qt::Key_Return);
+            QTest::keyClicks(edit, "## New");
+            QTest::mouseClick(button, Qt::LeftButton);
+            QCOMPARE(pane->mode(), NotePane::Live);
+            QTest::mouseClick(button, Qt::LeftButton);
+            QCOMPARE(pane->mode(), NotePane::MarkdownOnly);
+            QVERIFY(pane->flush());
+            QCOMPARE(contents(path), "# Heading\n\n- [ ] Task\n## New");
+            QTest::keyClick(edit, Qt::Key_E, Qt::ControlModifier);
+            QCOMPARE(pane->mode(), NotePane::Read);
+            QVERIFY(!button->isChecked());
+            w.openNote(other);
+            QCOMPARE(w.active()->mode(), NotePane::Live);
+            button->click();
+            QVERIFY(w.close());
+        }
+        {
+            Window w(vault.path());
+            w.show();
+            QTRY_VERIFY(w.isActiveWindow());
+            QCOMPARE(w.active()->mode(), NotePane::MarkdownOnly);
+            w.openNote(path);
+            QCOMPARE(w.active()->mode(), NotePane::Read);
+            QTest::keyClick(&w, Qt::Key_E, Qt::ControlModifier);
+            QCOMPARE(w.active()->mode(), NotePane::MarkdownOnly);
+            QVERIFY(w.findChild<QToolButton *>("markdownOnly")->isChecked());
+            QVERIFY(!w.active()->dirty());
+            QVERIFY(w.close());
+        }
+    }
+
+    void markdownOnlyDefault() {
+        QTemporaryDir vault;
+        const auto path = vault.filePath("One.md");
+        const auto other = vault.filePath("Two.md");
+        writeFile(path, "# Hello");
+        writeFile(other, "## World");
+        // Reading view keeps its original persisted value, even though the
+        // Markdown-only menu item appears before it in the settings dialog.
+        QSettings().setValue("mode", 2);
+        Window w(path);
+        w.show();
+        QTRY_VERIFY(w.isActiveWindow());
+        QCOMPARE(w.active()->mode(), NotePane::Read);
+        QTimer::singleShot(40, qApp, [] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            auto *choice = dialog->findChild<QComboBox *>();
+            if (!choice) {
+                dialog->reject();
+                QFAIL("Missing default view setting");
+            }
+            const QString initial = choice->currentText();
+            choice->setCurrentText("Markdown only");
+            dialog->accept();
+            QCOMPARE(initial, QString("Reading view"));
+        });
+        QTest::keyClick(&w, Qt::Key_Comma, Qt::ControlModifier);
+        w.openNote(other);
+        QSettings().remove("mode");
+        QCOMPARE(w.active()->mode(), NotePane::MarkdownOnly);
+        QVERIFY(!w.active()->editor()->isReadOnly());
+        QVERIFY(w.close());
+    }
+
     void visibleTabs() {
         QTemporaryDir vault;
         const auto first = vault.filePath("One.md");

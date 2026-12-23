@@ -92,6 +92,8 @@ class Window final : public QMainWindow {
         qint64 offset = 0;
         int cursor = 0;
         NotePane::Mode mode = NotePane::Live;
+        NotePane::Mode editor = NotePane::Live;
+        static Position capture(const NotePane *pane);
     };
     QHash<QString, Position> parked;
     QHash<QString, NotePane *> opened;
