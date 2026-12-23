@@ -33,7 +33,7 @@ Use `notes-app -v "path to folder or note.md"` to see elapsed times, the Qt plat
 
 ## Build dependencies
 
-Install **Git 2.28 or later** on PATH for workspace history, including when using a portable build. On Windows use Git for Windows. If Git is missing, editing and local backups still work. After installing Git, restart Vesper and use **Settings → Git history → Set up Git**.
+Install **Git 2.28 or later** on PATH for workspace history, including when using a portable build. On Windows use Git for Windows. If Git is missing, editing and local backups still work. After installing Git, restart Vesper. It recognizes existing clones automatically. For a folder without a repository, choose **Settings → Git history → Set up Git**.
 
 ### Linux
 
@@ -81,7 +81,7 @@ The original launch scripts remain available for development. Running `./run.sh`
 
 Build products live under `build/linux/Release` or `build/windows/Release`. Use `--debug` to select a separate Debug directory. Set `CMAKE_BUILD_PARALLEL_LEVEL` to adjust the default of four parallel jobs.
 
-The Linux staging tree in `dist/linux-Release` uses your installed Qt libraries. Windows packaging stages `bin/notes-app.exe` and the Qt runtime under `dist/windows-Release`. Keep the whole directory together. GitHub Actions exercises the commands on both platforms and archives the Windows deploy tree.
+The Linux staging tree in `dist/linux-Release` uses your installed Qt libraries. Windows packaging stages `bin/notes-app.exe` and the Qt runtime under `dist/windows-Release`. Keep the whole directory together.
 
 ## Using Vesper
 
@@ -101,7 +101,9 @@ Without an argument, Vesper reopens the last workspace. On first launch it creat
 
 Use **New workspace** in the left ribbon or press **Ctrl+P** and choose that command. Enter a name and select the parent folder. A new workspace starts with a local Git repository on `main`, an initial commit, a root `config.json` and hourly backups. This also applies to a newly created starter workspace.
 
-For an existing folder, open **Settings** with **Ctrl+,** to create its configuration and set up backups. Choose **Git history → Set up Git** to enable commits for that folder on this computer. Opening a file in an unconfigured folder leaves that folder’s other files alone. Check the workspace path on **General** before enabling history, particularly when starting from a single Markdown file.
+**Already cloned your notes from GitHub?** Choose **Open workspace** with **Ctrl+Shift+O** and select the cloned folder containing `.git`, or run `notes-app "path to cloned folder"`. Vesper uses the checked-out branch, history and existing `origin` automatically. There is no setup step. An empty clone works too. Open the repository root so the workspace includes all its notes. Vesper never adopts a parent repository when you open a subfolder.
+
+Opening a clone and browsing **Settings → Git history** leaves the working files, staging area and commits untouched. Save your settings with **Apply** or **Done** to create `config.json` if the clone doesn't have one. For a plain folder, open **Settings** with **Ctrl+,** to create its configuration and set up backups. Choose **Git history → Set up Git** to create a repository there.
 
 **Apply** saves to the `vesper` object in the workspace’s `config.json`. **Done** saves and closes. **Cancel** discards unapplied settings. Backups, restores, Git commands and **Save remote** run immediately. Vesper preserves unrelated JSON keys and refuses to overwrite malformed or concurrently changed configuration. Reopen Settings to pick up external changes. Vesper keeps this JSON file out of the notes list and leaves any separate Obsidian configuration alone. Window layout, tab positions, bookmarks, schedule timestamps and local Git permissions stay in per-user Qt settings.
 
@@ -116,13 +118,15 @@ Click the history icon on the left or choose **Settings → Backups**. **Back up
 
 ### Git history and push
 
-Open **Settings → Git history** or find **Git history and push** with **Ctrl+P**. For a managed workspace Vesper automatically commits saved changes after about five idle seconds, checks for other changes about once a minute and finishes pending commits when you leave. Use **Commit changes** for a custom message or turn automatic commits off. Vesper uses your Git identity if configured, with a local fallback.
+Open **Settings → Git history** or find **Git history and push** with **Ctrl+P**. In a clean clone, the first saved edit starts local commits on the checked-out branch. Vesper commits after about five idle seconds, checks for other changes about once a minute after the first commit and finishes pending commits when you leave. Use **Commit changes** for a custom message or turn automatic commits off. Vesper uses your Git identity if configured, with a local fallback.
 
-Git records additions, modifications and deletions across the workspace, including `_images`, `config.json` and other non-Markdown files. It respects Git ignore rules and adds `/_backups/` to the root `.gitignore`. Existing staged changes are included. Review your files before enabling this in an existing repository. Empty directories and ignored, untracked files are available through Backups.
+If a repository already has uncommitted changes when first opened, automatic commits and scheduled pushes pause. Review the files, then use **Commit changes** to include them, or finish your work in Git and reopen the clean workspace. Automatic commits also stop if another tool has staged changes. Manual commits and **Push now** include staged, unstaged and new files.
+
+Git records additions, modifications and deletions across the workspace, including `_images`, `config.json` and other non-Markdown files. It respects Git ignore rules and adds `/_backups/` to the root `.gitignore` on the first commit. Empty directories and ignored, untracked files are available through Backups.
 
 Select a commit, using **Older** or **Newer** to page through long histories, and choose **Restore commit**. Vesper first creates a verified backup and commits outstanding changes. It restores the selected tracked files in a new commit on the current branch, preserving later history.
 
-1. Enter an HTTPS or SSH repository URL, or an absolute path to a local bare repository, and select **Save remote**. This sets the workspace’s Git `origin`. Use a credential manager or SSH agent and establish trust in the host with Git beforehand. Pushes run without interactive prompts. Keep tokens and passwords out of the URL.
+1. Check the existing `origin` shown in Git history. If you need to set one, enter an HTTPS or SSH repository URL or an absolute path to a local bare repository and select **Save remote**. Use a credential manager or SSH agent and establish trust in the host with Git beforehand. Pushes run without interactive prompts. Keep tokens and passwords out of the URL.
 2. Choose **Push now** and confirm the destination for a single push. It commits local changes first and sends the current branch and its history. This can include private notes, images, configuration and previously deleted files.
 3. For automatic pushes turn on **Push every**, set a separate interval of at least one hour, then click **Apply** and approve the destination. Pushes are off by default. Approval is local to this computer and workspace. Changing the saved remote clears it. A copied configuration alone cannot authorize a push.
 
