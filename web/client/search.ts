@@ -1,9 +1,10 @@
 
 import {api,type Hit,type Query,type Report} from './api'
 import type {Shell} from './app'
-import {ask,box,button,el,icon,input,modal,notify,pressed,run,select,tip,tool} from './ui'
+import type {NoteEditor} from './editor'
+import {ask,box,button,el,fail,icon,input,modal,notify,pressed,run,select,tip,tool} from './ui'
 
-interface Transaction {id:string;paths:string[]}
+interface Transaction {id:string;steps:WeakMap<NoteEditor,number>}
 export class SearchPanel {
     node=box('vcol grow vsearch')
     private term=input('Search Markdown')
@@ -203,9 +204,20 @@ export class SearchPanel {
         if(keep&&this.node.isConnected&&!this.node.hidden)this.term.focus()
     }
     private async replaced(paths:string[]){
-        for(const t of this.shell.tabs.list)if(paths.includes(t.path))await this.shell.tabs.reload(t)
-        await this.refresh()
+        for(const t of this.shell.tabs.list)if(paths.includes(t.path))await this.shell.tabs.reload(t).catch(fail)
+        if(!this.node.hidden)await this.refresh()
+        else this.controls()
         this.shell.details()
+    }
+    // Preserve the boundary between a workspace transaction and unrelated
+    // edits in other tabs. Weak keys let evicted editors be collected.
+    private remember(id:string){
+        const steps=new WeakMap<NoteEditor,number>()
+        for(const t of this.shell.tabs.list){
+            const editor=t.loaded?.editor
+            if(editor)steps.set(editor,editor.undoDepth())
+        }
+        return {id,steps}
     }
     private async replace(all:boolean){
         if(!this.report||!this.lastQuery||!this.report.hits.length||this.shell.busy)return
@@ -216,10 +228,12 @@ export class SearchPanel {
         if(all&&count>1&&!await ask('Replace all matches?',`Change ${hits.length} matches in ${count} files?`,'Replace all'))return
         await this.shell.exclusive(async()=>{
             const out=await api.replace(q,this.replacement.value,all?undefined:selection,snapshot)
-            this.back.push({id:out.transaction,paths:out.paths})
-            this.back=this.back.slice(-20)
+            if(!out.paths.length){notify('No matches changed.');return}
             this.forward=[]
             await this.replaced(out.paths)
+            this.back.push(this.remember(out.transaction))
+            this.back=this.back.slice(-20)
+            this.controls()
         })
         if(!all&&this.report?.hits.length){
             const next=this.report.hits.findIndex(h=>h.path===selection.path&&h.offset>selection.offset)
@@ -230,6 +244,10 @@ export class SearchPanel {
     canUndo(redo:boolean){
         return !!(redo?this.forward:this.back).length
     }
+    useEditorHistory(editor:NoteEditor,redo:boolean){
+        const last=(redo?this.forward:this.back).at(-1)?.steps.get(editor)
+        return redo?last===undefined||editor.undoDepth()<last:editor.undoDepth()>(last??0)
+    }
     async undo(redo:boolean){
         const stack=redo?this.forward:this.back
         const current=stack.at(-1)
@@ -237,8 +255,9 @@ export class SearchPanel {
         await this.shell.exclusive(async()=>{
             const paths=await api.undo(current.id,redo)
             stack.pop()
-            ;(redo?this.back:this.forward).push(current)
             await this.replaced(paths)
+            ;(redo?this.back:this.forward).push(this.remember(current.id))
+            this.controls()
             notify((redo?'Redid':'Undid')+' replacement')
         })
     }
@@ -247,6 +266,7 @@ export class SearchPanel {
         this.report=undefined
         this.generation++
         clearTimeout(this.timer)
+        this.total.textContent='Enter text or filters'
         this.term.value=this.replacement.value=this.tags.value=this.include.value=this.exclude.value=''
         this.results.replaceChildren()
         this.controls()

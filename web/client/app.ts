@@ -549,7 +549,7 @@ export class Shell {
             if(!this.search.canUndo(redo))return
             e.preventDefault();e.stopPropagation()
             const editor=this.tabs.editor
-            if(editor&&(redo?editor.redo():editor.undo()))return
+            if(editor&&this.search.useEditorHistory(editor,redo)&&(redo?editor.redo():editor.undo()))return
             run(()=>this.search.undo(redo))
             return
         }
