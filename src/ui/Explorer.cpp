@@ -37,6 +37,7 @@ QString parentOf(const QString &path) {
 } // namespace
 
 Explorer::Explorer(QWidget *parent) : QFrame(parent) {
+    showExtensions = QSettings().value("showExtensions", true).toBool();
     setObjectName("side");
     setMinimumWidth(165);
     setMaximumWidth(540);
@@ -136,6 +137,7 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     progress->setObjectName("muted");
     searchLayout->addWidget(progress);
     results = new QListWidget;
+    results->setObjectName("searchResults");
     searchLayout->addWidget(results);
     stack->addWidget(searchPage);
     delay.setSingleShot(true);
@@ -163,6 +165,7 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
                                item->data(Qt::UserRole + 2).toString());
     };
     pins = new QListWidget;
+    pins->setObjectName("bookmarks");
     stack->addWidget(pins);
     for (auto *view : {results, pins}) {
         view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -215,7 +218,44 @@ Explorer::~Explorer() {
         finder->cancel();
 }
 
+QString Explorer::noteLabel(const QString &path, bool includeFolders) const {
+    auto label = includeFolders ? path : path.section('/', -1);
+    if (!showExtensions)
+        label.truncate(label.lastIndexOf('.'));
+    return label;
+}
+
+QString Explorer::hitLabel(const QString &path, const QString &snippet) const {
+    return snippet.isEmpty() ? noteLabel(path, true) : noteLabel(path) + " — " + snippet;
+}
+
+void Explorer::setShowExtensions(bool show) {
+    if (showExtensions == show)
+        return;
+    showExtensions = show;
+    // Change labels in place. The real path, selection, expansion state and
+    // search offsets stay intact, even while the search worker is running.
+    tree->setUpdatesEnabled(false);
+    for (const auto &name : std::as_const(index.notes))
+        if (auto *item = items.value(name))
+            item->setText(0, noteLabel(name));
+    tree->sortItems(0, reverse ? Qt::DescendingOrder : Qt::AscendingOrder);
+    tree->setUpdatesEnabled(true);
+    for (int i = 0; i < results->count(); ++i) {
+        auto *item = results->item(i);
+        item->setText(
+            hitLabel(item->data(Qt::UserRole).toString(), item->data(Qt::UserRole + 3).toString()));
+    }
+    for (int i = 0; i < pins->count(); ++i) {
+        auto *item = pins->item(i);
+        if (item->data(Qt::UserRole).isValid())
+            item->setText(noteLabel(item->data(Qt::UserRole).toString()));
+    }
+}
+
 void Explorer::setRoot(const QString &path) {
+    if (Vault::isBackupPath({}, path))
+        return;
     Diagnostics::log("Workspace", path);
     folder = path;
     selectedPath.clear();
@@ -254,7 +294,7 @@ void Explorer::renderTree() {
     auto add = [&](const QString &path, bool dir) {
         auto *parent = items.value(parentOf(path), tree->invisibleRootItem());
         auto *item = new QTreeWidgetItem;
-        item->setText(0, dir ? path.section('/', -1) : Vault::title(path));
+        item->setText(0, dir ? path.section('/', -1) : noteLabel(path));
         item->setToolTip(0, path);
         item->setData(0, Qt::UserRole, path);
         item->setData(0, Qt::UserRole + 1, dir);
@@ -277,8 +317,8 @@ void Explorer::renderTree() {
 void Explorer::reveal(const QString &path) {
     // A newly created folder may not have an item until the next scan.
     const QSignalBlocker blocker(tree);
-    selectedPath = path;
-    auto *item = items.value(Vault::relative(folder, path));
+    selectedPath = Vault::isBackupPath(folder, path) ? QString() : path;
+    auto *item = items.value(Vault::relative(folder, selectedPath));
     tree->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect);
     if (item)
         tree->scrollToItem(item);
@@ -331,10 +371,16 @@ void Explorer::relocate(const QString &from, const QString &to) {
     refresh();
 }
 void Explorer::renderBookmarks() {
+    // Old sessions may have pinned a recovery copy before _backups was reserved.
+    bookmarks.removeIf([this](const QString &name) {
+        const auto clean = QDir::cleanPath(name);
+        return !QDir::isRelativePath(clean) || clean.startsWith("../") || !Vault::isMarkdown(clean) ||
+               Vault::isBackupPath(folder, QDir(folder).filePath(clean));
+    });
     QSettings().setValue(key, bookmarks);
     pins->clear();
     for (const auto &name : bookmarks) {
-        auto *item = new QListWidgetItem(Ui::icon("bookmark", "#b299ff", 15), Vault::title(name), pins);
+        auto *item = new QListWidgetItem(Ui::icon("bookmark", "#b299ff", 15), noteLabel(name), pins);
         item->setData(Qt::UserRole, name);
         item->setToolTip(name);
     }
@@ -367,13 +413,14 @@ void Explorer::search() {
         const auto hit = finder->resultAt(n);
         auto *item = new QListWidgetItem(
             Ui::icon(hit.snippet.isEmpty() ? "file-text" : "text-search", "#999999", 15),
-            hit.snippet.isEmpty() ? hit.relative : Vault::title(hit.relative) + " — " + hit.snippet,
-            results);
+            hitLabel(hit.relative, hit.snippet), results);
         item->setToolTip(hit.relative + "\n" + hit.snippet);
         item->setData(Qt::UserRole, hit.relative);
         item->setData(Qt::UserRole + 1, hit.offset);
-        if (!hit.snippet.isEmpty())
+        if (!hit.snippet.isEmpty()) {
             item->setData(Qt::UserRole + 2, term);
+            item->setData(Qt::UserRole + 3, hit.snippet);
+        }
     });
     connect(finder, &QFutureWatcherBase::finished, this, [this] {
         auto count = results->count();

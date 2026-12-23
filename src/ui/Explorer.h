@@ -17,6 +17,7 @@ class Explorer : public QFrame {
     explicit Explorer(QWidget *parent = nullptr);
     ~Explorer() override;
     void setRoot(const QString &path);
+    void setShowExtensions(bool show);
     QString root() const { return folder; }
     const QStringList &notes() const { return index.notes; }
     void reveal(const QString &path);
@@ -38,6 +39,8 @@ class Explorer : public QFrame {
     void indexed();
 
   private:
+    QString noteLabel(const QString &path, bool includeFolders = false) const;
+    QString hitLabel(const QString &path, const QString &snippet) const;
     void renderTree();
     void search();
     void stopSearch();
@@ -58,4 +61,5 @@ class Explorer : public QFrame {
     QHash<QString, QTreeWidgetItem *> items;
     QString scanRoot;
     bool again = false, reverse = false;
+    bool showExtensions = true;
 };
