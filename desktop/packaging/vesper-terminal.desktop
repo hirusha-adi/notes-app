@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Vesper local terminal
+Exec=notes-app --terminal-uri %u
+Icon=vesper
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/vesper-notes;

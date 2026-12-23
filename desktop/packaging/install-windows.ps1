@@ -60,6 +60,29 @@ function Add-VesperShortcut([string]$exe) {
     }
 }
 
+function Register-VesperTerminal([string]$exe) {
+    $protocol = $null
+    $command = $null
+    try {
+        $protocol = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Software\Classes\vesper-notes")
+        $command = $protocol.CreateSubKey("shell\open\command")
+        $target = '"' + $exe + '" --terminal-uri "%1"'
+        $existing = $command.GetValue("")
+        if ($existing -and $existing -ne $target) {
+            Write-Warning "Leaving the existing vesper-notes protocol handler alone."
+            return
+        }
+        $command.SetValue("", $target)
+        $protocol.SetValue("", "URL:Vesper local terminal")
+        $protocol.SetValue("URL Protocol", "")
+    } catch {
+        Write-Warning "Could not register the vesper-notes protocol handler."
+    } finally {
+        if ($command) { $command.Dispose() }
+        if ($protocol) { $protocol.Dispose() }
+    }
+}
+
 if (!$env:LOCALAPPDATA) { throw "The current user's LOCALAPPDATA directory is unavailable." }
 $source = Split-Path -Parent $PSScriptRoot
 $destination = Join-Path (Join-Path $env:LOCALAPPDATA "Programs") "Vesper"
@@ -96,5 +119,6 @@ Install-VesperCommand (Join-Path $PSScriptRoot "notes.ps1") (Join-Path $commands
 [IO.File]::WriteAllText($marker, $source)
 Add-VesperUserPath $bin
 Add-VesperShortcut $exe
+Register-VesperTerminal $exe
 Write-Output "Installed $exe"
 Write-Output "Open a new terminal to run notes-app or notes from any directory."

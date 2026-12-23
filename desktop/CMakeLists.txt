@@ -35,7 +35,7 @@ if(WIN32)
 elseif(UNIX)
   # Keep non-system Qt kits discoverable after a per-user installation.
   set_property(TARGET vesper PROPERTY INSTALL_RPATH_USE_LINK_PATH TRUE)
-  install(FILES packaging/vesper.desktop DESTINATION share/applications)
+  install(FILES packaging/vesper.desktop packaging/vesper-terminal.desktop DESTINATION share/applications)
   install(FILES resources/vesper.svg DESTINATION share/icons/hicolor/scalable/apps)
 endif()
 install(TARGETS vesper RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

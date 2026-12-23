@@ -101,6 +101,8 @@ Without an argument, Vesper reopens the last workspace. On first launch it creat
 
 On Linux, Vesper checks `TERMINAL` first, then system launchers and common terminal emulators. To pick a specific terminal, set `TERMINAL` to its executable name or full path without arguments before starting Vesper. Windows opens a new Command Prompt console for local folders and uses Windows PowerShell for UNC network paths.
 
+**Open in terminal from the browser** requires `notes install` on the computer running the browser and a local workspace with the same folder name as the server copy. The installer registers the `vesper-notes://` handler for your user. Allow the browser to open Vesper, select a local workspace if prompted, then check the full local path before confirming. Vesper uses the most recently opened matching workspace or a unique match from previous sessions. Hidden folders, links and paths outside that workspace are rejected. The terminal runs on your computer and receives only a working directory. No shell runs on the web server.
+
 ### Tags
 
 Press **Ctrl+Alt+T**, use the tag icon above the editor or right-click a Markdown file and choose **Edit tags**. Enter one name or several separated by commas. Names can include Unicode letters, numbers, dots, hyphens, underscores, plus signs and slash-separated groups such as `project/atlas`. Press Enter to stage them, then **Done** to save. Click an existing tag to save and find other notes with it. **Remove** takes a tag off the current note. The dialog makes one undoable edit.

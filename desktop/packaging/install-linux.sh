@@ -38,13 +38,22 @@ done
 # Desktop sessions can have a different PATH from interactive shells. Escape
 # quoted Exec arguments for both the desktop entry and its command line.
 launcher=$(printf %s "$bin/notes-app" | sed 's/\\/\\\\\\\\/g; s/["$\x60]/\\\\&/g; s/%/%%/g')
-while IFS= read -r line; do
-    if [[ $line == Exec=* ]]; then
-        printf 'Exec="%s" %%f\n' "$launcher"
-    else
-        printf '%s\n' "$line"
-    fi
-done < "$stage/share/applications/vesper.desktop" > "$data/applications/vesper.desktop"
+for desktop in vesper.desktop vesper-terminal.desktop; do
+    while IFS= read -r line; do
+        if [[ $line == Exec=notes-app\ * ]]; then
+            printf 'Exec="%s" %s\n' "$launcher" "${line#Exec=notes-app }"
+        else
+            printf '%s\n' "$line"
+        fi
+    done < "$stage/share/applications/$desktop" > "$data/applications/$desktop"
+done
+if command -v update-desktop-database >/dev/null; then
+    update-desktop-database "$data/applications" || echo 'Could not refresh desktop entries.' >&2
+fi
+scheme=x-scheme-handler/vesper-notes
+if command -v xdg-mime >/dev/null && [[ -z $(xdg-mime query default "$scheme" || true) ]]; then
+    xdg-mime default vesper-terminal.desktop "$scheme" || echo 'Could not register terminal links.' >&2
+fi
 
 # A child process cannot update its parent shell. Set up future shells only
 # when needed, without accumulating duplicate entries on repeated installs.

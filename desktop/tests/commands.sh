@@ -35,8 +35,15 @@ notes-app --version
 test "$(grep -cx '# Vesper commands' "$HOME/.bashrc")" = 1
 desktop="$XDG_DATA_HOME/applications/vesper.desktop"
 grep -Fx "Exec=\"$HOME/.local/bin/notes-app\" %f" "$desktop"
+terminal="$XDG_DATA_HOME/applications/vesper-terminal.desktop"
+grep -Fx "Exec=\"$HOME/.local/bin/notes-app\" --terminal-uri %u" "$terminal"
+grep -Fx 'MimeType=x-scheme-handler/vesper-notes;' "$terminal"
+if notes-app --terminal-uri 'vesper-notes://terminal?workspace=Demo&folder=..'; then
+    echo 'An invalid terminal link was accepted.' >&2
+    exit 1
+fi
 if command -v desktop-file-validate >/dev/null; then
-    desktop-file-validate "$desktop"
+    desktop-file-validate "$desktop" "$terminal"
 fi
 if notes install unexpected || notes invalid; then
     echo 'The dispatcher accepted an invalid command.' >&2
