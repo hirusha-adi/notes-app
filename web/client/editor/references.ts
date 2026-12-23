@@ -73,3 +73,7 @@ export function imageElement(ref: Reference, src: string): HTMLImageElement {
   } else missing()
   return img
 }
+
+export function allowedLink(path: string) {
+  return !/^[\s/\\]|[\x00-\x1f]/.test(path) && (!/^[a-z][a-z\d+.-]*:/i.test(path) || /^(https?:\/\/|mailto:)/i.test(path))
+}

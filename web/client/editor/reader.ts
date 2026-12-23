@@ -1,7 +1,7 @@
 import MarkdownIt from "markdown-it"
 import DOMPurify from "dompurify"
 import hljs from "highlight.js/lib/common"
-import {imageElement, parseImage, localURL, type Reference, type Resolve} from "./references"
+import {allowedLink, imageElement, parseImage, localURL, type Reference, type Resolve} from "./references"
 
 const md = new MarkdownIt({
   html: false,
@@ -88,8 +88,4 @@ export function render(host: HTMLElement, text: string, resolve: Resolve) {
     pre.prepend(copy)
   }
   host.replaceChildren(fragment)
-}
-
-export function allowedLink(path: string) {
-  return !/^[\s/\\]|[\x00-\x1f]/.test(path) && (!/^[a-z][a-z\d+.-]*:/i.test(path) || /^(https?:\/\/|mailto:)/i.test(path))
 }

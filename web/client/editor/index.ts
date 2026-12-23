@@ -7,12 +7,11 @@ import {languages} from "@codemirror/language-data"
 import {commands} from "./commands"
 import {imageBlocks} from "./images"
 import {preview, styles} from "./preview"
-import {allowedLink, render} from "./reader"
-import {serializeImage} from "./references"
+import {allowedLink, serializeImage} from "./references"
 import "./editor.css"
 
 export interface EditorCallbacks {
-  change(text: string): void
+  change(): void
   image(file: File): Promise<string>
   url(path: string): string
   link(path: string): void
@@ -37,6 +36,8 @@ export class NoteEditor {
   private firstLine = 1
   private settings: Record<string, unknown> = {}
   private imports = Promise.resolve()
+  private renderId = 0
+  private pendingLine = 0
   private pending = new Set<Span>()
 
   constructor(host: HTMLElement, private readonly callbacks: EditorCallbacks) {
@@ -100,9 +101,8 @@ export class NoteEditor {
             span.from = update.changes.mapPos(span.from, -1)
             span.to = update.changes.mapPos(span.to, -1)
           }
-          const text = update.state.doc.toString()
-          if (this.mode === Read) this.renderRead(text)
-          this.callbacks.change(text)
+          if (this.mode === Read) void this.renderRead(update.state.doc.toString())
+          this.callbacks.change()
         }
         if (update.docChanged || update.selectionSet) this.cursor()
       })
@@ -149,27 +149,35 @@ export class NoteEditor {
     const scroll = source.scrollTop / Math.max(1, source.scrollHeight - source.clientHeight)
     this.mode = mode
     this.view.dispatch({effects: this.appearance.reconfigure(this.extensions())})
-    this.display()
-    if (mode === Read) this.reader.scrollTop = scroll * (this.reader.scrollHeight - this.reader.clientHeight)
+    this.display(scroll)
   }
 
-  private renderRead(text: string) {
-    try { render(this.reader, text, path => this.callbacks.url(path)) }
-    catch {
+  // Keep the Markdown renderer and syntax highlighting out of startup. A
+  // different mode, page or tab can supersede the request during a download.
+  private async renderRead(text: string, scroll = 0) {
+    const id = ++this.renderId
+    try {
+      const {render} = await import("./reader")
+      if (id !== this.renderId) return
+      render(this.reader, text, path => this.callbacks.url(path))
+      if (this.pendingLine) this.reveal(this.pendingLine)
+      else this.reader.scrollTop = scroll * (this.reader.scrollHeight - this.reader.clientHeight)
+    } catch {
+      if (id !== this.renderId) return
       this.reader.textContent = text
       this.callbacks.error("Could not render Markdown. Showing plain text.")
     }
   }
 
-  private display() {
+  private display(scroll = 0) {
+    ++this.renderId
+    this.pendingLine = 0
+    this.reader.replaceChildren()
     this.shell.dataset.mode = String(this.mode)
     this.view.dom.hidden = this.mode === Read
     this.reader.hidden = this.mode !== Read
-    if (this.mode === Read) this.renderRead(this.text())
-    else {
-      this.reader.replaceChildren()
-      this.view.requestMeasure()
-    }
+    if (this.mode === Read) void this.renderRead(this.text(), scroll)
+    else this.view.requestMeasure()
   }
 
   text() { return this.view.state.doc.toString() }
@@ -196,6 +204,7 @@ export class NoteEditor {
     const anchor = row.from + clamp(column, 0, row.length)
     const head = clamp(anchor + length, anchor, doc.length)
     if (this.mode === Read) {
+      this.pendingLine = this.reader.childNodes.length ? 0 : row.number
       let block: HTMLElement | undefined
       for (const node of this.reader.querySelectorAll<HTMLElement>("[data-line]")) {
         if (Number(node.dataset.line) > row.number) break
@@ -258,6 +267,7 @@ export class NoteEditor {
   finishImports() { return this.imports }
 
   destroy() {
+    ++this.renderId
     this.pending.clear()
     this.view.destroy()
     this.shell.remove()
