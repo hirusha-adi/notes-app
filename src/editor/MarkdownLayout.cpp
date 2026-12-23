@@ -73,10 +73,8 @@ void formatInline(Formats &formats, const QString &line, bool hide, int bodyPixe
             format.setForeground(theme.code);
         } else if (token.startsWith(u'#')) {
             left = right = 0;
-            auto tint = theme.accent;
-            tint.setAlpha(theme.light ? 25 : 40);
             format.setForeground(theme.link);
-            format.setBackground(tint);
+            format.setBackground(theme.surface);
         } else if (token.startsWith(u'[') || token.startsWith(u'!')) {
             QString target;
             if (token.startsWith(u"[[") && token.endsWith(u"]]")) {

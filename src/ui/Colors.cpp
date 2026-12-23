@@ -10,9 +10,9 @@ struct Scheme {
 // For each scheme the rows describe surfaces, typography and Markdown.
 const Scheme catalog[] = {
     {"iris", "Iris",
-     {"#1b1b23", "#20202b", "#17171f", "#2b2b38", "#323241", "#3e345d", "#343440",
-      "#dcdce6", "#f5f4fb", "#ababbf", "#86869f", "#b49afa", "#211536", "#bda4ff",
-      "#252530", "#ffb98f", "#c2bfd4", "#8ad9b2", "#8dbdfb", "#f0ae73", "#645228", "#fa999f", false}},
+     {"#1e1e1e", "#262626", "#191919", "#303030", "#353535", "#424242", "#393939",
+      "#dadada", "#f5f5f5", "#b3b3b3", "#969696", "#a78bfa", "#181818", "#b69bff",
+      "#292929", "#ffb98f", "#bfbfbf", "#8ad9b2", "#8dbdfb", "#f0ae73", "#645228", "#fa999f", false}},
     {"amoled", "AMOLED",
      {"#000000", "#000000", "#000000", "#101012", "#18181c", "#28203e", "#26262c",
       "#e7e7ed", "#ffffff", "#b2b2c2", "#8c8c9a", "#bc9dff", "#13072c", "#c4adff",
