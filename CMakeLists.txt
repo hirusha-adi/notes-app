@@ -32,6 +32,8 @@ if(WIN32)
   target_sources(vesper PRIVATE packaging/vesper.rc)
   target_include_directories(vesper PRIVATE packaging)
 elseif(UNIX)
+  # Keep non-system Qt kits discoverable after a per-user installation.
+  set_property(TARGET vesper PROPERTY INSTALL_RPATH_USE_LINK_PATH TRUE)
   install(FILES packaging/vesper.desktop DESTINATION share/applications)
   install(FILES resources/vesper.svg DESTINATION share/icons/hicolor/scalable/apps)
 endif()
