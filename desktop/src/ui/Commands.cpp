@@ -238,7 +238,9 @@ void Window::help() {
         "Ctrl+B / I / K     Bold, italic or link\n"
         "Ctrl+Enter     Toggle task\n"
         "Ctrl+click     Follow a link while editing\n\n"
-        "Paste or drop an image, then select the preview to change its size or alignment.");
+        "Paste or drop an image, then select the preview to change its size or alignment.\n\n"
+        "Settings → Backups keeps two days of hourly copies by default.\n"
+        "After enabling pushes or pushing once, use Pull in the toolbar to update a clean branch.");
 }
 
 void Window::editTags(const QString &path) {

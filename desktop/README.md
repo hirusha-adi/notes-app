@@ -164,14 +164,16 @@ Opening a clone and browsing **Settings → Git history** leaves the working fil
 
 ### Backups and recovery
 
-Click **Backups** in the sidebar or choose **Settings → Backups**. **Back up now** makes a manual copy. The default schedule keeps the latest **24 hourly backups**. You can disable it, choose an interval of 1–8,760 whole hours or keep 1–1,000 scheduled copies. The first automatic backup is due after one interval. Pruning runs after a successful scheduled backup. Manual copies and pre-restore safety copies remain until you explicitly delete them.
+Click **Backups** in the sidebar or choose **Settings → Backups**. **Back up now** makes a manual copy. By default Vesper takes a backup every hour and keeps scheduled copies for **two days**. Choose an interval of 1–8,760 whole hours and a **Keep for** period of 1–3,650 days, or disable the schedule. The first automatic backup is due after one interval.
+
+After each successful scheduled backup, Vesper removes scheduled copies older than the selected period. Each day means 24 hours, so the two-day default covers the preceding 48 hours even across daylight saving changes. Manual copies and pre-restore safety copies remain until you explicitly delete them. The workspace setting `backup/keepDays` replaces the old count setting `backup/keep`. Older workspaces use two days until you choose a different period.
 
 - Each copy in `_backups` contains ordinary files under `files/` and a SHA-256 integrity manifest. It includes notes, images, settings, hidden files, Git-ignored files and empty folders. Git metadata and the root `_backups` directory are excluded. Links, junctions and special files are skipped.
 - Select a backup and click **Verify**, **Restore** or **Delete**. Restore saves pending edits, checks the selected copy and verifies an independent safety copy before replacing workspace files. Files added since the selected backup leave the working folder. Git metadata stays in place. Open tabs reload from disk. To undo a restore, restore the **Before restore** copy.
 - To recover just one file, click **Open `_backups`** and copy it out of the appropriate `files/` folder. Leave the originals untouched. Unchanged files can share disk space between backups through hard links. These local copies share a disk with your notes. Keep a separate copy on another device for disk failure.
 - Allow room for staging and a full safety copy. Close other editors and Vesper windows using the same workspace before restoring. If power is lost during a restore, preserve any `.vesper-stage-*` directories and check the latest verified safety copy before resuming work.
 
-### Git history and push
+### Git history, push and pull
 
 Click **Git history** in the sidebar, open **Settings → Git history** or find **Git history and push** with **Ctrl+P**. In a clean clone, the first saved edit starts local commits on the checked-out branch. Vesper commits after about five idle seconds, checks for other changes about once a minute after the first commit and finishes pending commits when you leave. Use **Commit changes** for a custom message or turn automatic commits off. Vesper uses your Git identity if configured, with a local fallback.
 
@@ -184,6 +186,10 @@ Select a commit, using **Older** or **Newer** to page through long histories, an
 1. Check the existing `origin` shown in Git history. If you need to set one, enter an HTTPS or SSH repository URL or an absolute path to a local bare repository and select **Save remote**. Use a credential manager or SSH agent and establish trust in the host with Git beforehand. Pushes run without interactive prompts. Keep tokens and passwords out of the URL.
 2. Choose **Push now** and confirm the destination for a single push. It commits local changes first and sends the current branch and its history. This can include private notes, images, configuration and previously deleted files.
 3. For automatic pushes turn on **Push every**, set a separate interval of at least one hour, then click **Apply** and approve the destination. Pushes are off by default. Approval is local to this computer and workspace. Changing the saved remote clears it. A copied configuration alone cannot authorize a push.
+
+**Git history** shows the last successful manual or scheduled push from this workspace on this computer. This timestamp stays local. Approving a destination, attempting a failed push or pulling changes leaves it unchanged.
+
+**Pull** appears in the top toolbar when you enable scheduled pushes locally or after a successful push. It remains available after disabling the schedule if you have pushed before. Pull saves open notes, checks for a clean working tree and fetches the matching branch from the approved or previously used `origin`. It applies only fast-forward updates and reloads the file list and open notes. Commit or move local changes before pulling. If branches diverge or incoming files conflict with ignored files, resolve them in Git first.
 
 Both schedules run while the workspace is open. Overdue work catches up after reopening, once edits are saved and dialogs close. The history icon indicates failures. Vesper never force-pushes or automatically merges remote changes. Use Git to reconcile diverged branches. Vesper refuses pushes of branches containing previously tracked `_backups` history. Advanced Git configurations, nested repositories, custom local receiver hooks and linked worktrees may require the Git CLI.
 
