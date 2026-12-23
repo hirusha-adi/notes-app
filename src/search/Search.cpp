@@ -10,7 +10,6 @@
 
 #include <QFileInfo>
 #include <QRegularExpression>
-#include <algorithm>
 
 namespace Search {
 namespace {
@@ -52,7 +51,7 @@ class Glob {
                     result += file ? "[^/]*" : R"(\w*)";
                 }
             } else if (ch == '?') {
-                result += file ? "[^/]" : R"(\S)";
+                result += file ? "[^/]" : ".";
             } else if (ch == '[') {
                 result += characterClass();
             } else if (ch == '{') {
@@ -224,16 +223,9 @@ struct Plan {
             return;
 
         const bool glob = query.mode == Mode::Glob && hasMagic(query.text);
-        // QString's long-string case-insensitive search can miss surrogate
-        // pairs in the needle. PCRE handles those as Unicode scalars.
-        const bool scalarSearch =
-            !query.caseSensitive && std::any_of(query.text.cbegin(), query.text.cend(),
-                                                [](QChar ch) { return ch.isHighSurrogate(); });
-        if (!glob && query.mode != Mode::Regex && !query.wholeWord && !scalarSearch) {
-            literal = query.text;
-            sensitivity = query.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
-            return;
-        }
+        // Compile even a literal once. Qt's case-insensitive indexOf can
+        // miss non-BMP needles in long strings and scans the whole prefix.
+        requireLine = query.mode == Mode::Regex;
         QString body = query.text;
         bool whole = query.wholeWord;
         if (glob) {
@@ -241,6 +233,7 @@ struct Plan {
             const auto compiled = parser.compile();
             error = parser.error;
             whole |= parser.wordWildcard;
+            requireLine = parser.wordWildcard;
             body = compiled;
         } else if (query.mode != Mode::Regex) {
             body = Regex::escape(body);
@@ -252,8 +245,8 @@ struct Plan {
 
     Paths include, exclude;
     QStringList tags;
-    QString error, literal;
-    Qt::CaseSensitivity sensitivity = Qt::CaseInsensitive;
+    QString error;
+    bool requireLine = false;
     Regex expression;
 };
 } // namespace
@@ -286,6 +279,7 @@ bool matchesPath(const QString &relative, const QString &pattern) {
 namespace {
 constexpr int blockBytes = 128 * 1024;
 constexpr int overlap = 32 * 1024;
+constexpr int maxLine = 8 * 1024 * 1024;
 
 bool visible(const QString &relative) {
     if (!Vault::isMarkdown(relative) || QDir::isAbsolutePath(relative) || relative.contains('\\') ||
@@ -350,7 +344,7 @@ class Scanner {
         const auto initial = report.hits.size();
         QCryptographicHash digest(QCryptographicHash::Sha256);
         const auto size = file.size();
-        const bool filesOnly = plan.literal.isEmpty() && plan.expression.pattern().isEmpty();
+        const bool filesOnly = plan.expression.pattern().isEmpty();
         do {
             if (stop())
                 return false;
@@ -410,11 +404,6 @@ class Scanner {
     }
 
     bool next(QStringView line, qsizetype &at, qsizetype &end) {
-        if (!plan.literal.isEmpty()) {
-            at = line.indexOf(plan.literal, at, plan.sensitivity);
-            end = at + plan.literal.size();
-            return at >= 0;
-        }
         // The stateless decoder validated the complete UTF-16 buffer. Do
         // not revalidate an entire giant line for every individual match.
         const auto match = plan.expression.matchView(line, at, Regex::NormalMatch,
@@ -435,7 +424,28 @@ class Scanner {
     }
 
     bool batch(bool last) {
-        const auto bytes = last ? tail.size() : completeBytes(tail);
+        auto bytes = last ? tail.size() : completeBytes(tail);
+        if (plan.requireLine) {
+            // An arbitrary regex or a * glob can inspect an entire line.
+            // Never treat a buffer boundary as an end-of-line assertion.
+            if (bytes > maxLine) {
+                const auto prefix = QByteArrayView(tail).first(maxLine + 1);
+                if (!prefix.contains('\r') && !prefix.contains('\n')) {
+                    report.error =
+                        "A line exceeds 8 MiB. Try literal search or a shell pattern without *.";
+                    return false;
+                }
+            }
+            if (!last) {
+                // Only look for new separators, plus a previously deferred CR.
+                const auto added =
+                    QByteArrayView(tail).first(bytes).last(qMin<qsizetype>(bytes, blockBytes + 4));
+                const auto cut = qMax(added.lastIndexOf('\r'), added.lastIndexOf('\n'));
+                if (cut < 0)
+                    return true;
+                bytes -= added.size() - cut - 1;
+            }
+        }
         QStringDecoder decoder(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless |
                                                          QStringDecoder::Flag::ConvertInitialBom);
         const QString text = decoder(QByteArrayView(tail).first(bytes));
@@ -452,6 +462,12 @@ class Scanner {
             return disk;
         };
         qsizetype pos = 0;
+        qsizetype probe = 0, probeEnd;
+        // Reject an entire block in one pass on a literal or fixed-width
+        // shell search. Only matching blocks need per-line PCRE calls.
+        const bool candidate = plan.requireLine || next(view, probe, probeEnd);
+        if (!report.error.isEmpty())
+            return false;
         while (pos < text.size()) {
             qsizetype stopAt = pos;
             while (stopAt < view.size() && view[stopAt] != '\r' && view[stopAt] != '\n')
@@ -461,16 +477,12 @@ class Scanner {
             auto until =
                 partial ? boundary(line, qMax<qsizetype>(0, line.size() - overlap)) : line.size();
             qsizetype at = skip, end;
-            while (at < until && next(line, at, end) && at < until) {
+            while (candidate && at < until && next(line, at, end) && at < until) {
                 if (stop())
                     return false;
                 if (report.hits.size() == limit) {
                     report.truncated = true;
                     return true;
-                }
-                if (partial && end == line.size()) {
-                    report.error = "A match exceeds the search window. Use a shorter pattern.";
-                    return false;
                 }
                 Hit hit;
                 hit.path = path;
@@ -486,8 +498,8 @@ class Scanner {
             if (!report.error.isEmpty())
                 return false;
             if (partial) {
-                // Retain context for word boundaries, snippets and regex
-                // look-behind. Already reported matches cannot be revisited.
+                // Retain word boundaries and a little preceding snippet
+                // context. Already reported matches cannot be revisited.
                 until = qMax(until, skip);
                 const auto consumed = boundary(line, qMax<qsizetype>(0, until - 256));
                 skip = until - consumed;

@@ -167,6 +167,32 @@ class SearchTest : public QObject {
         QCOMPARE(run(dir.path(), {"long.md"}, q).hits.size(), 0);
     }
 
+    void completeLinePatterns() {
+        QTemporaryDir dir;
+        const QStringList names{"A.md"};
+        const QByteArray text = "start " + QByteArray(163840, 'x') + " end";
+        write(dir.filePath(names.first()), text + "\r\nnext line");
+        Query q;
+        q.mode = Mode::Regex;
+        q.text = "^start .* end$";
+        const auto exact = run(dir.path(), names, q);
+        QVERIFY2(exact.error.isEmpty(), qPrintable(exact.error));
+        QCOMPARE(exact.hits.size(), 1);
+        QCOMPARE(exact.hits.first().length, text.size());
+        q.text = "start(?!.*end)";
+        QVERIFY(run(dir.path(), names, q).hits.isEmpty());
+
+        write(dir.filePath(names.first()), "start " + QByteArray(9 * 1024 * 1024, 'a') + "best");
+        QVERIFY(!run(dir.path(), names, q).error.isEmpty());
+        q.mode = Mode::Glob;
+        q.text = "*est";
+        QVERIFY(!run(dir.path(), names, q).error.isEmpty());
+        q.text = "b?st";
+        const auto bounded = run(dir.path(), names, q);
+        QVERIFY2(bounded.error.isEmpty(), qPrintable(bounded.error));
+        QCOMPARE(matches(bounded), QStringList({"best"}));
+    }
+
     void boundedAndCancellable() {
         QTemporaryDir dir;
         const QByteArray full(1024 * 1024, 'a');
