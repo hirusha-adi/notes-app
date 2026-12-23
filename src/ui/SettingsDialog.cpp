@@ -198,6 +198,27 @@ class SchemeGrid final : public QWidget {
     QList<QBoxLayout *> rows;
 };
 
+// Long workspace paths must not dictate the minimum width of the dialog.
+class PathLabel final : public QLabel {
+  public:
+    explicit PathLabel(const QString &full) : QLabel(full), path(full) {
+        setTextFormat(Qt::PlainText);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        setObjectName("secondary");
+        setAccessibleName(full);
+        setToolTip(full);
+    }
+
+  protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QLabel::resizeEvent(event);
+        setText(fontMetrics().elidedText(path, Qt::ElideMiddle, contentsRect().width()));
+    }
+
+  private:
+    const QString path;
+};
+
 QLabel *label(const QString &text, const QString &name = {}) {
     auto *item = new QLabel(text);
     item->setTextFormat(Qt::PlainText);
@@ -281,27 +302,33 @@ SettingsDialog::SettingsDialog(Window *owner, int page)
     setWindowTitle("Settings");
     setObjectName("workspaceSettings");
     Ui::darkTitleBar(this);
-    resize(QSize(824, 606).boundedTo(screen()->availableGeometry().size() - QSize(36, 48)));
+    resize(QSize(848, 624).boundedTo(screen()->availableGeometry().size() - QSize(36, 48)));
     setMinimumSize(570, 390);
     refreshTheme();
     auto *outer = new QHBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(0);
-    auto *rail = new QFrame;
+    rail = new QFrame;
     rail->setObjectName("navigation");
-    rail->setFixedWidth(164);
+    rail->setFixedWidth(178);
     auto *nav = new QVBoxLayout(rail);
-    nav->setContentsMargins(12, 24, 12, 18);
+    nav->setContentsMargins(12, 24, 12, 16);
     nav->setSpacing(14);
     nav->addWidget(label("Settings", "sectionTitle"));
     auto *sections = new QListWidget;
     sections->setObjectName("sections");
+    sections->setAccessibleName("Settings sections");
     sections->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     sections->setIconSize(QSize(16, 16));
     nav->addWidget(sections, 1);
-    auto *name = label(QDir(owner->root).dirName(), "secondary");
-    name->setToolTip(owner->root);
-    nav->addWidget(name);
+    auto *scope = new QVBoxLayout;
+    scope->setContentsMargins(8, 0, 8, 0);
+    scope->setSpacing(4);
+    scope->addWidget(label("WORKSPACE", "category"));
+    auto *name = new PathLabel(QDir(owner->root).dirName());
+    name->setToolTip(QDir::toNativeSeparators(owner->root));
+    scope->addWidget(name);
+    nav->addLayout(scope);
     outer->addWidget(rail);
     auto *content = new QFrame;
     content->setObjectName("preferences");
@@ -310,6 +337,7 @@ SettingsDialog::SettingsDialog(Window *owner, int page)
     right->setContentsMargins(0, 0, 0, 0);
     right->setSpacing(0);
     pages = new QStackedWidget;
+    pages->setObjectName("settingsPages");
     right->addWidget(pages, 1);
     auto add = [&](QString icon, QString title, auto populate) {
         new QListWidgetItem(Ui::icon(icon), title, sections);
@@ -319,8 +347,8 @@ SettingsDialog::SettingsDialog(Window *owner, int page)
         auto *body = new QWidget;
         body->setObjectName("page");
         auto *layout = new QVBoxLayout(body);
-        layout->setContentsMargins(24, 20, 24, 14);
-        layout->setSpacing(12);
+        layout->setContentsMargins(24, 20, 24, 16);
+        layout->setSpacing(13);
         layout->addWidget(label(title, "pageTitle"));
         (this->*populate)(layout);
         scroll->setWidget(body);
@@ -335,16 +363,19 @@ SettingsDialog::SettingsDialog(Window *owner, int page)
     divider->setObjectName("divider");
     divider->setFixedHeight(1);
     right->addWidget(divider);
-    auto *bottom = new QHBoxLayout;
-    bottom->setContentsMargins(24, 12, 24, 12);
+    footer = new QHBoxLayout;
+    footer->setContentsMargins(24, 14, 24, 14);
+    footer->setSpacing(8);
     message = label({}, "feedback");
     message->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    bottom->addWidget(message, 1);
+    message->hide();
+    footer->addWidget(message, 1);
     buttons =
         new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply);
     buttons->button(QDialogButtonBox::Ok)->setText("Done");
-    bottom->addWidget(buttons);
-    right->addLayout(bottom);
+    buttons->button(QDialogButtonBox::Ok)->setDefault(true);
+    footer->addWidget(buttons);
+    right->addLayout(footer);
     connect(buttons, &QDialogButtonBox::accepted, this, &SettingsDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &SettingsDialog::reject);
     connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this] { apply(); });
@@ -359,15 +390,29 @@ SettingsDialog::SettingsDialog(Window *owner, int page)
         showMessage(owner->config.error(), true);
 }
 
+void SettingsDialog::resizeEvent(QResizeEvent *event) {
+    QDialog::resizeEvent(event);
+    const bool compact = event->size().width() < 700;
+    rail->setFixedWidth(compact ? 158 : 178);
+    footer->setDirection(compact ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+}
+
 void SettingsDialog::row(QVBoxLayout *layout, const QString &name, const QString &help,
                          QWidget *control) {
     auto *line = new QHBoxLayout;
     line->setSpacing(18);
     auto *description = new QVBoxLayout;
     description->setSpacing(3);
-    description->addWidget(label(name));
-    if (!help.isEmpty())
+    auto *title = label(name, "settingName");
+    title->setBuddy(control);
+    description->addWidget(title);
+    if (QDir::isAbsolutePath(help))
+        description->addWidget(new PathLabel(help));
+    else if (!help.isEmpty())
         description->addWidget(label(help, "secondary"));
+    if (!qobject_cast<QAbstractButton *>(control))
+        control->setAccessibleName(name);
+    control->setAccessibleDescription(help);
     line->addLayout(description, 1);
     line->addWidget(control);
     layout->addLayout(line);
@@ -403,6 +448,7 @@ QSpinBox *SettingsDialog::number(const QString &key, int first, int last, int fa
 void SettingsDialog::generalPage(QVBoxLayout *layout) {
     mode = new QComboBox;
     mode->setObjectName("defaultMode");
+    mode->setMinimumWidth(148);
     for (const auto &option : Window::viewOptions)
         mode->addItem(option.label, int(option.mode));
     mode->setCurrentIndex(mode->findData(int(NotePane::storedMode(window->defaultMode()))));
@@ -433,7 +479,7 @@ void SettingsDialog::editorPage(QVBoxLayout *layout) {
         toggle("editor/lineNumbers", true, "Line numbers"));
     textWidth = new QComboBox;
     textWidth->setObjectName("editor/textWidth");
-    textWidth->setAccessibleName("Text width");
+    textWidth->setMinimumWidth(148);
     textWidth->addItem("Full width", 0);
     for (int width : EditorPreferences::columnWidths)
         textWidth->addItem(QString("%1 px").arg(width), width);
@@ -447,18 +493,21 @@ void SettingsDialog::editorPage(QVBoxLayout *layout) {
 
 void SettingsDialog::appearancePage(QVBoxLayout *layout) {
     savedScheme = Ui::scheme();
-    layout->addWidget(
-        label("Choose a color scheme for this workspace. Changes preview immediately.", "secondary"));
+    layout->addWidget(label("Choose a color scheme to preview it across this workspace.", "secondary"));
     schemes = new QButtonGroup(this);
     schemes->setObjectName("appearance/scheme");
     layout->addWidget(new SchemeGrid(schemes));
     layout->addStretch();
-    connect(schemes, &QButtonGroup::idClicked, this, [this](int index) {
+    connect(schemes, &QButtonGroup::idToggled, this, [this](int index, bool checked) {
+        if (!checked)
+            return;
         const auto id = Ui::schemes().at(index);
         if (Ui::scheme() == id)
             return;
         window->previewScheme(id);
         refreshTheme();
+        if (!timeline.busy() && message->objectName() == "feedback")
+            message->hide();
     });
 }
 
@@ -466,6 +515,7 @@ void SettingsDialog::showMessage(const QString &text, bool error) {
     message->setObjectName(error ? "problem" : "feedback");
     message->style()->unpolish(message);
     message->style()->polish(message);
+    message->setVisible(!text.isEmpty());
     message->setToolTip(text);
     message->setText(text.size() <= 128 ? text : text.left(125) + "…");
 }
@@ -499,8 +549,8 @@ bool SettingsDialog::apply() {
     if (pushChanged)
         timeline.approvePush(enablePush ? origin : QString());
     pushChanged = false;
-    savedScheme = Ui::scheme();
     window->applyPreferences();
+    savedScheme = Ui::scheme();
     window->commitTimer.start();
     showMessage("Settings saved.");
     showSchedule();
@@ -515,7 +565,10 @@ void SettingsDialog::accept() {
 void SettingsDialog::reject() {
     if (timeline.recovering())
         return;
-    if (Ui::scheme() != savedScheme)
+    if (Ui::scheme() != savedScheme) {
         window->previewScheme(savedScheme);
+        schemes->button(Ui::schemes().indexOf(savedScheme))->setChecked(true);
+        refreshTheme();
+    }
     QDialog::reject();
 }

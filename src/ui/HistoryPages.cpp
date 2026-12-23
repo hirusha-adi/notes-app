@@ -45,6 +45,7 @@ QHBoxLayout *line(QVBoxLayout *layout) {
 QTreeWidget *table(const QString &name, const QStringList &headers, int stretch) {
     auto *tree = new QTreeWidget;
     tree->setObjectName(name);
+    tree->setAccessibleName(name == "commits" ? "Git commits" : "Workspace backups");
     tree->setHeaderLabels(headers);
     tree->setRootIsDecorated(false);
     tree->setUniformRowHeights(true);
@@ -104,12 +105,13 @@ void SettingsDialog::backupPage(QVBoxLayout *layout) {
     auto *options = line(layout);
     auto *hours = number("backup/hours", 1, 8760, 1, " h");
     auto *keep = number("backup/keep", 1, 1000, 24);
+    hours->setAccessibleName("Hours between backups");
+    keep->setAccessibleName("Number of scheduled backups to keep");
     options->addWidget(new QLabel("Every"));
     options->addWidget(hours);
     options->addSpacing(12);
     options->addWidget(new QLabel("Keep last"));
     options->addWidget(keep);
-    options->addWidget(new QLabel("scheduled copies"));
     options->addStretch();
     for (auto *spin : {hours, keep}) {
         connect(enabled, &QCheckBox::toggled, spin, &QSpinBox::setEnabled);
@@ -135,8 +137,8 @@ void SettingsDialog::backupPage(QVBoxLayout *layout) {
     bottom->addWidget(verify);
     bottom->addStretch();
     bottom->addWidget(remove);
-    layout->addWidget(hint("Includes notes, images and other workspace files. Manual and pre-restore "
-                           "copies stay until you delete them."));
+    layout->addWidget(hint("Retention applies to scheduled backups. Manual and pre-restore copies stay "
+                           "until you delete them."));
     connect(copies, &QTreeWidget::itemSelectionChanged, this, &SettingsDialog::updateActions);
     connect(backupNow, &QPushButton::clicked, this, [this] { run(History::Backup); });
     connect(browse, &QPushButton::clicked, this, [this] {
@@ -196,6 +198,7 @@ void SettingsDialog::gitPage(QVBoxLayout *layout) {
     auto *schedule = line(layout);
     auto *enabled = toggle("git/pushEnabled", false, "Scheduled Git push");
     auto *hours = number("git/pushHours", 1, 8760, 1, " h");
+    hours->setAccessibleName("Hours between Git pushes");
     schedule->addWidget(enabled);
     schedule->addWidget(new QLabel("Push every"));
     schedule->addWidget(hours);

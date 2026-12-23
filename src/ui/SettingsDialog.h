@@ -5,10 +5,12 @@
 
 class Window;
 class QAbstractButton;
+class QBoxLayout;
 class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QDialogButtonBox;
+class QFrame;
 class QLabel;
 class QLineEdit;
 class QSpinBox;
@@ -21,6 +23,9 @@ class SettingsDialog final : public QDialog {
     SettingsDialog(Window *owner, int page);
     void accept() override;
     void reject() override;
+
+  protected:
+    void resizeEvent(QResizeEvent *event) override;
 
   private:
     using History = WorkspaceHistory;
@@ -47,6 +52,8 @@ class SettingsDialog final : public QDialog {
     Window *window;
     History &timeline;
     QStackedWidget *pages;
+    QBoxLayout *footer;
+    QFrame *rail;
     QButtonGroup *schemes;
     QString savedScheme;
     QDialogButtonBox *buttons;
