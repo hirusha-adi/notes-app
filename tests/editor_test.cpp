@@ -1,0 +1,147 @@
+#include "editor/Editor.h"
+#include "editor/MarkdownLayout.h"
+#include <QApplication>
+#include <QClipboard>
+#include <QDropEvent>
+#include <QMimeData>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+class EditorTest : public QObject {
+    Q_OBJECT
+  private slots:
+    void formattingPreservesSource() {
+        Editor editor;
+        editor.resize(800, 500);
+        const QString body = "# Notes\n- [x] Task\n```js\nconst x = 1;\n```\nDone\n";
+        editor.setPlainText(body);
+        editor.show();
+        editor.grab();
+        QVERIFY(!editor.document()->begin().layout()->formats().empty());
+        auto code = editor.document()->findBlockByNumber(3);
+        QVERIFY(MarkdownLayout::data(code));
+        QVERIFY(MarkdownLayout::data(code)->code);
+        QVERIFY(code.layout()->formats().size() >= 3);
+        editor.setLivePreview(false);
+        editor.grab();
+        editor.setLivePreview(true);
+        editor.grab();
+        QCOMPARE(editor.toPlainText(), body);
+        QVERIFY(!editor.document()->isModified());
+        QVERIFY(!editor.document()->isUndoAvailable());
+    }
+
+    void listContinuation() {
+        Editor editor;
+        editor.setPlainText("- [x] Item");
+        editor.moveCursor(QTextCursor::End);
+        QTest::keyClick(&editor, Qt::Key_Return);
+        QCOMPARE(editor.toPlainText(), QString("- [x] Item\n- [ ] "));
+        QTest::keyClick(&editor, Qt::Key_Return);
+        QCOMPARE(editor.toPlainText(), QString("- [x] Item\n"));
+        editor.moveCursor(QTextCursor::Start);
+        QTest::keyClick(&editor, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), QString("- [ ] Item\n"));
+    }
+
+    void formattingCommands() {
+        Editor editor;
+        editor.setPlainText("text");
+        editor.selectAll();
+        QTest::keyClick(&editor, Qt::Key_B, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), QString("**text**"));
+        QCOMPARE(editor.textCursor().selectedText(), QString("text"));
+        QTest::keyClick(&editor, Qt::Key_B, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), QString("text"));
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), QString("**text**"));
+        editor.setPlainText("- first\n- second");
+        editor.selectAll();
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QCOMPARE(editor.toPlainText(), QString("    - first\n    - second"));
+        QTest::keyClick(&editor, Qt::Key_Backtab);
+        QCOMPARE(editor.toPlainText(), QString("- first\n- second"));
+    }
+
+    void checkboxAndLinks() {
+        Editor editor;
+        editor.resize(800, 500);
+        editor.setPlainText("Header\n- [ ] task\n[[Target|Alias]]\n[Docs](https://example.com)");
+        editor.show();
+        editor.grab();
+        auto row = [&editor](int n) {
+            QTextCursor cursor(editor.document()->findBlockByNumber(n));
+            return editor.cursorRect(cursor).center().y();
+        };
+        QTest::mouseClick(editor.viewport(), Qt::LeftButton, {}, QPoint(16, row(1)));
+        QCOMPARE(editor.document()->findBlockByNumber(1).text(), QString("- [x] task"));
+        QSignalSpy links(&editor, &Editor::linkActivated);
+        QTest::mouseClick(editor.viewport(), Qt::LeftButton, Qt::ControlModifier, QPoint(20, row(2)));
+        QCOMPARE(links.size(), 1);
+        QCOMPARE(links.takeFirst().at(0).toString(), QString("Target"));
+        QTest::mouseClick(editor.viewport(), Qt::LeftButton, Qt::ControlModifier, QPoint(20, row(3)));
+        QCOMPARE(links.size(), 1);
+        QCOMPARE(links.takeFirst().at(0).toString(), QString("https://example.com"));
+    }
+
+    void imagePasteResizeAndAlign() {
+        QTemporaryDir workspace;
+        QVERIFY(workspace.isValid());
+        Editor editor;
+        editor.resize(800, 500);
+        editor.setContext(workspace.path(), workspace.filePath("Note.md"));
+        editor.show();
+        QImage image(240, 120, QImage::Format_RGB32);
+        image.fill(QColor("#ec67af"));
+        QGuiApplication::clipboard()->setImage(image);
+        editor.paste();
+        QVERIFY(editor.hasPendingImports());
+        editor.finishImports();
+        QVERIFY(!editor.hasPendingImports());
+        QVERIFY2(editor.toPlainText().contains("](_images/"), qPrintable(editor.toPlainText()));
+        QVERIFY(editor.toPlainText().endsWith('\n'));
+        auto *viewport = editor.viewport();
+        QTRY_COMPARE(viewport->grab().toImage().pixelColor(100, 80), QColor("#ec67af"));
+        QTest::mouseClick(viewport, Qt::LeftButton, {}, QPoint(120, 80));
+        viewport->grab();
+        QTest::mouseClick(viewport, Qt::LeftButton, {}, QPoint(130, 42));
+        QVERIFY2(editor.toPlainText().contains("|center]"), qPrintable(editor.toPlainText()));
+        viewport->grab();
+        const int edge = viewport->width() / 2 + 119;
+        QTest::mousePress(viewport, Qt::LeftButton, {}, QPoint(edge, 80));
+        QTest::mouseMove(viewport, QPoint(edge - 60, 80));
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, QPoint(edge - 60, 80));
+        QVERIFY2(editor.toPlainText().contains("|180|center]"), qPrintable(editor.toPlainText()));
+        editor.undo();
+        QVERIFY(!editor.toPlainText().contains("|180|center]"));
+        editor.redo();
+        QVERIFY(editor.toPlainText().contains("|180|center]"));
+    }
+
+    void dropLocalImage() {
+        QTemporaryDir workspace;
+        QVERIFY(workspace.isValid());
+        Editor editor;
+        editor.resize(700, 500);
+        editor.setContext(workspace.path(), workspace.filePath("Note.md"));
+        editor.show();
+        QImage image(200, 100, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        const QString path = workspace.filePath("sky.png");
+        QVERIFY(image.save(path));
+        QMimeData data;
+        data.setUrls({QUrl::fromLocalFile(path)});
+        QDragEnterEvent drag(QPoint(10, 10), Qt::CopyAction, &data, Qt::LeftButton, {});
+        QApplication::sendEvent(editor.viewport(), &drag);
+        QVERIFY(drag.isAccepted());
+        QDropEvent drop({10, 10}, Qt::CopyAction, &data, Qt::LeftButton, {});
+        QApplication::sendEvent(editor.viewport(), &drop);
+        QVERIFY(drop.isAccepted());
+        editor.finishImports();
+        QVERIFY2(editor.toPlainText().contains("-sky.png)"), qPrintable(editor.toPlainText()));
+        QVERIFY(QFileInfo::exists(path));
+    }
+};
+QTEST_MAIN(EditorTest)
+#include "editor_test.moc"
