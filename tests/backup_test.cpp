@@ -144,6 +144,24 @@ class BackupTest : public QObject {
         QCOMPARE(list(root.path()).first().id, third.snapshot.id);
     }
 
+    void neverPropagatesArchiveHardLinksIntoNewBackups() {
+        QTemporaryDir root;
+        put(root.filePath("original.md"), "before");
+        const auto first = create(root.path(), Kind::Manual, 1);
+        QVERIFY2(first.error.isEmpty(), qPrintable(first.error));
+        const auto archived = folder(root, first.snapshot) + "/files/original.md";
+        const auto alias = root.filePath("alias.md");
+        std::error_code error;
+        fs::create_hard_link(QFileInfo(archived).filesystemFilePath(),
+                             QFileInfo(alias).filesystemFilePath(), error);
+        if (error)
+            QSKIP("Hard links are unavailable");
+        const auto next = create(root.path(), Kind::Manual, 1);
+        QVERIFY2(next.error.isEmpty(), qPrintable(next.error));
+        put(alias, "after");
+        QVERIFY(verify(root.path(), next.snapshot.id).error.isEmpty());
+    }
+
     void pruneOnlyManagedAutomaticCopies() {
         QTemporaryDir root;
         put(root.filePath("_backups/personal/file"), "private");

@@ -53,7 +53,7 @@ void check(const Cancel &cancelled) {
 
 namespace {
 constexpr auto readMode = QIODevice::ReadOnly | QIODevice::Unbuffered;
-bool openRegular(QFile &input, const Path &path) {
+bool openRegular(QFile &input, const Path &path, bool *linked = nullptr) {
 #ifdef Q_OS_WIN
     const auto handle = CreateFileW(
         path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
@@ -63,6 +63,8 @@ bool openRegular(QFile &input, const Path &path) {
     BY_HANDLE_FILE_INFORMATION info{};
     if (GetFileInformationByHandle(handle, &info) && GetFileType(handle) == FILE_TYPE_DISK &&
         !(info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) {
+        if (linked)
+            *linked = info.nNumberOfLinks > 1;
         const auto fd = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_RDONLY | _O_BINARY);
         if (fd >= 0) {
             if (input.open(fd, readMode, QFileDevice::AutoCloseHandle))
@@ -80,18 +82,24 @@ bool openRegular(QFile &input, const Path &path) {
         return false;
     struct stat info{};
     if (::fstat(fd, &info) == 0 && S_ISREG(info.st_mode) &&
-        input.open(fd, readMode, QFileDevice::AutoCloseHandle))
+        input.open(fd, readMode, QFileDevice::AutoCloseHandle)) {
+        if (linked)
+            *linked = info.st_nlink > 1;
         return true;
+    }
     ::close(fd);
     return false;
 #endif
 }
+
+struct SharedSource {};
 
 class Scanner {
   public:
     Scanner(bool workspace, const Cancel &cancelled) : workspace(workspace), cancelled(cancelled) {}
 
     Tree run(const Path &source, const Path &destination, const Path &previous) {
+        incremental = workspace && !destination.empty() && !previous.empty();
         visit(source, destination, previous, {});
         result.digest = hash.result();
         return std::move(result);
@@ -99,6 +107,7 @@ class Scanner {
 
   private:
     bool workspace;
+    bool incremental = false;
     const Cancel &cancelled;
     Tree result;
     QCryptographicHash hash{QCryptographicHash::Sha256};
@@ -140,8 +149,11 @@ class Scanner {
         if (size > uintmax_t(std::numeric_limits<qint64>::max() - result.bytes))
             throw Failure{"Workspace is too large to back up."};
         QFile input;
-        if (!openRegular(input, source))
+        bool linked = false;
+        if (!openRegular(input, source, &linked))
             throw Failure{"Cannot read " + display(source)};
+        if (linked && incremental)
+            throw SharedSource{};
 
         QCryptographicHash digest(QCryptographicHash::Sha256);
         if (!linkIfEqual(input, source, previous, destination, digest)) {
@@ -245,6 +257,13 @@ class Scanner {
 
 Tree scan(const Path &source, bool workspace, const Path &destination, const Path &previous,
           const Cancel &cancelled) {
-    return Scanner(workspace, cancelled).run(source, destination, previous);
+    try {
+        return Scanner(workspace, cancelled).run(source, destination, previous);
+    } catch (const SharedSource &) {
+        // A manually created live hard link may refer to an archive file under
+        // a different name. Restart this private stage without any shared files.
+        fs::remove_all(destination);
+        return Scanner(workspace, cancelled).run(source, destination, {});
+    }
 }
 } // namespace Backups::Detail
