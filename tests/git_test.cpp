@@ -77,6 +77,10 @@ class GitTest : public QObject {
         const auto latest = Git::inspect(root, 1);
         QCOMPARE(latest.commits.size(), 1);
         QCOMPARE(latest.commits.first().subject, "Révision #2");
+        const auto previous = Git::inspect(root, 1, 1);
+        QCOMPARE(previous.commits.size(), 1);
+        QCOMPARE(previous.commits.first().id, initial.commits.first().id);
+        QVERIFY(Git::inspect(root, 1, 2).commits.isEmpty());
         QCOMPARE(Git::inspect(root).commits.size(), 2);
         QVERIFY(Git::inspect(root, 0).commits.isEmpty());
         QVERIFY(!Git::commit(root, "  ").error.isEmpty());

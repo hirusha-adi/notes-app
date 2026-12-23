@@ -312,8 +312,8 @@ template <class F> Result execute(const QString &path, F action) {
 }
 } // namespace
 
-Result inspect(const QString &root, int limit) {
-    return execute(root, [limit](Repository &repo, Result &result) {
+Result inspect(const QString &root, int limit, int skip) {
+    return execute(root, [limit, skip](Repository &repo, Result &result) {
         if (!repo.initialized)
             return;
         result.initialized = true;
@@ -323,8 +323,8 @@ Result inspect(const QString &root, int limit) {
             result.origin = origin;
         if (limit <= 0 || repo.head().isEmpty())
             return;
-        const auto log =
-            repo.run({"log", "-z", "--format=%H%x00%ct%x00%s", "-n", QString::number(limit)});
+        const auto log = repo.run({"log", "-z", "--format=%H%x00%ct%x00%s", "-n", QString::number(limit),
+                                   "--skip=" + QString::number(qMax(0, skip))});
         const auto fields = log.split('\0');
         for (qsizetype i = 0; i + 2 < fields.size(); i += 3)
             result.commits.append({QString::fromLatin1(fields[i]),

@@ -22,7 +22,7 @@ struct Result {
     QList<Commit> commits;
 };
 
-Result inspect(const QString &root, int limit = 200);
+Result inspect(const QString &root, int limit = 200, int skip = 0);
 Result initialize(const QString &root);
 Result commit(const QString &root, const QString &subject);
 Result restore(const QString &root, const QString &id);
