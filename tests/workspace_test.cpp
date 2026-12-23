@@ -1,0 +1,171 @@
+#include "editor/Editor.h"
+#include "reader/Reader.h"
+#include "ui/Explorer.h"
+#include "ui/Theme.h"
+#include "ui/Window.h"
+#include "workspace/Vault.h"
+#include <QApplication>
+#include <QClipboard>
+#include <QInputDialog>
+#include <QSettings>
+#include <QTabBar>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QtConcurrentRun>
+
+namespace {
+void writeFile(const QString &file, const QByteArray &data) {
+    QFile f(file);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    QCOMPARE(f.write(data), data.size());
+}
+QByteArray contents(const QString &path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return f.readAll();
+}
+void answerDialog(const QString &answer) {
+    QTimer::singleShot(40, qApp, [answer] {
+        auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        dialog->setTextValue(answer);
+        dialog->accept();
+    });
+}
+} // namespace
+
+class WorkspaceTest : public QObject {
+    Q_OBJECT
+    QTemporaryDir sandbox;
+
+  private slots:
+    void initTestCase() {
+        QVERIFY(sandbox.isValid());
+        QCoreApplication::setOrganizationName("VesperTests");
+        QCoreApplication::setApplicationName("WorkspaceTests");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, sandbox.path());
+        Ui::applyTheme();
+    }
+    void search() {
+        QTemporaryDir vault;
+        QDir root(vault.path());
+        for (auto sub : {"_images", ".git", "Notes"})
+            QVERIFY(root.mkdir(sub));
+        writeFile(root.filePath("_images/file.md"), "ignore");
+        writeFile(root.filePath(".git/unrelated.md"), "ignore");
+        writeFile(root.filePath("Plain.txt"), "ignore");
+        writeFile(root.filePath("Notes/Story.MARKDOWN"), QByteArray(131070, 'a') + "choose the path");
+        auto index = Vault::scan(vault.path());
+        QCOMPARE(index.folders, QStringList{"Notes"});
+        QCOMPARE(index.notes, QStringList{"Notes/Story.MARKDOWN"});
+        const auto hits =
+            QtConcurrent::run(Vault::search, vault.path(), index.notes, QString("CHOOSE")).results();
+        QCOMPARE(hits.size(), 1);
+        QCOMPARE(hits.first().offset, 131070);
+        QVERIFY(!Vault::validName(".."));
+        QVERIFY(!Vault::validName("CON.md"));
+        QVERIFY(!Vault::validName("/a"));
+        QVERIFY(Vault::validName("Road map — 2"));
+    }
+    void editReadAndRestore() {
+        QTemporaryDir vault;
+        const auto path = vault.filePath("Welcome.md");
+        writeFile(path, "# Home\n\nA **first** note\n");
+        {
+            Window w(vault.path());
+            w.show();
+            QTRY_VERIFY(w.active());
+            auto *pane = w.active();
+            auto *edit = pane->editor();
+            edit->setFocus();
+            edit->moveCursor(QTextCursor::End);
+            edit->insertPlainText("changes\n");
+            QTRY_VERIFY_WITH_TIMEOUT(contents(path).endsWith("changes\n"), 3000);
+            QTest::keyClick(edit, Qt::Key_E, Qt::ControlModifier);
+            QCOMPARE(pane->mode(), NotePane::Read);
+            const auto *read = pane->findChild<Reader *>();
+            QVERIFY(read && read->isVisible() && read->isReadOnly());
+            QVERIFY(read->toPlainText().contains("A first note"));
+            QTest::keyClick(&w, Qt::Key_E, Qt::ControlModifier | Qt::ShiftModifier);
+            QCOMPARE(pane->mode(), NotePane::Source);
+            answerDialog("Ideas");
+            QTest::keyClick(edit, Qt::Key_N, Qt::ControlModifier);
+            QTRY_VERIFY(w.active() != pane);
+            QCOMPARE(w.active()->path(), vault.filePath("Ideas.md"));
+            w.active()->editor()->insertPlainText("A new idea\n");
+            w.explorer()->setBookmark(w.active()->path(), true);
+            w.activateWindow();
+            QTRY_VERIFY(w.isActiveWindow());
+            answerDialog("Ideas for tomorrow");
+            QTest::keyClick(&w, Qt::Key_F2);
+            QCOMPARE(w.active()->path(), vault.filePath("Ideas for tomorrow.md"));
+            QVERIFY(w.explorer()->bookmarked(w.active()->path()));
+            QCOMPARE(contents(w.active()->path()), "A new idea\n");
+            QVERIFY(w.close());
+        }
+        {
+            Window w(vault.path());
+            w.show();
+            QVERIFY(w.active());
+            QCOMPARE(w.findChild<QTabBar *>()->count(), 2);
+            QCOMPARE(w.active()->markdown(), "A new idea\n");
+            w.openNote(path);
+            QCOMPARE(w.active()->mode(), NotePane::Source);
+            writeFile(path, "Changed externally");
+            w.active()->checkExternal();
+            QCOMPARE(w.active()->markdown(), "Changed externally");
+            QVERIFY(w.close());
+        }
+    }
+    void paging() {
+        QTemporaryDir vault;
+        const auto path = vault.filePath("Big.md");
+        const auto blob = QByteArray("Hello, world.\n").repeated(80000);
+        writeFile(path, blob);
+        Window w(path);
+        w.show();
+        auto *pane = w.active();
+        QVERIFY(pane);
+        const auto first = pane->markdown();
+        pane->navigate(true);
+        QVERIFY(pane->start() > 0);
+        pane->editor()->insertPlainText("PAGE TWO\n");
+        pane->navigate(false);
+        QCOMPARE(pane->markdown(), first);
+        QCOMPARE(contents(path), blob.left(first.size()) + "PAGE TWO\n" + blob.mid(first.size()));
+        w.close();
+    }
+    void closeDuringImport() {
+        QTemporaryDir vault;
+        const auto path = vault.filePath("Note.md");
+        writeFile(path, "");
+        Window w(path);
+        w.show();
+        QImage image(100, 50, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        qApp->clipboard()->setImage(image);
+        w.active()->editor()->paste();
+        QVERIFY(w.close());
+        QVERIFY(contents(path).contains("](_images/"));
+        QCOMPARE(QDir(vault.filePath("_images")).entryList(QDir::Files).size(), 1);
+    }
+    void cache() {
+        QTemporaryDir vault;
+        for (int i = 0; i < 14; ++i)
+            writeFile(vault.filePath(QString("%1.md").arg(i)), "abcdefghijk");
+        Window w(vault.filePath("0.md"));
+        w.show();
+        w.active()->editor()->moveCursor(QTextCursor::End);
+        for (int i = 1; i < 14; ++i)
+            w.openNote(vault.filePath(QString("%1.md").arg(i)));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(w.findChildren<Editor *>().size(), 6);
+        w.openNote(vault.filePath("0.md"));
+        QCOMPARE(w.active()->editor()->textCursor().position(), 11);
+        QVERIFY(w.close());
+    }
+};
+QTEST_MAIN(WorkspaceTest)
+#include "workspace_test.moc"
