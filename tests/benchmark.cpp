@@ -8,6 +8,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextStream>
 #include <filesystem>
 
 namespace {
@@ -54,7 +55,7 @@ void memory() {
     if (status.open(QIODevice::ReadOnly))
         for (const auto &line : status.readAll().split('\n'))
             if (line.startsWith("VmRSS:") || line.startsWith("RssAnon:"))
-                qInfo().noquote() << line.simplified();
+                QTextStream(stdout) << line.simplified() << Qt::endl;
 #endif
 }
 double ms(const QElapsedTimer &timer) { return timer.nsecsElapsed() / 1000000.; }
@@ -71,7 +72,7 @@ int main(int argc, char **argv) {
     app.setOrganizationName("VesperTests");
     app.setApplicationName("VesperBenchmark");
     QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.filePath(".config"));
     Ui::applyTheme();
     Window w(temp.path());
     w.show();
@@ -81,7 +82,8 @@ int main(int argc, char **argv) {
         return 1;
     w.repaint();
     app.processEvents();
-    qInfo() << "Startup through indexed workspace + painted first page (ms)" << ms(t);
+    QTextStream(stdout) << "Startup through indexed workspace + painted first page (ms)  " << ms(t)
+                        << Qt::endl;
     memory();
     if (argc > 1)
         w.grab().save(app.arguments()[1]);
@@ -96,21 +98,22 @@ int main(int argc, char **argv) {
         samples << ms(t);
     }
     std::sort(samples.begin(), samples.end());
-    qInfo() << "Keystroke plus repaint median / p95 (ms)" << samples[50] << samples[94];
+    QTextStream(stdout) << "Keystroke plus repaint median / p95 (ms)  " << samples[50] << " / "
+                        << samples[94] << Qt::endl;
     t.restart();
     if (!pane->flush())
         return 1;
-    qInfo() << "Flush changed first page, atomic replacement (ms)" << ms(t);
+    QTextStream(stdout) << "Flush changed first page, atomic replacement (ms)  " << ms(t) << Qt::endl;
     t.restart();
     pane->navigate(true);
     app.processEvents();
     w.repaint();
-    qInfo() << "Navigate one section (ms)" << ms(t);
+    QTextStream(stdout) << "Navigate one section (ms)  " << ms(t) << Qt::endl;
     t.restart();
     pane->setMode(NotePane::Read);
     app.processEvents();
     w.repaint();
-    qInfo() << "Switch to reading view (ms)" << ms(t);
+    QTextStream(stdout) << "Switch to reading view (ms)  " << ms(t) << Qt::endl;
     memory();
     return w.close() ? 0 : 1;
 }
