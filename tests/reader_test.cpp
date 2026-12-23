@@ -1,5 +1,6 @@
 #include "reader/Reader.h"
 #include "ui/Colors.h"
+#include "ui/Theme.h"
 
 #include <QScopeGuard>
 #include <QScrollBar>
@@ -234,6 +235,39 @@ class ReaderTest : public QObject {
         }
     }
 
+    void imagePreviewAndPlaceholderFollowScheme() {
+        const auto original = Ui::scheme();
+        const auto restore = qScopeGuard([original] { Ui::selectScheme(original); });
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QImage fixture(160, 60, QImage::Format_RGB32);
+        fixture.fill(Qt::cyan);
+        const auto path = tmp.filePath("lake.png");
+        QVERIFY(fixture.save(path));
+        Reader view;
+        view.resize(700, 400);
+        view.show();
+        view.render(tmp.path(), tmp.filePath("test.md"),
+                    "![Preview|160|left](lake.png)\n\n![Missing](missing.png)");
+        const auto pixels = [&](QColor color) {
+            const auto image = view.viewport()->grab().toImage();
+            int count = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    count += image.pixelColor(x, y) == color;
+            return count;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(pixels(Qt::cyan) > 5000, 5000);
+        // Remove the backing file so re-decoding would lose the preview.
+        QVERIFY(QFile::remove(path));
+        for (const auto *id : {"parchment", "amoled"}) {
+            Ui::selectScheme(id);
+            view.applyPreferences();
+            QVERIFY(pixels(Qt::cyan) > 5000);
+            QVERIFY(pixels(Ui::colors().surface) > 5000);
+        }
+    }
+
     void noImplicitResources() {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());
@@ -276,6 +310,36 @@ class ReaderTest : public QObject {
         QCOMPARE(view.toPlainText(), token);
         view.render({}, {}, "Normal writing");
         QCOMPARE(view.wordWrapMode(), QTextOption::WrapAtWordBoundaryOrAnywhere);
+    }
+
+    // Exercise the actual desktop stylesheet last, since it installs a
+    // process-wide font and overrides the viewport's inherited palette.
+    void desktopPalette() {
+        const auto original = Ui::scheme();
+        const auto restore = qScopeGuard([original] { Ui::applyTheme(original); });
+        Ui::applyTheme("iris");
+        Reader view;
+        view.resize(860, 430);
+        view.show();
+        view.render({}, {}, QString("Line of regular text\n\n").repeated(100));
+        view.setTextCursor(view.document()->find("regular"));
+        auto *bar = view.verticalScrollBar();
+        bar->setValue(bar->maximum() / 2);
+        view.grab();
+        const int position = bar->value();
+        for (const auto *id : {"porcelain", "amoled", "harbor"}) {
+            Ui::applyTheme(id);
+            view.applyPreferences();
+            QCoreApplication::processEvents();
+            const auto &colors = Ui::colors();
+            const auto palette = view.viewport()->palette();
+            QCOMPARE(palette.color(QPalette::Base), colors.paper);
+            QCOMPARE(palette.color(QPalette::Text), colors.text);
+            QCOMPARE(palette.color(QPalette::Highlight), colors.selection);
+            QCOMPARE(palette.color(QPalette::HighlightedText), colors.heading);
+            QCOMPARE(view.textCursor().selectedText(), "regular");
+            QCOMPARE(bar->value(), position);
+        }
     }
 };
 

@@ -441,7 +441,11 @@ void Reader::applyPreferences(const QVariantMap &settings) {
     doc->setLayoutEnabled(false);
     if (recolor) {
         colorScheme = Ui::scheme();
-        setPalette(readingPalette(palette()));
+        const auto colors = readingPalette(palette());
+        setPalette(colors);
+        // Stylesheets can leave the viewport with its own copy of the old
+        // palette. QTextEdit paints regular text and selections from this one.
+        viewport()->setPalette(colors);
     }
     if (reflow) {
         textWidth = prefs.textWidth;
