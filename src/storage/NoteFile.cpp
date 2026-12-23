@@ -1,0 +1,149 @@
+#include "NoteFile.h"
+
+#include <QCryptographicHash>
+#include <QFile>
+#include <QFileInfo>
+#include <QStringConverter>
+
+#include <filesystem>
+
+namespace {
+constexpr qint64 page = NoteFile::PageBytes;
+constexpr QByteArrayView utf8Bom("\xef\xbb\xbf", 3);
+
+bool timestamp(const QFileInfo &file, qint64 &result) {
+    // QFileInfo's millisecond precision can miss a quick same-size edit.
+    std::error_code error;
+    const auto time = std::filesystem::last_write_time(file.filesystemFilePath(), error);
+    result = time.time_since_epoch().count();
+    return !error;
+}
+
+// Anchoring each page to a fixed multiple means a jump to an arbitrary
+// offset never needs to scan the preceding bytes, even in multi-GB notes.
+qint64 boundary(QFile &file, qint64 size, qint64 anchor) {
+    constexpr qint64 lookAhead = 16 * 1024;
+    if (anchor <= 0)
+        return 0;
+    if (size - anchor <= lookAhead)
+        return size;
+
+    // Include the previous byte so a line starting at anchor stays intact.
+    if (!file.seek(anchor - 1))
+        return -1;
+    const QByteArray bytes = file.read(lookAhead + 1);
+    if (bytes.size() != lookAhead + 1)
+        return -1;
+    for (int i = 0; i < lookAhead; ++i) {
+        if (bytes[i] == '\n' || (bytes[i] == '\r' && bytes[i + 1] != '\n'))
+            return anchor + i;
+    }
+    // One very long line. Avoid splitting a UTF-8 code point.
+    for (int i = 0; i < 4; ++i) {
+        if ((bytes[i + 1] & 0xc0) != 0x80)
+            return anchor + i;
+    }
+    return -1;
+}
+
+QString readError() {
+    return QStringLiteral("Unable to read the complete note. Check the file and reopen it.");
+}
+} // namespace
+
+bool NoteFile::changedOnDisk() const {
+    const QFileInfo file(path);
+    qint64 current;
+    return !timestamp(file, current) || current != modified || file.size() != size;
+}
+
+NoteFile NoteFile::load(const QString &path, qint64 offset) {
+    NoteFile note;
+    note.path = path;
+    const QFileInfo info(path);
+    if (!info.isFile() || !timestamp(info, note.modified)) {
+        note.error = QStringLiteral("Cannot find the note or read its metadata.");
+        return note;
+    }
+
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        note.error = file.errorString();
+        return note;
+    }
+
+    note.size = file.size();
+    offset = qBound<qint64>(0, offset, qMax<qint64>(0, note.size - 1));
+    qint64 anchor = offset / page * page;
+    note.start = boundary(file, note.size, anchor);
+    if (note.start > offset) {
+        // The requested byte precedes the first line break after anchor.
+        note.end = note.start;
+        note.start = boundary(file, note.size, anchor - page);
+    } else {
+        note.end = boundary(file, note.size, anchor + page);
+    }
+    note.readPage(file);
+    return note;
+}
+
+NoteFile NoteFile::adjacent(bool forward) const {
+    if (!error.isEmpty() || (forward ? end >= size : start == 0))
+        return *this;
+
+    NoteFile result = *this;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        result.error = file.errorString();
+        return result;
+    }
+    if (forward) {
+        if (end != start)
+            result.earlier.append(start);
+        result.start = end;
+        const qint64 next = ((end + page / 2) / page + 1) * page;
+        result.end = later.isEmpty() ? boundary(file, size, next) : result.later.takeLast();
+    } else {
+        if (end != start)
+            result.later.append(end);
+        result.end = start;
+        result.start = earlier.isEmpty() ? previous : result.earlier.takeLast();
+    }
+    result.readPage(file);
+    return result;
+}
+
+void NoteFile::readPage(QFile &file) {
+    previous = earlier.isEmpty() ? boundary(file, size, (start / page - 1) * page) : earlier.last();
+    if (previous < 0 || start < 0 || end < start || !file.seek(start)) {
+        error = readError();
+        return;
+    }
+    const QByteArray bytes = file.read(end - start);
+    if (bytes.size() != end - start || changedOnDisk()) {
+        error = readError();
+        return;
+    }
+
+    bom = start == 0 && bytes.startsWith(utf8Bom);
+    QStringDecoder decoder(QStringDecoder::Utf8,
+                           QStringDecoder::Flag::Stateless | QStringDecoder::Flag::ConvertInitialBom);
+    text = decoder(QByteArrayView(bytes).sliced(bom ? utf8Bom.size() : 0));
+    if (decoder.hasError() || text.contains(QChar::Null)) {
+        error = QStringLiteral("Only UTF-8 text notes can be opened. The file was left untouched.");
+        text.clear();
+        return;
+    }
+    digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+
+    lineEnding = QStringLiteral("\n");
+    if (text.contains('\r')) {
+        if (text.contains(QStringLiteral("\r\n"))) {
+            lineEnding = QStringLiteral("\r\n");
+            text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        } else if (!text.contains('\n')) {
+            lineEnding = QStringLiteral("\r");
+        }
+        text.replace('\r', '\n');
+    }
+}
