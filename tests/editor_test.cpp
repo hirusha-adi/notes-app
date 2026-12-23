@@ -69,6 +69,69 @@ class EditorTest : public QObject {
         QCOMPARE(editor.toPlainText(), body + '\n');
     }
 
+    void markdownOnlyLineNumbers() {
+        Editor editor;
+        editor.resize(390, 480);
+        const QString text = QString("wrapped words ").repeated(12) + "\n\nLast line";
+        editor.setPlainText(text);
+        editor.show();
+        editor.grab();
+        const QRect original = editor.viewport()->geometry();
+        editor.setEditingMode(EditingMode::MarkdownOnly);
+        editor.grab();
+        auto *gutter = editor.findChild<QWidget *>("lineNumbers");
+        QVERIFY(gutter && gutter->isVisible());
+        QCOMPARE(gutter->geometry().topRight() + QPoint(1, 0), editor.viewport()->geometry().topLeft());
+        QCOMPARE(gutter->height(), editor.viewport()->height());
+
+        // Compare with the gutter background, excluding its right-hand rule.
+        auto numbered = [&](QTextCursor cursor) {
+            const auto pixels = gutter->grab().toImage().scaled(gutter->size());
+            const auto area = editor.cursorRect(cursor);
+            for (int y = qMax(0, area.top()); y <= qMin(area.bottom(), pixels.height() - 1); ++y)
+                for (int x = 1; x < pixels.width() - 3; ++x)
+                    if (pixels.pixel(x, y) != pixels.pixel(0, 0))
+                        return true;
+            return false;
+        };
+        auto block = editor.document()->begin();
+        QVERIFY(block.layout()->lineCount() > 1);
+        QTextCursor cursor(block);
+        QVERIFY(numbered(cursor));
+        cursor.setPosition(block.layout()->lineAt(1).textStart() + 1);
+        QVERIFY(!numbered(cursor));
+        QVERIFY(numbered(QTextCursor(block.next()))); // Empty line.
+        QVERIFY(numbered(QTextCursor(block.next().next())));
+
+        const int small = gutter->width();
+        editor.setFirstLineNumber(1000000);
+        QVERIFY(gutter->width() > small);
+        editor.setFirstLineNumber(0); // Still counting the preceding section.
+        QVERIFY(!numbered(QTextCursor(block)));
+        editor.setFirstLineNumber(1);
+        QCOMPARE(gutter->width(), small);
+        QCOMPARE(editor.toPlainText(), text);
+        QVERIFY(!editor.document()->isModified());
+        editor.setEditingMode(EditingMode::Source);
+        QVERIFY(!gutter->isVisible());
+        QCOMPARE(editor.viewport()->geometry(), original);
+        editor.setEditingMode(EditingMode::Live);
+        QVERIFY(!gutter->isVisible());
+        editor.setEditingMode(EditingMode::MarkdownOnly);
+        QVERIFY(gutter->isVisible());
+
+        editor.setPlainText(QString("line\n").repeated(98));
+        QCOMPARE(gutter->width(), small);
+        editor.moveCursor(QTextCursor::End);
+        QTest::keyClick(&editor, Qt::Key_Return);
+        QVERIFY(gutter->width() > small);
+        editor.centerCursor();
+        editor.grab();
+        QVERIFY(numbered(editor.textCursor()));
+        editor.undo();
+        QCOMPARE(gutter->width(), small);
+    }
+
     void largeNotesStayLazy() {
         Editor editor;
         editor.resize(800, 500);
