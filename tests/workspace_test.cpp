@@ -11,6 +11,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QSlider>
 #include <QTabBar>
 #include <QTemporaryDir>
@@ -375,6 +376,79 @@ class WorkspaceTest : public QObject {
         QTRY_VERIFY_WITH_TIMEOUT(second, 3000);
         QVERIFY(w.close());
         QCOMPARE(contents(path), "first + second");
+    }
+
+    void markdownOnlyPageNumbers() {
+        QTemporaryDir vault;
+        const auto path = vault.filePath("Sections.md");
+        constexpr int rows = NoteFile::PageBytes / 128;
+        writeFile(path, (QByteArray(126, 'x') + "\r\n").repeated(2 * rows + 512));
+        NotePane pane(vault.path(), path);
+        QVERIFY(pane.load());
+        pane.setMode(NotePane::MarkdownOnly);
+        auto *edit = pane.editor();
+        QCOMPARE(edit->firstLineNumber(), 1);
+        pane.navigate(true);
+        QCOMPARE(edit->firstLineNumber(), rows + 1);
+        edit->insertPlainText("added\n\n");
+        pane.navigate(true);
+        QCOMPARE(edit->firstLineNumber(), 2 * rows + 3);
+        pane.navigate(false);
+        QCOMPARE(edit->firstLineNumber(), rows + 1);
+
+        // A section boundary in the middle of a line doesn't advance its number.
+        edit->selectAll();
+        edit->insertPlainText("No final newline");
+        pane.navigate(true);
+        QCOMPARE(edit->firstLineNumber(), rows + 1);
+        pane.navigate(false);
+        QCOMPARE(pane.markdown(), "No final newline");
+        QCOMPARE(edit->firstLineNumber(), rows + 1);
+        pane.navigate(false);
+        QCOMPARE(edit->firstLineNumber(), 1);
+    }
+
+    void markdownOnlyRestoredPageNumbers() {
+        QTemporaryDir vault;
+        const auto path = vault.filePath("Sections.md");
+        constexpr int rows = NoteFile::PageBytes / 128;
+        writeFile(path, (QByteArray(126, 'x') + "\r\n").repeated(2 * rows + 512));
+        {
+            Window w(path);
+            auto *pane = w.active();
+            QVERIFY(pane);
+            QVERIFY(pane->load(2 * NoteFile::PageBytes));
+            auto *edit = pane->editor();
+            QSignalSpy changes(edit, &Editor::textChanged);
+            pane->setMode(NotePane::MarkdownOnly);
+            QTRY_COMPARE(edit->firstLineNumber(), 2 * rows + 1);
+            pane->setMode(NotePane::Source);
+            pane->setMode(NotePane::MarkdownOnly);
+            QCOMPARE(edit->firstLineNumber(), 2 * rows + 1);
+            QCOMPARE(changes.count(), 0);
+            QVERIFY(!pane->dirty());
+            QVERIFY(w.close());
+        }
+        {
+            Window w(vault.path());
+            auto *pane = w.active();
+            QVERIFY(pane);
+            QCOMPARE(pane->mode(), NotePane::MarkdownOnly);
+            QCOMPARE(pane->start(), 2 * NoteFile::PageBytes);
+            auto *edit = pane->editor();
+            QTRY_COMPARE(edit->firstLineNumber(), 2 * rows + 1);
+
+            // Replace two pending counts before the first finishes on the UI thread.
+            QVERIFY(pane->load(NoteFile::PageBytes));
+            QVERIFY(pane->load(2 * NoteFile::PageBytes));
+            edit->insertPlainText("local\n");
+            QVERIFY(pane->flush());
+            QTRY_COMPARE(edit->firstLineNumber(), 2 * rows + 1);
+            writeFile(path, (QByteArray(254, 'y') + "\r\n").repeated(rows + 256));
+            pane->checkExternal();
+            QTRY_COMPARE(edit->firstLineNumber(), rows + 1);
+            QVERIFY(w.close());
+        }
     }
 
     void paging() {
