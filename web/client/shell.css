@@ -93,6 +93,7 @@ select.vf{cursor:pointer}
 .vstatus .vb.problem{color:var(--danger)}
 .veditor{position:relative;isolation:isolate;display:flex;flex-direction:column;overflow:hidden;font-size:16px}
 .vstarter{display:grid;place-content:center;text-align:center;margin:auto;gap:12px;color:var(--muted)}
+.choose-workspace :is(.vsidebar,.vstrip,.vheader,.vstatus,.ready),.vesper:not(.choose-workspace) .welcome{display:none}
 .vstarter img{margin:auto;width:52px}
 .vstarter h2{font-size:23px;color:var(--heading);margin:4px auto 7px}
 .vdetails{padding:8px}

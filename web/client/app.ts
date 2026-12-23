@@ -77,23 +77,30 @@ export class Shell {
             tool('file-search','Find a note  Ctrl+O',()=>this.switcher(),'hide-small'),
             tool('square-terminal','Command palette  Ctrl+P',()=>this.commands()),dropdown,this.rightButton)
         const logo=el('img');logo.src='/vesper.svg';logo.alt=''
-        this.starter.append(logo,el('h2','','Vesper'),button('New note',()=>this.newItem(),'primary','plus'),
-            button('Find a note',()=>this.switcher(),'','file-search'),button('Open workspace',()=>this.workspaces(),'','folder-open'))
+        this.starter.append(logo,el('h2','','Vesper'),button('New note',()=>this.newItem(),'primary ready','plus'),
+            button('Find a note',()=>this.switcher(),'ready','file-search'),button('Open workspace',()=>this.workspaces(),'','folder-open'),
+            button('New workspace',()=>this.newWorkspace(),'welcome','folder-plus'),button('Sign out',()=>this.signOut(),'welcome','arrow-right'))
         this.documents.append(this.starter)
         this.outline.append(this.detailList)
         this.aside.append(this.outline,this.search.node)
         attachSplitter(this.aside,false,()=>this.persist())
         const center=box('vpage',top,this.header,this.documents,this.status)
         this.node.append(this.explorer.node,center,this.aside)
+        this.node.classList.add('choose-workspace')
         this.host.replaceChildren(this.node)
         this.aside.hidden=true
-        const spaces=await api.workspaces()
-        const last=stored('last')
-        if(spaces.length)await this.switchWorkspace(spaces.includes(last)?last:spaces[0])
-        else await this.newWorkspace()
+        try{
+            const spaces=await api.workspaces()
+            const last=stored('last')
+            if(spaces.length)await this.switchWorkspace(spaces.includes(last)?last:spaces[0])
+            else await this.newWorkspace()
+        }catch(error){
+            // A broken repository must leave the other workspaces accessible.
+            fail(error)
+        }
         document.addEventListener('keydown',e=>this.key(e),true)
         document.addEventListener('pointerdown',e=>{
-            if(!narrow()||!center.contains(e.target as Node))return
+            if(!this.workspace||!narrow()||!center.contains(e.target as Node))return
             if(!this.explorer.node.hidden||!this.aside.hidden){
                 this.left(false);this.right('off')
                 e.preventDefault()
@@ -144,6 +151,7 @@ export class Shell {
             const ws=await api.open(name)
             setWorkspace(ws.name)
             this.workspace=ws
+            this.node.classList.remove('choose-workspace')
             remember('last',ws.name)
             applyTheme(ws.settings['appearance/scheme'])
             this.tabs.reset()
@@ -251,20 +259,9 @@ export class Shell {
         await this.tabs.open(path)
     }
     async jump(hit:Hit){
-        if(narrow())this.left(false)
+        if(narrow()){this.left(false);this.right('off')}
         if(!await this.tabs.open(hit.path))return
-        if(!hit.line&&!hit.snippet)return
-        const editor=this.tabs.editable()
-        if(!editor)return
-        let {line,column}=hit
-        if(!line){
-            const text=editor.text()
-            const prefix=new TextDecoder().decode(new TextEncoder().encode(text).subarray(0,hit.offset))
-            line=1
-            for(const c of prefix)if(c==='\n')line++
-            column=prefix.length-prefix.lastIndexOf('\n')-1
-        }
-        editor.reveal(line,column,hit.characters)
+        if(hit.line||hit.snippet)await this.tabs.reveal(hit)
     }
     async newItem(folder=false,parent=this.explorer.parent){
         const label=folder?'New folder':'New note'
@@ -481,6 +478,9 @@ export class Shell {
         const d=modal('Keyboard shortcuts','shortcuts')
         const list=box('scroll')
         for(const [name,,,key] of this.shortcuts())if(key)list.append(box('vrow',el('span','grow',name),el('kbd','',key)))
+        for(const [name,key] of [['Bold','Ctrl+B'],['Italic','Ctrl+I'],['Link','Ctrl+K'],['Strikethrough','Ctrl+Shift+X'],
+            ['Toggle task','Ctrl+Enter'],['Indent / outdent','Tab / Shift+Tab'],['Undo / redo','Ctrl+Z / Ctrl+Shift+Z']])
+            list.append(box('vrow',el('span','grow',name),el('kbd','',key)))
         d.append(el('h2','','Keyboard shortcuts'),box('explain','Browsers reserve some shortcuts. Use the command palette for any unavailable action.'),list,button('Done',()=>d.close(),'primary'))
         d.showModal()
     }
@@ -520,6 +520,8 @@ export class Shell {
             ['Toggle right sidebar','panel-right',()=>this.right('toggle'),'Ctrl+Shift+\\'],
             ['Back','arrow-left',()=>this.tabs.step(-1),'Alt+Left'],
             ['Forward','arrow-right',()=>this.tabs.step(1),'Alt+Right'],
+            ['Previous section','arrow-left',()=>this.tabs.adjacent(false),'Ctrl+Alt+Left'],
+            ['Next section','arrow-right',()=>this.tabs.adjacent(true),'Ctrl+Alt+Right'],
             ['Close tab','x',()=>this.tabs.close(),'Ctrl+W'],
             ['Next tab','arrow-right',()=>this.next(1),'Ctrl+Tab'],
             ['Previous tab','arrow-left',()=>this.next(-1),'Ctrl+Shift+Tab'],

@@ -73,6 +73,7 @@ export async function editTags(s:Shell,path:string){
     if(!path)return
     if(path!==s.tabs.path)await s.open(path)
     await s.tabs.flush()
+    await s.tabs.section(0)
     const session=s.tabs.current?.loaded
     if(!session||path!==s.tabs.path)return
     const original=session.saved
@@ -116,6 +117,7 @@ export async function editTags(s:Shell,path:string){
                 window.clearTimeout(session.timer)
                 session.saved=note
                 session.dirty=false
+                s.tabs.updateSection()
                 s.update()
             }
             d.close()
