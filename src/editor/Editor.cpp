@@ -202,7 +202,7 @@ void Editor::paintEvent(QPaintEvent *event) {
             } else if (style->marker == MarkdownBlock::Rule) {
                 painter.fillRect(QRectF(margin, cy, area.width(), 1), QColor("#424242"));
             } else {
-                const QRect box(x, cy - 7, 14, 14);
+                const QRect box(qMax(1, x), cy - 7, 14, 14);
                 tasks.append({box.adjusted(-3, -3, 3, 3), block.blockNumber()});
                 const bool checked = style->marker == MarkdownBlock::Done;
                 painter.setPen(QPen(checked ? accent : QColor("#aaa7b0"), 1.5));
@@ -254,7 +254,7 @@ void Editor::mouseMoveEvent(QMouseEvent *event) {
         if (drag.vertical && qAbs(delta.y()) > qAbs(delta.x()))
             change =
                 qRound(drag.vertical * delta.y() * qreal(drag.initial.width()) / drag.initial.height());
-        drag.width = qBound(8, drag.initial.width() + change, qMax(8, viewport()->width() - 20));
+        drag.width = qBound(8, drag.initial.width() + change, qMax(8, viewport()->width()));
         viewport()->update();
         return;
     }
@@ -266,8 +266,7 @@ void Editor::mouseMoveEvent(QMouseEvent *event) {
             }
             for (const auto &image : visibleImages) {
                 if (image.rect.adjusted(-6, -6, 6, 6).contains(point)) {
-                    const bool handle = qAbs(image.rect.left() - point.x()) <= 6 ||
-                                        qAbs(image.rect.right() - point.x()) <= 6;
+                    const bool handle = onImageEdge(image.rect, point.x());
                     const bool top = qAbs(image.rect.top() - point.y()) <= 6;
                     const bool bottom = qAbs(image.rect.bottom() - point.y()) <= 6;
                     if (handle && (top || bottom)) {

@@ -63,6 +63,8 @@ class Editor final : public QPlainTextEdit {
     void applyImports();
     void requestPreview(const Images::Reference &ref);
     QSize imageSize(const Images::Reference &ref) const;
+    int imageHandleX(int edge) const;
+    bool onImageEdge(const QRect &rect, int x) const;
     void paintImage(QPainter &painter, const QTextBlock &block, QRectF area);
     bool imagePressed(QPoint point);
     void changeImage(int width, Qt::Alignment alignment);

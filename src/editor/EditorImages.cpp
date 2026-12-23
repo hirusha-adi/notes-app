@@ -66,13 +66,22 @@ void Editor::requestPreview(const Images::Reference &ref) {
 }
 
 QSize Editor::imageSize(const Images::Reference &ref) const {
-    const int available = qMax(1, viewport()->width() - 20);
+    const int available = qMax(1, viewport()->width());
     const auto original = imageDimensions.value(ref.url);
     if (original.isEmpty())
         return {available, 32};
     const int width = qMin(available, ref.width > 0 ? ref.width : original.width());
     const int height = qMax(160, viewport()->height() - 48);
     return original.scaled(width, height, Qt::KeepAspectRatio).expandedTo({1, 1});
+}
+
+int Editor::imageHandleX(int edge) const {
+    // Keep the full drag target visible even for a flush or full-width image.
+    return qBound(6, edge, qMax(6, viewport()->width() - 6));
+}
+
+bool Editor::onImageEdge(const QRect &rect, int x) const {
+    return qAbs(imageHandleX(rect.left()) - x) <= 6 || qAbs(imageHandleX(rect.right()) - x) <= 6;
 }
 
 void Editor::paintImage(QPainter &painter, const QTextBlock &block, QRectF area) {
@@ -116,7 +125,7 @@ void Editor::paintImage(QPainter &painter, const QTextBlock &block, QRectF area)
     painter.setPen(QPen(QColor("#26232e"), 1));
     painter.setBrush(accent);
     for (auto point : {rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight()})
-        painter.drawRoundedRect(QRect(point.x() - 5, point.y() - 5, 10, 10), 2, 2);
+        painter.drawRoundedRect(QRect(imageHandleX(point.x()) - 5, point.y() - 5, 10, 10), 2, 2);
 
     const int x =
         qBound(6, rect.center().x() - toolbarWidth / 2, qMax(6, viewport()->width() - toolbarWidth - 6));
@@ -145,7 +154,7 @@ bool Editor::imagePressed(QPoint point) {
         if (!rect.adjusted(-6, -6, 6, 6).contains(point))
             continue;
         selectedImage = QTextCursor(document()->findBlockByNumber(image.block));
-        if (qAbs(rect.left() - point.x()) <= 6 || qAbs(rect.right() - point.x()) <= 6) {
+        if (onImageEdge(rect, point.x())) {
             const int vertical = qAbs(rect.top() - point.y()) <= 6      ? -1
                                  : qAbs(rect.bottom() - point.y()) <= 6 ? 1
                                                                         : 0;
