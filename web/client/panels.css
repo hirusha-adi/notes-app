@@ -1,0 +1,63 @@
+
+.vsearch .vtop{padding-left:16px}
+.vsearch .findform{padding:5px 12px 0}
+.vsearch .toolbar{gap:3px;color:var(--muted);font-size:12px}
+.vsearch .vrow{gap:3px}
+.vsearch label{cursor:pointer}
+.vsearch input[type=checkbox]{width:16px;height:16px}
+.vsearch .redo .vi{transform:scaleX(-1)}
+.vsearch .flat{padding:4px 6px;gap:3px}
+.vsearch .vresults{padding:0 8px 12px}
+.vresults .vb.flat{line-height:23px;gap:7px}
+.vresults .vb small{margin:0;width:32px;text-align:right;font-size:12px}
+.vresults .vb mark{background:var(--highlight);color:var(--heading)}
+.vresults .group{font-weight:590;padding:10px 6px 5px;border-top:1px solid var(--border)}
+.vmodal .problem{color:var(--danger);overflow-wrap:anywhere}
+.vmodal .problem:empty{display:none}
+.vmodal.vsettings{padding:0;width:min(848px,95vw);height:min(624px,92dvh);background:var(--paper);overflow:hidden}
+.vsettings[open]{flex-direction:row;gap:0}
+.vsettings .sidenav{width:198px;flex-shrink:0;background:var(--sidebar);padding:28px 13px;gap:5px;border-right:1px solid var(--border)}
+.vsettings .sidenav .caption{font-size:11px;font-weight:620;letter-spacing:.9px;color:var(--muted);padding:0 10px;margin-bottom:15px}
+.vsettings .sidenav .vb{height:37px;gap:10px}
+.vsettings .settings-page{padding:22px 28px 16px;gap:10px}
+.vsettings .settings-page>div:first-child .vt{margin-left:auto}
+.vsettings .settings-body{padding-right:6px}
+.vsettings .settings-body>*{flex-shrink:0}
+.vsettings .setting{justify-content:space-between;gap:15px;padding:11px 0 14px;border-bottom:1px solid var(--border)}
+.vsettings .setting strong{font-weight:560;font-size:14px}
+.vsettings .setting .explain{font-size:12px;margin-top:4px}
+.vsettings .setting .vf{width:150px;background:var(--surface)}
+.vsettings .setting input[type=number]{width:95px}
+.vsettings .setting .toggle{appearance:none;width:36px;height:21px;cursor:pointer;background:var(--border);border-radius:12px;margin:3px 0;position:relative;flex:none}
+.vsettings .setting .toggle:checked{background:var(--accent)}
+.vsettings .toggle:after{content:'';position:absolute;width:15px;height:15px;top:3px;left:3px;border-radius:50%;background:var(--text)}
+.vsettings .toggle:checked:after{transform:translateX(15px);background:var(--onAccent)}
+.vsettings .dialog-footer{border-top:1px solid var(--border);padding-top:13px}
+.vsettings .dialog-footer .vb{padding-inline:17px}
+.vsettings .dialog-footer .explain{overflow:auto;max-height:60px;font-size:12px}
+.vsettings .versions{height:138px;background:var(--sidebar);padding:6px;border:1px solid var(--border);border-radius:7px}
+.vsettings .versions .vb{width:100%}
+.schemes{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-top:4px}
+.schemes .scheme{display:grid;grid-template-columns:1fr;gap:6px;padding:7px 8px;min-width:0;background:transparent;border:2px solid var(--border);text-align:left}
+.schemes .scheme[aria-pressed=true]{border-color:var(--accent)}
+.schemes .scheme:not([aria-pressed=true]) .vrow .vi{visibility:hidden}
+.vsettings .scheme-preview{height:88px;display:grid;grid-template-columns:20% 1fr;grid-template-rows:22px 1fr;border:1px solid var(--border);border-radius:5px;overflow:hidden;background:var(--paper)}
+.sample-strip{background:var(--chrome);grid-column:2;grid-row:1;padding:4px 7px}
+.sample-tab{width:47%;height:14px;border-radius:3px;background:var(--surface);border:1px solid var(--border)}
+.sample-side{grid-column:1;grid-row:1/3;background:var(--sidebar);display:flex;flex-direction:column;gap:7px;align-items:center;padding-top:13px;color:var(--accent)}
+.sample-note{padding:5px 11px;color:var(--heading);font-size:15px}
+.sample-line{background:var(--muted);width:86%;height:4px;border-radius:1px;margin-top:6px}
+.sample-line.link{width:55%;background:var(--link)}
+.shortcuts .vrow{padding:6px 3px;border-bottom:1px solid var(--border)}
+.shortcuts kbd{font:inherit;color:var(--muted)}
+@media(max-width:700px){
+ .vmodal.vsettings[open]{flex-direction:column}
+ .vsettings .sidenav{flex-direction:row;width:100%;overflow:auto;padding:8px;gap:0}
+ .vsettings .sidenav .caption,.vsettings .sidenav .vi{display:none}
+ .vsettings .settings-page{padding:12px}
+ .vsettings .setting .vf{max-width:119px}
+ .vsettings .versions .vb small{font-size:10px}
+ .vsettings .dialog-footer{flex-wrap:wrap}
+ .vsettings .dialog-footer .explain:not(:empty){min-width:100%}
+}
+
