@@ -1,0 +1,59 @@
+#pragma once
+
+#include "history/WorkspaceHistory.h"
+#include <QDialog>
+
+class Window;
+class QAbstractButton;
+class QCheckBox;
+class QComboBox;
+class QDialogButtonBox;
+class QLabel;
+class QLineEdit;
+class QSpinBox;
+class QStackedWidget;
+class QTreeWidget;
+class QVBoxLayout;
+
+class SettingsDialog final : public QDialog {
+  public:
+    SettingsDialog(Window *owner, int page);
+    void accept() override;
+    void reject() override;
+
+  private:
+    using History = WorkspaceHistory;
+    enum Page { General, Editor, Backups, Git };
+    void generalPage(QVBoxLayout *layout);
+    void editorPage(QVBoxLayout *layout);
+    void backupPage(QVBoxLayout *layout);
+    void gitPage(QVBoxLayout *layout);
+    QCheckBox *toggle(const QString &key, bool fallback, const QString &title);
+    QSpinBox *number(const QString &key, int first, int last, int fallback, const QString &suffix = {});
+    void row(QVBoxLayout *layout, const QString &name, const QString &help, QWidget *control);
+    bool apply();
+    void showMessage(const QString &text, bool error = false);
+    void refresh();
+    void updateActions();
+    void complete(History::Action job, const History::Outcome &result);
+    void run(History::Action action, const QString &input = {});
+    bool confirm(const QString &title, const QString &question, const QString &action);
+    void restore(bool git);
+    void showSchedule();
+
+    Window *window;
+    History &timeline;
+    QStackedWidget *pages;
+    QDialogButtonBox *buttons;
+    QLabel *message;
+    QComboBox *mode;
+    QMap<QString, QCheckBox *> switches;
+    QMap<QString, QSpinBox *> numbers;
+    QTreeWidget *copies, *commits;
+    QPushButton *backupNow, *browse, *verify, *remove, *restoreCopy;
+    QPushButton *initialize, *commit, *restoreGit, *setRemote, *push;
+    QLineEdit *remote;
+    QLabel *gitSummary, *backupDue, *pushDue;
+    QString origin;
+    bool gitLoaded = false, pushChanged = false;
+};
