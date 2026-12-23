@@ -122,6 +122,28 @@ class WorkspaceTest : public QObject {
             QVERIFY(w.close());
         }
     }
+    void visibleTabs() {
+        QTemporaryDir vault;
+        const auto first = vault.filePath("One.md");
+        const auto second = vault.filePath("Two.md");
+        writeFile(first, "1");
+        writeFile(second, "2");
+        Window w(first);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.openNote(second);
+        auto *tabs = w.findChild<QTabBar *>();
+        QCoreApplication::processEvents();
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(tabs->currentIndex(), 1);
+        QVERIFY2(tabs->tabRect(0).left() >= 0,
+                 qPrintable(QString("Left edge %1").arg(tabs->tabRect(0).left())));
+        QVERIFY(tabs->tabRect(1).right() < tabs->width());
+        QTest::mouseClick(tabs, Qt::LeftButton, {}, tabs->tabRect(0).center());
+        QCOMPARE(w.active()->path(), first);
+        QVERIFY(w.close());
+    }
+
     void externalConflict() {
         QTemporaryDir vault;
         const auto path = vault.filePath("Unsaved.md");
