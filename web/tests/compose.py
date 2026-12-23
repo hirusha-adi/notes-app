@@ -1,4 +1,5 @@
 """Start the built image with disposable mounts and login, then test a credential rotation."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import subprocess
 import tempfile
 import urllib.error
 import urllib.request
+from urllib.parse import urlencode
 
 if os.getuid() != 1000:
     raise SystemExit("Run this fixture as UID 1000 to match the production Compose service.")
@@ -62,12 +64,21 @@ with tempfile.TemporaryDirectory() as temp:
         request('create', **note)
         rev = request('read', **note)['revision']
         request('save', **note, text='From Docker', revision=rev)
+        png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+        headers = {'Origin': url, 'Cookie': cookie, 'X-Vesper': token, 'Content-Type': 'application/octet-stream'}
+        endpoint = url + '/api/image?'
+        upload = urllib.request.Request(endpoint + urlencode(dict(note, name='map.png')), png, headers)
+        with urllib.request.urlopen(upload, timeout=15) as response:
+            ref = json.load(response)
+        download = urllib.request.Request(endpoint + urlencode(dict(note, ref=ref)), headers=headers)
+        with urllib.request.urlopen(download, timeout=15) as response:
+            assert response.read() == png
         request('action', workspace=workspace, action='commit', argument='Test persistence')
         request('action', workspace=workspace, action='backup')
         assert request('history', workspace=workspace)['copies']
         assert (data / workspace / 'Test.md').read_text() == 'From Docker'
         assert (data / workspace / '.git').is_dir()
-        print('UID 1000 container, mounted checkout, commit and backup OK')
+        print('UID 1000 container, mounted checkout, image, commit and backup OK')
         url = launch('new fixture')
         request('workspaces', 401)
         request('login', 401, username='demo', password=password)

@@ -4,6 +4,8 @@ Vesper is a personal Markdown notebook for Linux, Windows and the browser. The n
 
 ![Vesper desktop with a workspace open](desktop/docs/preview.png)
 
+[Browser editor](web/docs/preview.png) · [Sign in](web/docs/login.png) · [Git on a phone](web/docs/mobile-git.png)
+
 ## Use one repository at home and away
 
 Keep a separate clone of the **same branch** on your computer and on the server. Open the repository root in each client. A fresh clone with a supported `origin` immediately shows **Pull** in the top bar. There is no need to push first or enable a schedule.
@@ -14,7 +16,7 @@ Keep a separate clone of the **same branch** on your computer and on the server.
 
 If starting from scratch, create a desktop workspace, create an empty private GitHub repository, set its HTTPS or SSH URL under **Git history → Save remote**, then push from desktop. Clone that repository on the server. Avoid independently creating two repositories with different initial commits.
 
-Pull requires a clean working tree and performs a fast-forward only. If either copy has outstanding edits, commit or move them first. If both copies have independent commits, use Git to reconcile the branches in one clone, push, then pull on the other device. Vesper will never force-push or discard a conflicting browser edit. An existing dirty clone initially pauses automatic commits and scheduled pushes for review.
+Pull requires a clean working tree and performs a fast-forward only. If either copy has outstanding edits, commit or move them first. If both copies have independent commits, use Git to reconcile the branches in one clone, push, then pull on the other device. Vesper will never force-push or discard a conflicting browser edit. An existing dirty clone initially pauses automatic commits and scheduled pushes for review. The server checks again on restart. Once Vesper has committed in a workspace, it also checks for external changes once a minute while automatic commits are enabled.
 
 Both clients preserve the checked-out branch and use Git's ignore rules. A commit includes non-ignored new files, staged and unstaged changes, and deletions across the workspace. Review private files before the first push. Vesper protects `_backups/` from new commits and refuses to push a branch whose history already contains that folder.
 
