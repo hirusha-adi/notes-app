@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QTextBrowser>
+#include <QVariantMap>
 
 class ReaderImages;
 
@@ -8,6 +9,7 @@ class Reader final : public QTextBrowser {
     Q_OBJECT
   public:
     explicit Reader(QWidget *parent = nullptr);
+    void applyPreferences(const QVariantMap &settings = {});
     void clear();
     void render(const QString &root, const QString &note, const QString &markdown);
 
@@ -20,5 +22,7 @@ class Reader final : public QTextBrowser {
     void resizeEvent(QResizeEvent *event) override;
 
   private:
+    void updateMargins();
     ReaderImages *images;
+    bool readableWidth = true;
 };

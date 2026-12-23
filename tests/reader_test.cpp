@@ -1,5 +1,6 @@
 #include "reader/Reader.h"
 
+#include <QScrollBar>
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QTextList>
@@ -49,6 +50,58 @@ class ReaderTest : public QObject {
         QVERIFY(view.textCursor().hasSelection());
         QTest::keyClicks(&view, "cannot edit");
         QCOMPARE(view.toPlainText(), before);
+    }
+
+    void reflowKeepsPositionAndSelection() {
+        Reader view;
+        view.resize(1260, 520);
+        QString text = "# Heading\n\nTake [[Notes|this link]] and `inline code`.\n\n";
+        for (int i = 1; i <= 200; ++i)
+            text += QString("Paragraph %1. ").arg(i) + QString("longer sentence ").repeated(12) + "\n\n";
+        view.render({}, {}, text);
+        view.show();
+        view.grab();
+        auto *doc = view.document();
+        auto *scroll = view.verticalScrollBar();
+        const auto before = view.toPlainText();
+        auto selection = doc->find("Paragraph 91.");
+        view.setTextCursor(selection);
+        scroll->setValue(scroll->maximum() / 2);
+        QCoreApplication::processEvents();
+        const auto anchor = view.cursorForPosition({0, 0});
+        const auto y = view.cursorRect(anchor).top();
+        const int column = view.viewport()->width();
+        QVERIFY(scroll->value() > 0);
+        QSignalSpy changes(&view, &QTextEdit::textChanged);
+        view.applyPreferences(
+            {{"editor/fontSize", 22}, {"editor/readableWidth", false}, {"editor/tabWidth", 2}});
+        QCoreApplication::processEvents();
+        QCOMPARE(view.font().pixelSize(), 22);
+        QCOMPARE(doc->defaultFont().pixelSize(), 22);
+        QCOMPARE(doc->find("Heading").charFormat().intProperty(QTextFormat::FontPixelSize), 41);
+        QCOMPARE(doc->find("inline code").charFormat().intProperty(QTextFormat::FontPixelSize), 21);
+        QCOMPARE(view.tabStopDistance(), QFontMetricsF(view.font()).horizontalAdvance(' ') * 2);
+        QVERIFY(view.viewport()->width() > column);
+        QCOMPARE(doc->find("this link").charFormat().anchorHref(), "Notes");
+        QCOMPARE(view.textCursor().selectedText(), "Paragraph 91.");
+        QCOMPARE(view.textCursor().anchor(), selection.anchor());
+        QCOMPARE(view.textCursor().position(), selection.position());
+        QCOMPARE(before, view.toPlainText());
+        QCOMPARE(changes.count(), 0);
+        QVERIFY(!doc->isModified());
+        QVERIFY(!doc->isUndoAvailable());
+        QVERIFY(qAbs(view.cursorRect(anchor).top() - y) < 3);
+
+        scroll->setValue(scroll->maximum());
+        view.applyPreferences();
+        QCoreApplication::processEvents();
+        QCOMPARE(view.viewport()->width(), column);
+        QCOMPARE(scroll->value(), scroll->maximum());
+        QCOMPARE(doc->find("Heading").charFormat().intProperty(QTextFormat::FontPixelSize), 30);
+        view.applyPreferences({{"editor/fontSize", 12}});
+        view.render({}, {}, "# Title\n\nNew document");
+        QCOMPARE(doc->find("Title").charFormat().intProperty(QTextFormat::FontPixelSize), 23);
+        QCOMPARE(scroll->value(), 0);
     }
 
     void localImageLayout() {
