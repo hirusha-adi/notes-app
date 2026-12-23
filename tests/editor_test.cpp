@@ -480,7 +480,7 @@ class EditorTest : public QObject {
             auto *viewport = editor.viewport();
             const auto pixels = viewport->grab().toImage().scaled(viewport->size());
             const auto &c = Ui::colors();
-            QCOMPARE(viewport->x(), 0);
+            QCOMPARE(viewport->x(), EditorPreferences::sideMargin(editor.width(), 0));
             QCOMPARE(viewport->palette().color(QPalette::Base), c.paper);
             QCOMPARE(viewport->palette().color(QPalette::Highlight), c.selection);
             QCOMPARE(viewport->palette().color(QPalette::Text), c.text);
