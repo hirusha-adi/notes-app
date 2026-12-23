@@ -1,0 +1,227 @@
+#include "Editor.h"
+#include "MarkdownLayout.h"
+
+#include <QApplication>
+#include <QKeyEvent>
+#include <QPainter>
+#include <QScrollBar>
+
+Editor::Editor(QWidget *parent) : QPlainTextEdit(parent) {
+    auto *doc = new QTextDocument(this);
+    markdown = new MarkdownLayout(doc);
+    doc->setDocumentLayout(markdown);
+    setDocument(doc);
+    markdown->imageSize = [this](const Images::Reference &ref) { return imageSize(ref); };
+
+    auto body = font();
+    body.setPixelSize(16);
+    setFont(body);
+    setTabStopDistance(QFontMetricsF(body).horizontalAdvance(' ') * 4);
+    setFrameShape(QFrame::NoFrame);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setCenterOnScroll(true);
+    setPlaceholderText(tr("Start writing…"));
+    setAccessibleName(tr("Markdown editor"));
+    viewport()->setMouseTracking(true);
+    doc->setDocumentMargin(10);
+    connect(this, &QPlainTextEdit::cursorPositionChanged, this, &Editor::updateActiveBlock);
+    // Qt sometimes scrolls only the newly exposed strip. Changes to Markdown can
+    // influence blocks farther down the viewport (e.g. a closing code fence).
+    connect(doc, &QTextDocument::contentsChange, this, [this] { viewport()->update(); });
+}
+
+void Editor::resizeEvent(QResizeEvent *event) {
+    const int gutter = qMax(14, (width() - 760 - verticalScrollBar()->sizeHint().width()) / 2);
+    if (viewportMargins().left() != gutter)
+        setViewportMargins(gutter, 14, gutter, 0);
+    QPlainTextEdit::resizeEvent(event);
+}
+
+void Editor::setContext(const QString &workspace, const QString &path) {
+    finishImports();
+    root = workspace;
+    note = path;
+    previews.clear();
+    selectedImage = {};
+    visibleImages.clear();
+    tasks.clear();
+    drag = {};
+    viewport()->update();
+}
+
+void Editor::setLivePreview(bool enabled) {
+    if (livePreview() == enabled)
+        return;
+    markdown->live = enabled;
+    selectedImage = {};
+    drag = {};
+    updateActiveBlock();
+    viewport()->update();
+}
+
+bool Editor::livePreview() const { return markdown->live; }
+
+void Editor::updateActiveBlock() {
+    const int current = hasFocus() && livePreview() ? textCursor().blockNumber() : -1;
+    if (markdown->activeBlock != current) {
+        markdown->activeBlock = current;
+        viewport()->update();
+    }
+}
+
+void Editor::focusInEvent(QFocusEvent *event) {
+    QPlainTextEdit::focusInEvent(event);
+    updateActiveBlock();
+}
+
+void Editor::focusOutEvent(QFocusEvent *event) {
+    QPlainTextEdit::focusOutEvent(event);
+    selectedImage = {};
+    drag = {};
+    updateActiveBlock();
+}
+
+QString Editor::linkAt(QPoint point) const {
+    const auto cursor = cursorForPosition(point);
+    const auto block = cursor.block();
+    if (!block.isValid())
+        return {};
+    const auto position = point - blockBoundingGeometry(block).translated(contentOffset()).topLeft();
+    for (const auto &range : block.layout()->formats()) {
+        if (!range.format.isAnchor())
+            continue;
+        const int index = cursor.positionInBlock();
+        if (index < range.start || index > range.start + range.length)
+            continue;
+        const auto line = block.layout()->lineForTextPosition(index);
+        if (line.isValid() && line.naturalTextRect().contains(position))
+            return range.format.anchorHref();
+    }
+    return {};
+}
+
+void Editor::paintEvent(QPaintEvent *event) {
+    QPlainTextEdit::paintEvent(event);
+    QPainter painter(viewport());
+    painter.setRenderHint(QPainter::Antialiasing);
+    tasks.clear();
+    visibleImages.clear();
+    toolbar = {};
+    if (!livePreview())
+        return;
+
+    auto block = firstVisibleBlock();
+    if (!block.isValid())
+        return;
+    qreal y = blockBoundingGeometry(block).translated(contentOffset()).top();
+    const auto margin = document()->documentMargin();
+    const auto accent = QColor("#a88bfa");
+    while (block.isValid() && y < viewport()->height()) {
+        const auto height = blockBoundingRect(block).height();
+        const QRectF area(margin, y, viewport()->width() - 2 * margin, height);
+        const auto *style = MarkdownLayout::data(block);
+        if (style && style->image) {
+            paintImage(painter, block, area);
+        } else if (style && style->marker != MarkdownBlock::None && block.layout()->lineCount()) {
+            const auto line = block.layout()->lineAt(0);
+            const int x = qRound(line.cursorToX(style->markerStart) + contentOffset().x());
+            const int cy = qRound(y + line.y() + line.height() / 2);
+            if (style->marker == MarkdownBlock::Dot) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(QColor("#99939e"));
+                painter.drawEllipse(QPointF(x + 4, cy), 2.7, 2.7);
+            } else if (style->marker == MarkdownBlock::Quote) {
+                painter.fillRect(QRectF(x, y + 1, 3, height - 2), accent);
+            } else if (style->marker == MarkdownBlock::Rule) {
+                painter.fillRect(QRectF(margin, cy, area.width(), 1), QColor("#424242"));
+            } else {
+                const QRect box(x, cy - 7, 14, 14);
+                tasks.append({box.adjusted(-3, -3, 3, 3), block.blockNumber()});
+                const bool checked = style->marker == MarkdownBlock::Done;
+                painter.setPen(QPen(checked ? accent : QColor("#aaa7b0"), 1.5));
+                painter.setBrush(checked ? accent : Qt::transparent);
+                painter.drawRoundedRect(box, 3, 3);
+                if (checked) {
+                    painter.setPen(
+                        QPen(QColor("#1e1e1e"), 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                    painter.drawPolyline(
+                        QPolygon{QPoint(x + 3, cy), QPoint(x + 6, cy + 3), QPoint(x + 11, cy - 3)});
+                }
+            }
+        }
+        y += height;
+        block = block.next();
+    }
+}
+
+void Editor::mousePressEvent(QMouseEvent *event) {
+    if (event->button() == Qt::LeftButton) {
+        if (!isReadOnly() && livePreview()) {
+            if (imagePressed(event->pos()))
+                return;
+            for (auto [rect, number] : tasks) {
+                if (rect.contains(event->pos())) {
+                    toggleTask(document()->findBlockByNumber(number));
+                    return;
+                }
+            }
+        }
+        if (event->modifiers().testFlag(Qt::ControlModifier)) {
+            const auto target = linkAt(event->pos());
+            if (!target.isEmpty()) {
+                emit linkActivated(target);
+                return;
+            }
+        }
+    }
+    QPlainTextEdit::mousePressEvent(event);
+}
+
+void Editor::mouseMoveEvent(QMouseEvent *event) {
+    const QPoint point = event->pos();
+    if (drag.edge) {
+        drag.width = qBound(24, drag.initial + drag.edge * (point.x() - drag.origin),
+                            qMax(24, viewport()->width() - 20));
+        viewport()->update();
+        return;
+    }
+    if (!event->buttons()) {
+        if (livePreview()) {
+            if (toolbar.contains(point)) {
+                viewport()->setCursor(Qt::PointingHandCursor);
+                return;
+            }
+            for (const auto &image : visibleImages) {
+                if (image.rect.adjusted(-6, -6, 6, 6).contains(point)) {
+                    const bool handle = qAbs(image.rect.left() - point.x()) <= 6 ||
+                                        qAbs(image.rect.right() - point.x()) <= 6;
+                    viewport()->setCursor(handle ? Qt::SizeHorCursor : Qt::PointingHandCursor);
+                    return;
+                }
+            }
+            for (const auto &task : tasks) {
+                if (task.first.contains(point)) {
+                    viewport()->setCursor(Qt::PointingHandCursor);
+                    return;
+                }
+            }
+        }
+        if (event->modifiers().testFlag(Qt::ControlModifier) && !linkAt(point).isEmpty()) {
+            viewport()->setCursor(Qt::PointingHandCursor);
+            return;
+        }
+        viewport()->setCursor(Qt::IBeamCursor);
+    }
+    QPlainTextEdit::mouseMoveEvent(event);
+}
+
+void Editor::mouseReleaseEvent(QMouseEvent *event) {
+    if (drag.edge && event->button() == Qt::LeftButton) {
+        if (drag.width != drag.initial)
+            changeImage(drag.width, {});
+        drag = {};
+        viewport()->update();
+        return;
+    }
+    QPlainTextEdit::mouseReleaseEvent(event);
+}
