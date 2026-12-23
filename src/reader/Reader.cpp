@@ -1,6 +1,7 @@
 #include "Reader.h"
 #include "editor/EditorPreferences.h"
 #include "images/Images.h"
+#include "ui/Colors.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QCache>
@@ -15,6 +16,19 @@
 #include <QtConcurrentRun>
 
 namespace {
+
+QPalette readingPalette(QPalette palette) {
+    const auto &colors = Ui::colors();
+    palette.setColor(QPalette::Base, colors.paper);
+    palette.setColor(QPalette::Window, colors.paper);
+    palette.setColor(QPalette::Text, colors.text);
+    palette.setColor(QPalette::WindowText, colors.text);
+    palette.setColor(QPalette::Highlight, colors.selection);
+    palette.setColor(QPalette::HighlightedText, colors.heading);
+    palette.setColor(QPalette::Link, colors.link);
+    palette.setColor(QPalette::LinkVisited, colors.link);
+    return palette;
+}
 
 // Qt appends to a QTextList in quadratic time. For long runs, switching
 // equivalent Markdown list delimiters creates bounded lists in the rendered
@@ -90,7 +104,7 @@ QString prepareMarkdown(const QString &source) {
 }
 
 void linkStyle(QTextCharFormat &style) {
-    style.setForeground(QColor("#b198ff"));
+    style.setForeground(Ui::colors().link);
     style.setFontUnderline(true);
 }
 
@@ -116,7 +130,7 @@ void inlineExtensions(const QTextFragment &fragment, const QTextCharFormat &base
         QString label;
         if (match.hasCaptured(3)) {
             label = match.captured(3);
-            style.setBackground(QColor("#645018"));
+            style.setBackground(Ui::colors().highlight);
         } else {
             const auto target = match.captured(1).trimmed();
             if (target.isEmpty())
@@ -132,6 +146,7 @@ void inlineExtensions(const QTextFragment &fragment, const QTextCharFormat &base
 }
 
 void styleTables(QTextFrame *root) {
+    const auto &colors = Ui::colors();
     for (auto *frame : root->childFrames()) {
         if (auto *table = qobject_cast<QTextTable *>(frame)) {
             auto style = table->format();
@@ -139,11 +154,20 @@ void styleTables(QTextFrame *root) {
             style.setCellSpacing(0);
             style.setBorder(1);
             style.setBorderStyle(QTextFrameFormat::BorderStyle_Solid);
-            style.setBorderBrush(QColor("#48484c"));
+            style.setBorderBrush(colors.border);
             style.setBorderCollapse(true);
             style.setTopMargin(8);
             style.setBottomMargin(12);
-            table->setFormat(style);
+            if (style != table->format())
+                table->setFormat(style);
+            // Markdown tables always have a header row.
+            for (int i = 0; i < table->columns(); ++i) {
+                auto cell = table->cellAt(0, i);
+                auto header = cell.format();
+                header.setBackground(colors.surface);
+                if (header != cell.format())
+                    cell.setFormat(header);
+            }
         }
     }
 }
@@ -160,6 +184,7 @@ void scaleText(QTextCharFormat &style, int bodyPixels, int level, bool code) {
 }
 
 void formatDocument(QTextDocument *doc, bool extensions) {
+    const auto &colors = Ui::colors();
     const int bodyPixels = doc->defaultFont().pixelSize();
     QList<Replacement> edits;
     QTextCursor cursor(doc);
@@ -185,7 +210,7 @@ void formatDocument(QTextDocument *doc, bool extensions) {
             paragraph.setTopMargin(block.position() ? 21 : 0);
             paragraph.setBottomMargin(9);
         } else if (code) {
-            paragraph.setBackground(QColor("#29292d"));
+            paragraph.setBackground(colors.codeBg);
             paragraph.setTextIndent(12);
             paragraph.setLineHeight(0, QTextBlockFormat::SingleHeight);
             paragraph.setNonBreakableLines(false);
@@ -218,15 +243,15 @@ void formatDocument(QTextDocument *doc, bool extensions) {
             } else if (style.isAnchor()) {
                 linkStyle(style);
             } else if (code || style.fontFixedPitch()) {
-                style.setForeground(QColor(code ? "#d8d8dc" : "#e7ac96"));
+                style.setForeground(code ? colors.text : colors.code);
                 if (!code)
-                    style.setBackground(QColor("#313033"));
+                    style.setBackground(colors.codeBg);
             } else {
                 if (level > 0 && level <= 6) {
                     style.setFontWeight(QFont::Bold);
-                    style.setForeground(QColor("#efeff1"));
+                    style.setForeground(colors.heading);
                 } else if (quote) {
-                    style.setForeground(QColor("#b9b6c0"));
+                    style.setForeground(colors.quote);
                 }
                 if (extensions)
                     inlineExtensions(fragment, style, edits);
@@ -294,8 +319,8 @@ class ReaderImages final : public QObject, public QTextObjectInterface {
         } else {
             const bool missing = sizes.contains(key) && sizes.value(key).isEmpty();
             const auto alt = format.stringProperty(QTextFormat::ImageAltText);
-            painter->fillRect(rect, QColor("#29292d"));
-            painter->setPen(QColor("#aaa7b1"));
+            painter->fillRect(rect, Ui::colors().surface);
+            painter->setPen(Ui::colors().muted);
             const auto label =
                 missing ? (alt.isEmpty() ? "Image unavailable" : alt) : QString("Loading…");
             painter->drawText(
@@ -366,12 +391,7 @@ Reader::Reader(QWidget *parent) : QTextBrowser(parent), images(new ReaderImages(
     setUndoRedoEnabled(false);
     setAcceptDrops(false);
     setTextInteractionFlags(Qt::TextBrowserInteraction | Qt::TextSelectableByKeyboard);
-    auto colors = palette();
-    colors.setColor(QPalette::Base, QColor("#1e1e1e"));
-    colors.setColor(QPalette::Window, QColor("#1e1e1e"));
-    colors.setColor(QPalette::Text, QColor("#dadada"));
-    colors.setColor(QPalette::Link, QColor("#b198ff"));
-    setPalette(colors);
+    setPalette(readingPalette(palette()));
     setAutoFillBackground(true);
     document()->setDocumentMargin(0);
     applyPreferences();

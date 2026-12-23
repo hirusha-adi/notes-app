@@ -1,4 +1,5 @@
 #include "reader/Reader.h"
+#include "ui/Colors.h"
 
 #include <QScrollBar>
 #include <QTemporaryDir>
@@ -28,13 +29,16 @@ class ReaderTest : public QObject {
         QCOMPARE(doc->find("Strong").charFormat().fontWeight(), QFont::Bold);
         QCOMPARE(doc->find("my journal").charFormat().anchorHref(), "Notes/Day One");
         QCOMPARE(doc->find("guide").charFormat().anchorHref(), "Guide.md");
-        QCOMPARE(doc->find("Remember").charFormat().background().color(), QColor("#645018"));
+        QCOMPARE(doc->find("Remember").charFormat().background().color(), Ui::colors().highlight);
         QVERIFY(!doc->find("[[literal]]").charFormat().isAnchor());
         QVERIFY(!doc->find("[[example]]").isNull());
         QCOMPARE(doc->find("done").blockFormat().marker(), QTextBlockFormat::MarkerType::Checked);
         QCOMPARE(doc->find("open").blockFormat().marker(), QTextBlockFormat::MarkerType::Unchecked);
         QCOMPARE(doc->rootFrame()->childFrames().size(), 1);
-        QVERIFY(qobject_cast<QTextTable *>(doc->rootFrame()->childFrames().front()));
+        auto *table = qobject_cast<QTextTable *>(doc->rootFrame()->childFrames().front());
+        QVERIFY(table);
+        QCOMPARE(table->format().borderBrush().color(), Ui::colors().border);
+        QCOMPARE(table->cellAt(0, 0).format().background().color(), Ui::colors().surface);
         QCOMPARE(view.viewport()->x(), 0);
         QCOMPARE(view.document()->documentMargin(), 0);
         QVERIFY(view.viewport()->width() > 900);
