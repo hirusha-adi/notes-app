@@ -69,6 +69,8 @@ QString copyType(::Backups::Kind kind) {
 }
 QString activity(History::Action job) {
     switch (job) {
+    case History::Detect:
+        return "Checking the existing Git repository…";
     case History::Backup:
     case History::ScheduledBackup:
         return "Creating backup…";
@@ -162,6 +164,7 @@ void SettingsDialog::backupPage(QVBoxLayout *layout) {
 void SettingsDialog::gitPage(QVBoxLayout *layout) {
     auto *head = line(layout);
     gitSummary = hint();
+    gitSummary->setObjectName("gitSummary");
     head->addWidget(gitSummary, 1);
     newer = button("newer", "Newer");
     older = button("older", "Older");
@@ -225,8 +228,10 @@ void SettingsDialog::gitPage(QVBoxLayout *layout) {
     });
     connect(commit, &QPushButton::clicked, this, [this] {
         bool ok;
-        const auto text = QInputDialog::getText(this, "Commit workspace", "Commit message",
-                                                QLineEdit::Normal, "Update notes", &ok);
+        const auto text =
+            QInputDialog::getText(this, "Commit workspace",
+                                  "Commit all staged, unstaged and new workspace files.\nCommit message",
+                                  QLineEdit::Normal, "Update notes", &ok);
         if (ok && !text.trimmed().isEmpty())
             run(History::Commit, text.trimmed());
     });
@@ -286,7 +291,9 @@ void SettingsDialog::showSchedule() {
             return QString("Due when this dialog closes and edits are saved.");
         return "Next scheduled run · " + localTime(next);
     };
-    backupDue->setText(describe(History::ScheduledBackup, "Scheduled backups are off."));
+    backupDue->setText(describe(History::ScheduledBackup, switches["backup/enabled"]->isChecked()
+                                                              ? "Apply to start scheduled backups."
+                                                              : "Scheduled backups are off."));
     pushDue->setText(describe(History::ScheduledPush,
                               "Scheduled pushes are off. Use a saved remote and Git credentials."));
 }
@@ -303,7 +310,7 @@ void SettingsDialog::updateActions() {
     browse->setEnabled(ready);
     for (auto *b : {verify, remove, restoreCopy})
         b->setEnabled(ready && !copies->selectedItems().isEmpty());
-    initialize->setVisible(!tracked);
+    initialize->setVisible(gitLoaded && !tracked);
     newer->setVisible(tracked && (moreCommits || historyOffset));
     older->setVisible(tracked && (moreCommits || historyOffset));
     newer->setEnabled(ready && historyOffset);
@@ -386,11 +393,12 @@ void SettingsDialog::complete(History::Action job, const History::Outcome &out) 
             summary += QString("    /    %1–%2")
                            .arg(historyOffset + 1)
                            .arg(historyOffset + out.git.commits.size());
+        if (!error.isEmpty())
+            summary += "\n" + error;
         gitSummary->setText(!gitLoaded ? "Git history is unavailable."
                             : !managed
                                 ? "Enable local history for this folder to save and recover commits."
-                            : !error.isEmpty() ? error
-                                               : summary);
+                                : summary);
         commits->clear();
         for (const auto &entry : out.git.commits) {
             auto *item = new QTreeWidgetItem(

@@ -59,7 +59,10 @@ void Window::showSettings(int page) {
     // Read external edits on every visit. A malformed or unrelated JSON file
     // is never replaced just because the dialog opened.
     if (config.load(root)) {
-        if (!QFileInfo::exists(QDir(root).filePath("config.json")) && !timeline.busy())
+        // Viewing a clone's history must not introduce an untracked file.
+        // Apply and Done still save preferences to its config.json.
+        if (!QFileInfo::exists(QDir(root).filePath("config.json")) &&
+            !QFileInfo::exists(QDir(root).filePath(".git")) && !timeline.busy())
             config.save({{"mode", defaultMode()},
                          {"showExtensions", true},
                          {"backup/enabled", true},

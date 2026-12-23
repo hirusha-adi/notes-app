@@ -19,7 +19,12 @@ int Window::defaultMode() const {
 }
 
 void Window::applyPreferences() {
-    timeline.configure(root, config.values());
+    // An arbitrary .md file can make its entire parent the workspace. Do
+    // not schedule folder backups until it has workspace preferences.
+    auto options = config.values();
+    if (options.isEmpty())
+        options.insert("backup/enabled", false);
+    timeline.configure(root, options);
     files->setShowExtensions(config.value("showExtensions", true).toBool());
     for (auto *pane : std::as_const(opened))
         pane->applyPreferences(config.values());
@@ -27,8 +32,7 @@ void Window::applyPreferences() {
 }
 
 bool Window::autoCommitEnabled() const {
-    return config.error().isEmpty() && config.value("git/autoCommit", true).toBool() &&
-           timeline.managed();
+    return config.error().isEmpty() && timeline.automaticCommitsEnabled();
 }
 
 bool Window::readyToSwitch() {
@@ -39,9 +43,13 @@ bool Window::readyToSwitch() {
 }
 
 bool Window::finishEditing(std::function<void()> resume) {
-    if (leavingWorkspace || timeline.recovering() || !flushAll())
+    // A quick edit and close can race the initial status check. Flush after it
+    // completes so the new edit isn't mistaken for a pre-existing change.
+    const bool detecting = timeline.action() == History::Detect;
+    if (leavingWorkspace || timeline.recovering() || (!detecting && !flushAll()))
         return false;
-    if (timeline.action() != History::Initialize && (!commitTimer.isActive() || !autoCommitEnabled()))
+    if (!detecting && timeline.action() != History::Initialize &&
+        (!commitTimer.isActive() || !autoCommitEnabled()))
         return true;
     // A save may occur just before closing, or during a previous snapshot.
     // Let the worker finish, then recheck for any pending commit before leaving.
@@ -158,9 +166,9 @@ bool Window::startHistory(History::Action action, const QString &argument) {
         return false;
     const bool scheduled = action == History::ScheduledBackup || action == History::ScheduledPush ||
                            action == History::AutoCommit;
-    const bool readOnly = action == History::ListBackups || action == History::ListCommits ||
-                          action == History::Delete || action == History::Verify ||
-                          action == History::SetOrigin;
+    const bool readOnly = action == History::Detect || action == History::ListBackups ||
+                          action == History::ListCommits || action == History::Delete ||
+                          action == History::Verify || action == History::SetOrigin;
     if (scheduled) {
         // Never put up a save dialog or capture an in-flight image import in
         // the background. A busy workspace is retried by the next tick.

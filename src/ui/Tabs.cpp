@@ -227,15 +227,8 @@ void Window::setWorkspace(const QString &directory, const QString &initial) {
     location = -1;
     root = directory;
     config.load(root);
-    // Launching a single .md file can make the workspace its entire parent
-    // directory. Leave unrelated folders untouched until Settings is opened.
-    auto options = config.values();
-    if (options.isEmpty())
-        options.insert("backup/enabled", false);
-    timeline.configure(root, options);
     files->setRoot(root);
-    files->setShowExtensions(config.value("showExtensions", true).toBool());
-    updateHistoryButton();
+    applyPreferences();
     QSettings prefs;
     prefs.setValue("workspace", root);
     settingsKey =
