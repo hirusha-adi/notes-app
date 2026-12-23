@@ -64,7 +64,7 @@ export class Sessions {
     const id = cookie?.slice(prefix.length)
     const session = this.active.get(id)
     expect(session && session.until > Date.now(), 'Sign in to continue.',401)
-    if (op !== 'session' && op !== 'getImage')
+    if (!['session','getImage','backupDownload'].includes(op))
       expect(valid(session.token, req.headers['x-vesper']), 'Reload this page and sign in again.',401)
     if (op === 'logout') {
       this.active.delete(id)

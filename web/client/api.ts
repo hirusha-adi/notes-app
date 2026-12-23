@@ -107,6 +107,13 @@ export const api = {
   replace: (query: Query, replacement: string, specific?: Hit, snapshot?: string) =>
     post<{ paths: string[]; transaction: string }>('replace', { query, replacement, specific, snapshot }),
   undo: (transaction: string, redo = false) => post<string[]>('undo', { transaction, redo }),
+  backupFiles: (id: string) => post<string[]>('backupFiles', { id }),
+  downloadBackupFile(id: string, path: string) {
+    const link = document.createElement('a')
+    link.href = '/api/backup?' + new URLSearchParams({ workspace, id, path })
+    link.download = path.split('/').pop()!
+    link.click()
+  },
   history: (offset = 0) => post<History>('history', { offset }),
   action: (action: string, argument = '') => post<{ message: string }>('action', { action, argument })
 }

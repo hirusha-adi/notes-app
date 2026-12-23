@@ -35,6 +35,7 @@ test('temporary sessions, origin checks, CSRF, private assets and logout',async 
   for(const path of ['/.env','/server/index.mjs','/data/Personal/Secret.md','/.git/config'])
     assert.equal((await fetch(url+path)).status,404)
   assert.equal((await fetch(url+'/api/image')).status,401)
+  assert.equal((await fetch(url+'/api/backup')).status,401)
   assert.equal((await post('workspaces')).status,401)
   assert.equal((await post('login',credentials,{origin:'https://other.example.org'})).status,403)
   assert.equal((await post('login',{...credentials,password:'incorrect'})).status,401)
@@ -95,6 +96,9 @@ test('tag-filtered shell search, cross-file replacement, undo and recoverable sn
   const before = await api('history')
   const copy = before.copies[0].id
   await action('verify',copy)
+  assert.ok((await api('backupFiles',{id:copy})).includes('test.md'))
+  await assert.rejects(api('backupDownload',{id:copy,path:'../../.git/config'}))
+  await assert.rejects(api('backupDownload',{id:'../'+copy,path:'test.md'}))
   const query={text:'Tr*',mode:'glob',include:'{t,l}est.md',tags:'home'}
   const report = await api('search',{query})
   assert.deepEqual(report.hits.map(h=>h.path).sort(),['lest.md','test.md'])

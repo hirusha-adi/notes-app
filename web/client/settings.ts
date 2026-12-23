@@ -2,7 +2,7 @@
 import {api,type History} from './api'
 import {themes,applyTheme} from './colors'
 import type {Shell} from './app'
-import {ask,box,button,el,icon,input,modal,notify,pressed,run,select,tip,tool,views} from './ui'
+import {ask,box,button,el,icon,input,modal,notify,palette,pressed,run,select,tip,tool,views} from './ui'
 
 const date=(when:string)=>when?new Date(when).toLocaleString():'Never'
 const pages=[['General','settings'],['Editor','pencil-line'],['Backups','history'],['Git history','git'],['Appearance','palette']]
@@ -164,6 +164,16 @@ export function settings(s:Shell,page:string){
             feedback('')
         })
     }
+    async function browseBackup(){
+        const id=selected
+        await task('Verifying files…',async()=>{
+            const files=await api.backupFiles(id)
+            feedback(files.length?'Select a file to download a copy.':'This backup is empty.')
+            if(files.length)palette('Download a file from backup',async filter=>
+                files.filter(path=>path.toLowerCase().includes(filter.toLowerCase())).slice(0,200)
+                    .map(path=>[path,'file-text',()=>api.downloadBackupFile(id,path)]))
+        })
+    }
     function backups(h:History){
         body.append(
             row('Automatic backups','Save a copy in _backups at regular intervals.',toggle('Automatic backups','backup/enabled')),
@@ -172,6 +182,7 @@ export function settings(s:Shell,page:string){
             box('vrow',box('grow explain','Next backup · '+(h.nextBackup?date(h.nextBackup):'Off')),refreshButton(),button('Back up now',()=>action('backup'),'','history')))
         picker(h.copies.map(c=>({id:c.id,name:date(c.created)+' · '+c.kind,hint:`${c.files} files · ${(c.bytes/1048576).toFixed(1)} MB`})),'No backups yet')
         body.append(box('vrow end',
+            tool('folder-open','Browse backup files',browseBackup,'needs-selection'),
             tool('square-terminal','Copy terminal command for backup folder',()=>s.explorer.terminal(selected?'_backups/'+selected+'/files':'_backups')),
             box('grow'),
             button('Verify',()=>action('verify',selected),'needs-selection'),

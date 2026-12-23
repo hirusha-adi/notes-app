@@ -178,6 +178,12 @@ test('scheduled backup preferences, integrity check and safe restore', async ({p
   await page.keyboard.insertText('Extra draft')
   await button(page, 'Backups').click()
   await dialog.locator('.versions button').first().click()
+  await button(page, 'Browse backup files').click()
+  const incoming = page.waitForEvent('download')
+  await page.getByRole('dialog', {name: 'Download a file from backup'}).getByRole('button',{name: 'Welcome.md'}).click()
+  const download = await incoming
+  expect(download.suggestedFilename()).toBe('Welcome.md')
+  expect(await read(await download.path())).toBe('# Welcome\n\nTry test here.\n')
   await button(page, 'Restore').click()
   await button(page, 'Restore backup').click()
   await expect(dialog).toContainText('Workspace restored.')

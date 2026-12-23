@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readdir, realpath } from 'node:fs/promises'
 import { join, resolve, parse } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { backupFiles, backupDownload } from './recovery.mjs'
 import { core, stopCore, RequestError } from './core.mjs'
 import {
   atomic, checkRevision, createEntry, directory, expect, getImage, hash, importImage,
@@ -220,6 +221,8 @@ export class Workspaces {
       let result
       switch (op) {
         case 'open': return this.open(ctx)
+        case 'backupFiles': return backupFiles(root,body)
+        case 'backupDownload': return backupDownload(root,body)
         case 'read': return (await readNote(root, body.path, body)).note
         case 'save': result = await saveNote(root,body); break
         case 'create': await createEntry(root,body.path,body.folder === true); break

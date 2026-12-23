@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { gzipSync } from 'node:zlib'
 import { RequestError } from './core.mjs'
 import { expect } from './files.mjs'
@@ -72,9 +73,19 @@ export function server(workspaces, options) {
       if (!url.pathname.startsWith('/api/')) return await asset(req,res,url.pathname)
       sessions.sameOrigin(req)
       const image = url.pathname === '/api/image'
+      if (req.method === 'GET' && url.pathname === '/api/backup') {
+        sessions.require(req,res,'backupDownload')
+        const file = await workspaces.dispatch('backupDownload',Object.fromEntries(url.searchParams))
+        const name = encodeURIComponent(file.name).replaceAll("'", '%27')
+        res.writeHead(200,{
+          'Content-Type':'application/octet-stream', 'Content-Length':file.size,
+          'Content-Disposition':"attachment; filename*=UTF-8''" + name
+        })
+        return await pipeline(file.stream,res)
+      }
       const download = image && req.method === 'GET'
       const op = download ? 'getImage' : url.pathname.slice(5)
-      expect(download || (req.method === 'POST' && op !== 'getImage'), 'Unsupported operation.',405)
+      expect(download || (req.method === 'POST' && op !== 'getImage' && op !== 'backupDownload'), 'Unsupported operation.',405)
       if (op === 'login') return send(res,200,await sessions.login(req,res,await read(req,8192)))
       const session = sessions.require(req,res,op)
       if (op === 'session' || op === 'logout') return send(res,200,session)
