@@ -1,0 +1,89 @@
+#pragma once
+#include "NotePane.h"
+#include <QHash>
+#include <QMainWindow>
+#include <QPointer>
+#include <functional>
+
+class Explorer;
+class QListWidget;
+class QTabBar;
+class QLineEdit;
+class QSplitter;
+class QMenu;
+
+class Window final : public QMainWindow {
+    Q_OBJECT
+  public:
+    explicit Window(const QString &path);
+    void openNote(const QString &path, qint64 offset = 0, const QString &term = {});
+    NotePane *active() const;
+    Explorer *explorer() const { return files; }
+
+  protected:
+    void closeEvent(QCloseEvent *event) override;
+
+  private:
+    void layoutWindow();
+    QWidget *ribbon();
+    QWidget *centerPane();
+    QWidget *detailsPane();
+    QWidget *emptyView();
+    QWidget *findBar();
+    void registerCommands();
+    void actionsMenu();
+    void choose(bool commands);
+    void settings();
+    void help();
+    void toggleLeft();
+    void toggleRight();
+    void toggleReading();
+    void showFind();
+    void doFind(bool backward);
+    void updateDetails();
+    void updateHeader();
+    void updateStatus();
+    void setWorkspace(const QString &root, const QString &initial = {});
+    void switchWorkspace();
+    void create(const QString &parent, bool folder);
+    void renameEntry(const QString &path);
+    void trash(const QString &path);
+    void daily();
+    void insertImage();
+    void followLink(QString target);
+    void newNote();
+    void saveSession();
+    void activate(int index);
+    void dropPane(const QString &path);
+    bool closeTab(int index);
+    bool flushAll();
+    int indexOf(const QString &path) const;
+    void historyStep(int direction);
+    void refreshLabels();
+    void cycleMode(NotePane::Mode mode);
+    void notify(const QString &message);
+
+    Explorer *files;
+    QSplitter *splitter;
+    QWidget *details, *empty, *findPanel, *header, *footer;
+    QStackedWidget *documents;
+    QTabBar *tabs;
+    QLineEdit *findText;
+    QListWidget *toc;
+    QToolButton *readButton, *back, *forward, *modeButton;
+    QLabel *breadcrumb, *stats, *state, *findStatus;
+    QString root, settingsKey;
+    QStringList history, access;
+    struct Position {
+        qint64 offset = 0;
+        int cursor = 0;
+        NotePane::Mode mode = NotePane::Live;
+    };
+    QHash<QString, Position> parked;
+    QHash<QString, NotePane *> opened;
+    QList<QAction *> commands;
+    int location = -1;
+    bool navigating = false, restoring = false, outline = true;
+    bool openFirst = false;
+    QTimer check, scan;
+};
