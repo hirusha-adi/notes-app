@@ -5,6 +5,8 @@ services:
     restart: unless-stopped
     init: true
     user: "1000:1000"
+    environment:
+      NOTES_HOST_DIRECTORY: ${NOTES_DATA_DIR:-/srv/hirusha-notes-data}
     read_only: true
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]

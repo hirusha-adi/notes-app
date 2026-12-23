@@ -6,7 +6,7 @@ import { server } from './http.mjs'
 process.umask(0o077)
 const data = process.env.NOTES_DATA_DIR
 if (!data) throw new Error('Set NOTES_DATA_DIR to a directory containing only note workspaces.')
-const workspaces = new Workspaces(data)
+const workspaces = new Workspaces(data, { hostDirectory: process.env.NOTES_HOST_DIRECTORY })
 function createService() {
   // Compose mounts the login file separately. Its host paths must never
   // override the data volume, bind address, executable search path or port.

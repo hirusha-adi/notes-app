@@ -132,4 +132,3 @@ export async function editTags(s:Shell,path:string){
         box('vrow end',button('Cancel',()=>d.close()),button('Done',()=>commit(),'primary')))
     render();d.showModal();entry.focus()
 }
-

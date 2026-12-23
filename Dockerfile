@@ -16,6 +16,8 @@ RUN npm ci --no-audit --no-fund
 COPY desktop/resources/ ../desktop/resources/
 COPY web/index.html web/tsconfig.json web/vite.config.ts ./
 COPY web/client/ client/
+# Serialize the two compilers on smaller hosts.
+COPY --from=native /opt/vesper/web/build/vesper-core build/vesper-core
 RUN GOMAXPROCS=2 RAYON_NUM_THREADS=2 NODE_OPTIONS=--max-old-space-size=768 npm run client
 
 FROM base AS runtime-base
@@ -26,7 +28,7 @@ ENV NODE_ENV=production HOME=/home/node GH_CONFIG_DIR=/run/gh GH_PROMPT_DISABLED
     NOTES_DATA_DIR=/data NOTES_BIND=0.0.0.0 PORT=8080
 COPY --chmod=755 web/docker/vesper-credential /usr/local/bin/vesper-credential
 FROM runtime-base AS runtime
-COPY --from=native /opt/vesper/web/build/vesper-core web/build/vesper-core
+COPY --from=browser /opt/vesper/web/build/vesper-core web/build/vesper-core
 COPY --from=browser /opt/vesper/web/dist/ web/dist/
 COPY desktop/resources/*.md desktop/resources/
 COPY web/server/ web/server/

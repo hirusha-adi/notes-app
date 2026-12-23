@@ -7,6 +7,7 @@
     "client": "tsc --noEmit && vite build",
     "build": "npm run core && npm run client",
     "start": "node --env-file-if-exists=../.env server/index.mjs",
+    "test:browser": "playwright test tests/browser --workers=1",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs"
   },
   "devDependencies": {

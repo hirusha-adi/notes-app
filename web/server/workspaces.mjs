@@ -40,6 +40,7 @@ function validateQuery(q) {
 export class Workspaces {
   constructor(dataDir, options = {}) {
     this.data = resolve(dataDir)
+    this.hostDirectory = options.hostDirectory || this.data
     this.private = join(this.data, '.vesper')
     this.trash = join(this.private, 'trash')
     this.pending = new Map()
@@ -128,7 +129,7 @@ export class Workspaces {
   async open(ctx) {
     const { name, root, settings, revision, state } = ctx
     const { origin } = await core(root,'inspect').catch(() => ({}))
-    return { name, canPull: this.supportsRemote(origin),
+    return { name, hostDirectory: join(this.hostDirectory, name), canPull: this.supportsRemote(origin),
       settings: { ...settings, 'git/pushEnabled': !!(settings['git/pushEnabled'] && origin && state.approvedOrigin === origin) },
       revision, ...this.schedule(ctx), ...await core(root,'scan') }
   }
