@@ -1,2 +1,144 @@
-# notes-app
-A feature-rich vibecoded notes app for my personal use.
+# Vesper
+
+A personal Markdown notebook for Linux and Windows. Vesper uses native Qt Widgets, keeps your notes in ordinary folders and runs offline. There is no account, sync service, database or web runtime.
+
+![Vesper on Linux with the file explorer, live Markdown editor and outline open](docs/preview.png)
+
+## Run from source
+
+Vesper follows `main` as a rolling release. Build the checkout you want to use. The scripts choose an optimized Release build by default, compile incrementally and launch the app. They neither update Git nor install dependencies.
+
+### Linux
+
+Install a C++20 compiler, CMake 3.22 or later, Make or Ninja, and **Qt 6.5 or later** with Widgets, Concurrent and SVG. Qt Test is needed for tests and benchmarks. The additional image format plugins enable codecs such as WebP and TIFF.
+
+On Arch Linux, install the packages and launch with
+
+```sh
+sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-svg qt6-imageformats
+./run.sh
+```
+
+On Debian or Ubuntu with Qt 6.5+ available, use
+
+```sh
+sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-svg-dev qt6-image-formats-plugins
+./run.sh
+```
+
+If your distribution has an older Qt, install a recent GCC desktop kit with the [Qt installer](https://www.qt.io/download-qt-installer-oss) and point `CMAKE_PREFIX_PATH` at its `gcc_64` folder. Install the matching Wayland plugin for a native Wayland session.
+
+### Windows
+
+Install Git, CMake 3.22+ on PATH, Visual Studio 2022 Build Tools with **Desktop development with C++** and a Windows SDK. Use the Qt installer to add an x64 MSVC desktop kit (Qt 6.5+), SVG and the additional image format plugins. In PowerShell or Command Prompt, run
+
+```powershell
+.\run.cmd
+```
+
+The launcher uses PowerShell and looks under `C:\Qt` and `$HOME\Qt`. If needed, set `CMAKE_PREFIX_PATH` to the installed kit directory, for example `C:\Qt\6.8.3\msvc2022_64`. The equivalent PowerShell entry point is `.\run.ps1`.
+
+### Options
+
+| Action | Linux | Windows |
+| --- | --- | --- |
+| Open a folder | `./run.sh ~/Notes` | `.\run.cmd "D:\My Notes"` |
+| Open a Markdown file | `./run.sh ~/Notes/Ideas.md` | `.\run.cmd "D:\My Notes\Ideas.md"` |
+| Build only | `./run.sh --build` | `.\run.cmd --build` |
+| Build and launch a debug build | `./run.sh --debug` | `.\run.cmd --debug` |
+| Run the tests | `./run.sh --test` | `.\run.cmd --test` |
+| Test and stage a release build | `./run.sh --test --package` | `.\run.cmd --test --package` |
+| Identify the Git checkout | `./run.sh -- --build-info` | `.\run.cmd -- --build-info` |
+
+Build products live under `build/linux/Release` or `build/windows/Release`. Use `--debug` to select a separate Debug directory. Set `CMAKE_BUILD_PARALLEL_LEVEL` to adjust the default of four parallel jobs.
+
+The Linux install tree in `dist/linux-Release` uses your installed Qt libraries. Its launcher and icon are under `share`. Windows packaging stages the executable and Qt runtime under `dist/windows-Release`. Keep the whole directory together. GitHub Actions builds and tests both platforms and archives the Windows deploy tree.
+
+To update a clean checkout, run `git pull --ff-only` followed by the usual build and launch command. There are no numbered app releases. The binary records the short Git commit at build time, or `local` for an exported tree.
+
+## Using Vesper
+
+Without an argument, Vesper reopens the last workspace. On first launch it creates **Vesper Notes** in your system Documents folder with three editable notes if the folder does not exist. Opening an existing workspace skips the starter files. Use the folder button or the workspace name at the bottom left to switch folders.
+
+- Select a note to open it in a tab. Drag tabs to reorder them. Right-click a file or folder to create, rename or move it to the system trash.
+- Live Preview reveals Markdown syntax on the active line. Click checkboxes to toggle tasks. The book button switches to a separate read-only view with rendered tables, lists and links. The status bar menu selects Live Preview, source or reading view.
+- Link notes with `[[Note title]]`, `[[Folder/Note|display text]]` or standard relative Markdown links. Ctrl+click a link while editing, or click it in reading view. Explicit web and email links open in the system handler. Remote images and raw HTML are disabled.
+- The left sidebar holds files, search and bookmarks. The right sidebar shows headings and outgoing links. Both can be hidden or resized. Search streams through saved content on demand, showing filename matches and the first text match per file, up to 200 results. Clearing the query cancels the scan.
+- Choose the default view for new tabs in Settings. Geometry, tab positions, bookmarks and preferences are stored separately using Qt's per-user settings. You can copy or back up the workspace without them.
+
+### Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+P / Ctrl+O | Command palette / quick switcher |
+| Ctrl+N / Ctrl+Shift+N | New note / new folder |
+| Ctrl+Shift+O / Ctrl+Alt+D | Open workspace / today's note |
+| Ctrl+S / Ctrl+W | Save now / close tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Alt+Left / Alt+Right | Back / forward in note history |
+| Ctrl+E / Ctrl+Shift+E | Toggle reading view / source mode |
+| Ctrl+B / Ctrl+I / Ctrl+K / Ctrl+Shift+X | Bold / italic / link / strikethrough |
+| Ctrl+Enter / Tab / Shift+Tab | Toggle task / indent / outdent |
+| Ctrl+Shift+I / Ctrl+V | Insert an image / paste |
+| Ctrl+F / F3 / Shift+F3 | Find in note / next / previous |
+| Ctrl+Shift+F / Ctrl+D | Search workspace / toggle bookmark |
+| Ctrl+\ / Ctrl+Shift+\ | Toggle left / right sidebar |
+| Ctrl+Alt+Left / Ctrl+Alt+Right | Previous / next section in a large note |
+| F2 / F5 / F11 | Rename note / refresh files / full screen |
+
+### Images
+
+Paste a screenshot, drop one or more files into the editor, or choose **Insert image**. Click a preview in Live Preview to show its corner handles and left, centre and right alignment controls. Dragging preserves aspect ratio. Undo also works for layout changes.
+
+Imported files keep their original bytes. Clipboard pixels are encoded as PNG. Vesper computes SHA-256 over the stored bytes and writes `_images/<64 lowercase hex digits>-<filename>.<ext>` at the workspace root. It verifies existing candidates by content before reusing one, even when the new filename differs. Two visually identical images with different encodings may have different hashes.
+
+References use percent-encoded paths relative to the note. A standalone image can carry its width in logical pixels and alignment in the alt text. For example, this line in `Projects/Plans.md` centres a 480-pixel image.
+
+```md
+![Lake|480|center](../_images/9b74e41642c7f513e7e520e33ab7d6dcdffba054ed0d6c473a7a6c092b10367b-lake.png)
+```
+
+The underlying link remains usable in ordinary Markdown readers, which may ignore the layout. Width zero means automatic sizing. Large previews fit the viewport. Raster support includes PNG, JPEG, BMP and GIF, plus WebP, TIFF and AVIF when the matching Qt decoder is available. Previews use a single frame and imports are limited to 64 megapixels. Only local images inside the workspace are displayed. Removing a reference leaves the shared image file intact.
+
+## Storage and performance
+
+- The explorer scans paths in the background. It includes `.md` and `.markdown` files and skips hidden directories, symbolic links, junctions and `_images`. F5 refreshes the list. Only the active tab is loaded at startup. Up to six recently used editors stay resident, with unsaved work protected from eviction.
+- Write UTF-8 Markdown. Vesper preserves a UTF-8 BOM and conventional LF or CRLF endings. Mixed endings can be normalized on edit. Invalid UTF-8 and binary content are rejected.
+- The editor lays out visible Markdown blocks on demand. Large files are opened in editable sections of approximately 512 KiB. Boundaries prefer line breaks and always respect UTF-8 code points. Use the slider or arrows below the note to jump. Find runs across sections. The outline, counts, rendering context and undo history are local to the displayed section. A Markdown construct spanning a section boundary may render partially.
+- Autosave starts after about 650 ms of inactivity, or 1.8 seconds for a paged note. Saves write a temporary file and replace the original atomically. Saving a large note streams unchanged bytes in bounded chunks and needs free space for the full replacement. Save time therefore scales with file size. Closing waits for pending imports and writes.
+- External changes reload clean notes. Conflicting edits require a choice before saving or closing. A changed large file cannot be overwritten with a stale section. Save the section separately to recover your work. Renaming a file updates local tabs and bookmarks but does not rewrite links in other notes.
+
+## Development
+
+The application uses C++20, CMake and Qt 6. All fonts and icons are bundled. There is no network step during compilation.
+
+| Path | Responsibility |
+| --- | --- |
+| `src/workspace` | Folder enumeration, streaming search and first launch |
+| `src/storage` | UTF-8 page boundaries, conflict checks and atomic writes |
+| `src/editor` | Live layout, Markdown commands, drag and drop, image controls |
+| `src/images` | Hashing, deduplication, reference syntax and bounded decoding |
+| `src/reader` | Read-only GitHub Markdown rendering and safe local image resources |
+| `src/ui` | Native window, theme, file tree, commands, tabs and save coordination |
+| `tests` | Qt Test suites and a separate performance workload |
+
+For a direct CMake development build, use
+
+```sh
+cmake -S . -B build/dev -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+cmake --build build/dev --parallel 4
+ctest --test-dir build/dev --output-on-failure
+```
+
+Run the repeatable Linux benchmark after `./run.sh --test` with
+
+```sh
+cmake --build build/linux/Release --target vesper_benchmark --parallel 4
+QT_QPA_PLATFORM=offscreen build/linux/Release/vesper_benchmark
+```
+
+The harness creates a temporary workspace with a roughly 128 MiB active file and 5,000 additional directory entries backed by ten hard-linked groups of roughly 8 MiB each. It requires a temporary filesystem supporting hard links and about 350 MiB of free space. Corpus creation is excluded from timing. The workload measures startup through indexing and first paint, 100 keystrokes with repaint, an atomic save, section navigation and reading view. Linux also reports resident and anonymous memory. This measures path-count scaling and active-note costs, not the time to read 5,001 unique files from a cold disk.
+
+## Credits
+
+Vesper is an independent project inspired by [Obsidian's editing views](https://obsidian.md/help/edit-and-read) and [workspace layout](https://obsidian.md/help/sidebar). The application code uses the [MIT license](LICENSE). The bundled [Inter font](resources/fonts/OFL.txt) and [Lucide icons](resources/icons/LICENSE) retain their own licenses.
