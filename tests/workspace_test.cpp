@@ -12,6 +12,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSlider>
@@ -19,6 +20,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QToolButton>
+#include <QWheelEvent>
 #include <QtConcurrentRun>
 
 namespace {
@@ -352,7 +354,9 @@ class WorkspaceTest : public QObject {
         w.openNote(second);
         auto *tabs = w.findChild<QTabBar *>();
         QCoreApplication::processEvents();
-        QVERIFY(tabs->width() >= tabs->sizeHint().width());
+        auto *scroll = w.findChild<QScrollBar *>("tabScroll");
+        QVERIFY(scroll && !scroll->isVisible());
+        QVERIFY(tabs->parentWidget()->width() >= tabs->sizeHint().width());
         QCOMPARE(tabs->count(), 2);
         QCOMPARE(tabs->currentIndex(), 1);
         QVERIFY2(tabs->tabRect(0).left() >= 0,
@@ -364,8 +368,71 @@ class WorkspaceTest : public QObject {
         w.resize(620, 410);
         QCoreApplication::processEvents();
         w.openNote(second);
-        QVERIFY(tabs->rect().intersects(tabs->tabRect(1)));
+        QTRY_VERIFY(tabs->parentWidget()->rect().intersects(tabs->tabRect(1).translated(tabs->pos())));
         QCOMPARE(w.active()->path(), second);
+        QVERIFY(w.close());
+    }
+
+    void tabOverflow() {
+        QTemporaryDir vault;
+        QStringList paths;
+        for (int i = 0; i < 12; ++i) {
+            paths << vault.filePath(QString("Memo %1.md").arg(i));
+            writeFile(paths.last(), "Text");
+        }
+        Window w(paths.first());
+        w.resize(900, 600);
+        QVERIFY(showForShortcuts(w));
+        for (const auto &path : paths)
+            w.openNote(path);
+        auto *tabs = w.findChild<QTabBar *>();
+        auto *scroll = w.findChild<QScrollBar *>("tabScroll");
+        QVERIFY(tabs && scroll);
+        auto *clip = tabs->parentWidget();
+        auto currentVisible = [&] {
+            return clip->rect().contains(tabs->tabRect(tabs->currentIndex()).translated(tabs->pos()));
+        };
+        QTRY_VERIFY(scroll->isVisible() && scroll->maximum() > 120);
+        QTRY_VERIFY(currentVisible());
+        QCOMPARE(scroll->pageStep(), clip->width());
+        QCOMPARE(scroll->value(), scroll->maximum());
+        auto wheel = [tabs](QPoint pixels, QPoint angle) {
+            QPoint pos = tabs->tabRect(tabs->currentIndex()).center();
+            QWheelEvent event(pos, tabs->mapToGlobal(pos), pixels, angle, Qt::NoButton, Qt::NoModifier,
+                              Qt::NoScrollPhase, false);
+            QApplication::sendEvent(tabs, &event);
+        };
+        wheel({}, {0, 120});
+        QCOMPARE(scroll->value(), scroll->maximum() - 120);
+        wheel({-31, 1}, {});
+        QCOMPARE(scroll->value(), scroll->maximum() - 89);
+        QCOMPARE(tabs->x(), -scroll->value());
+        QCOMPARE(w.active()->path(), paths.last());
+
+        scroll->setValue(0);
+        const QPoint grip(8, scroll->height() / 2);
+        const QPoint middle(scroll->width() / 2, grip.y());
+        QTest::mousePress(scroll, Qt::LeftButton, {}, grip);
+        QTest::mouseMove(scroll, middle);
+        QTest::mouseRelease(scroll, Qt::LeftButton, {}, middle);
+        QVERIFY(scroll->value() > 0);
+        QCOMPARE(w.active()->path(), paths.last());
+        QTest::keyClick(&w, Qt::Key_Tab, Qt::ControlModifier);
+        QCOMPARE(w.active()->path(), paths.first());
+        QCOMPARE(scroll->value(), 0);
+        QTest::keyClick(&w, Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(w.active()->path(), paths.last());
+        QTRY_VERIFY(currentVisible());
+
+        // Closing inactive tabs does not necessarily emit currentChanged.
+        while (tabs->count() > 1) {
+            auto *button = qobject_cast<QToolButton *>(tabs->tabButton(0, QTabBar::RightSide));
+            QVERIFY(button);
+            button->click();
+        }
+        QTRY_VERIFY(!scroll->isVisible());
+        QCOMPARE(tabs->x(), 0);
+        QVERIFY(currentVisible());
         QVERIFY(w.close());
     }
 
