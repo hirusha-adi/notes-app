@@ -4,26 +4,43 @@ A personal Markdown notebook for Linux and Windows. Vesper uses native Qt Widget
 
 ![Vesper on Linux with the file explorer, live Markdown editor and outline open](docs/preview.png)
 
-## Run from source
+## Build, install and launch
 
-Vesper follows `main` as a rolling release. Build the checkout you want to use. The scripts choose an optimized Release build by default, compile incrementally and launch the app. They neither update Git nor install dependencies.
+Vesper follows `main` as a rolling release. After installing the [build dependencies](#build-dependencies), run **`./notes install`** on Linux or **`.\notes.cmd install`** on Windows from the checkout. This first command compiles the optimized Release build, installs it for your user and puts both commands on PATH. Open a new terminal if your current one has not picked up the PATH change.
+
+| Command | What it does |
+| --- | --- |
+| `notes build` | Compile the current checkout without installing or launching it. |
+| `notes install` | Build and install, or update your installed copy. |
+| `notes-app` | Open Vesper in the last workspace. |
+| `notes-app "path to folder or note.md"` | Open a workspace or Markdown file directly. |
+| `notes-app --build-info` | Show the Git revision on Linux. |
+
+Both commands work from any directory after installation. For a build before the first install, run `./notes build` or `.\notes.cmd build`. Keep the checkout for future builds. The installed app runs independently of it.
+
+- **Linux** installs the commands in `~/.local/bin`, the app in `~/.local/lib/vesper` and a Vesper desktop entry under `$XDG_DATA_HOME` (normally `~/.local/share`). If the bin directory is missing from PATH, the installer sets it up for future shells. To use it immediately in Bash or Zsh, run `export PATH="$HOME/.local/bin:$PATH"`.
+- **Windows** installs the app and its Qt runtime under `%LOCALAPPDATA%\Programs\Vesper`, registers its `bin` directory on your user PATH and adds a Start menu shortcut. Close Vesper before updating on Windows.
+
+To update a clean checkout, run `git pull --ff-only` in the repository, then `notes install`. The scripts use the source on disk and leave your notes and settings in place. There are no numbered releases.
+
+## Build dependencies
 
 ### Linux
 
 Install a C++20 compiler, CMake 3.22 or later, Make or Ninja, and **Qt 6.5 or later** with Widgets, Concurrent and SVG. Qt Test is needed for tests and benchmarks. The additional image format plugins enable codecs such as WebP and TIFF.
 
-On Arch Linux, install the packages and launch with
+On Arch Linux, install the dependencies and Vesper with
 
 ```sh
 sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-svg qt6-imageformats
-./run.sh
+./notes install
 ```
 
 On Debian or Ubuntu with Qt 6.5+ available, use
 
 ```sh
 sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-svg-dev qt6-image-formats-plugins
-./run.sh
+./notes install
 ```
 
 If your distribution has an older Qt, install a recent GCC desktop kit with the [Qt installer](https://www.qt.io/download-qt-installer-oss) and point `CMAKE_PREFIX_PATH` at its `gcc_64` folder. Install the matching Wayland plugin for a native Wayland session.
@@ -33,18 +50,20 @@ If your distribution has an older Qt, install a recent GCC desktop kit with the 
 Install Git, CMake 3.22+ on PATH, Visual Studio 2022 Build Tools with **Desktop development with C++** and a Windows SDK. Use the Qt installer to add an x64 MSVC desktop kit (Qt 6.5+), SVG and the additional image format plugins. In PowerShell or Command Prompt, run
 
 ```powershell
-.\run.cmd
+.\notes.cmd install
 ```
 
-The launcher uses PowerShell and looks under `C:\Qt` and `$HOME\Qt`. If needed, set `CMAKE_PREFIX_PATH` to the installed kit directory, for example `C:\Qt\6.8.3\msvc2022_64`. The equivalent PowerShell entry point is `.\run.ps1`.
+The launcher uses PowerShell and looks under `C:\Qt` and `$HOME\Qt`. If needed, set `CMAKE_PREFIX_PATH` to the installed kit directory, for example `C:\Qt\6.8.3\msvc2022_64`.
 
-### Options
+## Development commands
+
+The original launch scripts remain available for development. Running `./run.sh` or `.\run.cmd` builds and launches directly from the checkout.
 
 | Action | Linux | Windows |
 | --- | --- | --- |
 | Open a folder | `./run.sh ~/Notes` | `.\run.cmd "D:\My Notes"` |
 | Open a Markdown file | `./run.sh ~/Notes/Ideas.md` | `.\run.cmd "D:\My Notes\Ideas.md"` |
-| Build only | `./run.sh --build` | `.\run.cmd --build` |
+| Build only | `./notes build` | `.\notes.cmd build` |
 | Build and launch a debug build | `./run.sh --debug` | `.\run.cmd --debug` |
 | Run the tests | `./run.sh --test` | `.\run.cmd --test` |
 | Test and stage a release build | `./run.sh --test --package` | `.\run.cmd --test --package` |
@@ -52,9 +71,7 @@ The launcher uses PowerShell and looks under `C:\Qt` and `$HOME\Qt`. If needed, 
 
 Build products live under `build/linux/Release` or `build/windows/Release`. Use `--debug` to select a separate Debug directory. Set `CMAKE_BUILD_PARALLEL_LEVEL` to adjust the default of four parallel jobs.
 
-The Linux install tree in `dist/linux-Release` uses your installed Qt libraries. Its launcher and icon are under `share`. Windows packaging stages the executable and Qt runtime under `dist/windows-Release`. Keep the whole directory together. GitHub Actions builds and tests both platforms and archives the Windows deploy tree.
-
-To update a clean checkout, run `git pull --ff-only` followed by the usual build and launch command. There are no numbered app releases. The binary records the short Git commit at build time, or `local` for an exported tree.
+The Linux staging tree in `dist/linux-Release` uses your installed Qt libraries. Windows packaging stages `bin/notes-app.exe` and the Qt runtime under `dist/windows-Release`. Keep the whole directory together. GitHub Actions exercises the commands on both platforms and archives the Windows deploy tree.
 
 ## Using Vesper
 
