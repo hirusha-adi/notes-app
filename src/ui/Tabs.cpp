@@ -41,7 +41,8 @@ void Window::addTab(const QString &path) {
     tabs->setTabData(index, path);
     tabs->setTabToolTip(index, Vault::relative(root, path));
     auto *x = Ui::button("x", "Close tab  Ctrl+W", 14);
-    x->setFixedSize(20, 20);
+    x->setObjectName("closeTab");
+    x->setFixedSize(24, 22);
     tabs->setTabButton(index, QTabBar::RightSide, x);
     // Qt 6.5 scrolls a newly selected tab into the old, narrower tab bar.
     // Give the strip its final width first so earlier tabs remain reachable.

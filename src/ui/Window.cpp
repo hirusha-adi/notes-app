@@ -16,10 +16,22 @@
 #include <QSettings>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStylePainter>
 #include <QTabBar>
 #include <QTextBlock>
 
 namespace {
+// Keep the full path in the accessible label even on a narrow split pane.
+class ElidedLabel final : public QLabel {
+  protected:
+    void paintEvent(QPaintEvent *) override {
+        QStylePainter painter(this);
+        const auto label = fontMetrics().elidedText(text(), Qt::ElideMiddle, contentsRect().width());
+        painter.drawItemText(contentsRect(), alignment(), palette(), isEnabled(), label,
+                             QPalette::WindowText);
+    }
+};
+
 template <class Layout> Layout *makeLayout(QWidget *widget, int margin = 0, int spacing = 0) {
     auto *l = new Layout(widget);
     l->setContentsMargins(margin, margin, margin, margin);
@@ -171,7 +183,7 @@ QWidget *Window::centerPane() {
     nav->setContentsMargins(9, 5, 10, 5);
     back = tool(nav, "arrow-left", "Back  Alt+Left", [this] { historyStep(-1); }, 17);
     forward = tool(nav, "arrow-right", "Forward  Alt+Right", [this] { historyStep(1); }, 17);
-    breadcrumb = new QLabel;
+    breadcrumb = new ElidedLabel;
     breadcrumb->setTextFormat(Qt::PlainText);
     breadcrumb->setObjectName("path");
     nav->addSpacing(10);
@@ -193,7 +205,9 @@ QWidget *Window::centerPane() {
         tool(options, "code-xml", "Markdown only  Ctrl+Shift+M", [this] { toggleMarkdownOnly(); }, 16);
     markdownButton->setObjectName("markdownOnly");
     readButton = tool(options, "book-open", "Reading view  Ctrl+E", [this] { toggleReading(); }, 16);
+    auto *modes = new QButtonGroup(views);
     for (auto *b : {liveButton, sourceButton, markdownButton, readButton}) {
+        modes->addButton(b);
         b->setFixedSize(34, 26);
         b->setCheckable(true);
     }
@@ -225,7 +239,7 @@ QWidget *Window::centerPane() {
     state->setTextFormat(Qt::PlainText);
     bar->addWidget(state);
     bar->addStretch();
-    stats = new QLabel;
+    stats = new ElidedLabel;
     stats->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     stats->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     bar->addWidget(stats, 5);

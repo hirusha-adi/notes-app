@@ -96,6 +96,10 @@ QString styleSheet(const Ui::Colors &c) {
         {"accentHover", c.light ? c.accent.darker(112) : c.accent.lighter(108)}};
     for (auto it = tokens.cbegin(); it != tokens.cend(); ++it)
         sheet.replace("@" + it.key() + "@", it.value().name());
+    if (c.light) {
+        sheet.replace(":/step-up.svg", ":/step-up-light.svg");
+        sheet.replace(":/step-down.svg", ":/step-down-light.svg");
+    }
     return sheet;
 }
 } // namespace

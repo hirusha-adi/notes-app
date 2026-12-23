@@ -26,7 +26,7 @@ QToolButton#newNote { background: @accent@; color: @onAccent@; border-radius: 8p
 QToolButton#newNote:hover { background: @accentHover@; }
 QToolButton#newNote:pressed { background: @accent@; border: 1px solid @onAccent@; }
 QToolButton#newNote:focus { border: 1px solid @heading@; }
-QToolButton#viewTab { font-size: 13px; font-weight: 520; color: @muted@; }
+QToolButton#viewTab { padding-left: 8px; font-size: 13px; font-weight: 520; color: @muted@; }
 QToolButton#viewTab:checked { background: @selection@; color: @accent@; }
 QLabel#muted, QLabel#path { color: @muted@; font-size: 13px; }
 QLabel#category { color: @muted@; font-size: 11px; font-weight: 650; letter-spacing: 1px; }
@@ -39,12 +39,13 @@ QTreeView::item, QListView::item { height: 31px; padding: 0 5px; border-radius: 
 QListView::item { height: 33px; }
 QTreeView::item:hover, QListView::item:hover { background: @hover@; }
 QTreeView::item:selected, QListView::item:selected { background: @selection@; color: @heading@; }
+QTreeView#files { selection-background-color: @sidebar@; }
 QTreeView::branch { background: transparent; }
 QTreeView::branch:has-children:closed { image: url(:/tree-closed.svg); }
 QTreeView::branch:has-children:open { image: url(:/tree-open.svg); }
 QTabBar { background: transparent; }
 QTabBar::tab { background: transparent; border: 1px solid transparent; color: @muted@; border-radius: 7px;
-               min-width: 70px; width: 148px; height: 32px; padding: 0 8px; margin: 0 2px; font-size: 13px; }
+               min-width: 92px; max-width: 210px; height: 32px; padding: 0 10px; margin: 0 2px; font-size: 13px; }
 QTabBar::tab:hover { background: @hover@; color: @heading@; }
 QTabBar::tab:selected { color: @heading@; background: @surface@; border-color: @border@; }
 QTabBar QToolButton { background: @chrome@; }
@@ -85,4 +86,5 @@ QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QListWidget#outline { padding: 0 8px; }
 QToolButton#historyButton { font-size: 13px; font-weight: 500; }
-QTabBar QToolButton[accessibleName="Close tab"] { background: transparent; }
+QToolButton#closeTab { background: transparent; }
+QToolButton#closeTab:hover { background: @hover@; }
