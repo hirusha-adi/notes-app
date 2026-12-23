@@ -24,6 +24,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QToolButton>
 
 namespace {
 void write(const QString &path, QByteArray text) {
@@ -328,6 +329,54 @@ class SettingsTest : public QObject {
         QCOMPARE(history.commits.size(), 2);
     }
 
+    void pullToolbarReloadsOpenNotes() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is unavailable");
+        QTemporaryDir root, remote, other;
+        QVERIFY(root.isValid() && remote.isValid() && other.isValid());
+        const QString folder = QFileInfo(root.path()).canonicalFilePath();
+        QCOMPARE(QProcess::execute("git", {"init", "--quiet", "--bare", "--initial-branch=main",
+                                           "--template=", remote.path()}),
+                 0);
+        write(root.filePath("Today.md"), "initial");
+        WorkspaceHistory history;
+        history.configure(folder, {});
+        history.start(WorkspaceHistory::Initialize);
+        QTRY_VERIFY_WITH_TIMEOUT(!history.busy(), 15000);
+        QVERIFY(Git::setOrigin(folder, remote.path()).error.isEmpty());
+        history.start(WorkspaceHistory::Push, remote.path());
+        QTRY_VERIFY_WITH_TIMEOUT(history.lastPush().isValid(), 15000);
+        const auto pushed = history.lastPush();
+        Window window(folder);
+        window.show();
+        auto *pull = window.findChild<QToolButton *>("pullNow");
+        QVERIFY(pull && pull->isVisible() && pull->isEnabled());
+        QTRY_VERIFY(window.active());
+        QCOMPARE(window.active()->editor()->toPlainText(), "initial");
+        QCOMPARE(
+            QProcess::execute("git", {"clone", "--quiet", "--template=", remote.path(), other.path()}),
+            0);
+        write(other.filePath("Today.md"), "remote update");
+        write(other.filePath("Tomorrow.md"), "new");
+        QVERIFY(Git::commit(other.path(), "remote edit").error.isEmpty());
+        QVERIFY(Git::push(other.path(), remote.path()).error.isEmpty());
+        pull->click();
+        QVERIFY(!window.isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(window.isEnabled(), 15000);
+        QTRY_VERIFY(window.active());
+        QCOMPARE(window.active()->editor()->toPlainText(), "remote update");
+        QTRY_VERIFY(window.explorer()->notes().contains("Tomorrow.md"));
+        QCOMPARE(history.lastPush(), pushed);
+        window.active()->editor()->insertPlainText("unsaved ");
+        pull->click();
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QMessageBox *>(), 15000);
+        auto *warning = window.findChild<QMessageBox *>();
+        QVERIFY(warning->text().contains("local changes"));
+        warning->reject();
+        QVERIFY(window.active()->editor()->toPlainText().contains("unsaved"));
+        QVERIFY(read(root.filePath("Today.md")).contains("unsaved"));
+    }
+
     void localPushAndScheduleConsent() {
         if (QStandardPaths::findExecutable("git").isEmpty())
             QSKIP("Git is unavailable");
@@ -346,7 +395,10 @@ class SettingsTest : public QObject {
         auto *schedule = dialog.findChild<QCheckBox *>("git/pushEnabled");
         auto *hours = dialog.findChild<QSpinBox *>("git/pushHours");
         auto *apply = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Apply);
-        QVERIFY(origin && save && push && schedule && hours && apply);
+        auto *pull = window.findChild<QToolButton *>("pullNow");
+        auto *last = dialog.findChild<QLabel *>("lastPush");
+        QVERIFY(origin && save && push && schedule && hours && apply && pull && last);
+        QVERIFY(pull->isHidden());
         QTRY_VERIFY_WITH_TIMEOUT(origin->isEnabled(), 20000);
         origin->setText(remote.path());
         QVERIFY(!push->isEnabled());
@@ -370,6 +422,8 @@ class SettingsTest : public QObject {
                        QDateTime::currentDateTimeUtc().addSecs(3 * 3600);
         };
         QVERIFY(approved());
+        QVERIFY(!pull->isHidden());
+        QVERIFY(last->text().startsWith("No successful pushes"));
         QVERIFY(!QFileInfo::exists(remote.filePath("refs/heads/main")));
         {
             Confirmations confirm("Push workspace");
@@ -383,6 +437,8 @@ class SettingsTest : public QObject {
         schedule->click();
         apply->click();
         QVERIFY(!approved());
+        QVERIFY(!pull->isHidden());
+        QVERIFY(last->text().startsWith("Last successful push"));
         dialog.reject();
     }
 };

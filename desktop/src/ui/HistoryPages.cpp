@@ -90,6 +90,8 @@ QString activity(History::Action job) {
     case History::Push:
     case History::ScheduledPush:
         return "Committing and pushing…";
+    case History::Pull:
+        return "Pulling changes from origin…";
     case History::SetOrigin:
         return "Saving push destination…";
     default:
@@ -211,6 +213,9 @@ void SettingsDialog::gitPage(QVBoxLayout *layout) {
     schedule->addWidget(push);
     pushDue = hint();
     layout->addWidget(pushDue);
+    lastPush = hint();
+    lastPush->setObjectName("lastPush");
+    layout->addWidget(lastPush);
     commits = table("commits", {"Commit", "Message", "Created"}, 1);
     layout->addWidget(commits, 1);
     auto *actions = line(layout);
@@ -301,6 +306,9 @@ void SettingsDialog::showSchedule() {
     backupDue->setText(describe(History::ScheduledBackup, switches["backup/enabled"]->isChecked()
                                                               ? "Apply to start scheduled backups."
                                                               : "Scheduled backups are off."));
+    const auto pushed = timeline.lastPush();
+    lastPush->setText(pushed.isValid() ? "Last successful push · " + localTime(pushed)
+                                       : "No successful pushes from this workspace yet.");
     if (timeline.needsReview() && switches["git/pushEnabled"]->isChecked())
         pushDue->setText("Scheduled pushes paused. Review existing files and choose Commit changes.");
     else

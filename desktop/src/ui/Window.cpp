@@ -174,6 +174,14 @@ QWidget *Window::centerPane() {
     tabsRow->addWidget(tabStrip);
     tool(tabsRow, "plus", "New note  Ctrl+N", [this] { newNote(); });
     tabsRow->addStretch();
+    pullButton = tool(
+        tabsRow, "arrow-down-to-line", "Pull changes from origin",
+        [this] { startHistory(WorkspaceHistory::Pull); }, 17);
+    pullButton->setObjectName("pullNow");
+    pullButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    pullButton->setText("Pull");
+    pullButton->setFixedWidth(64);
+    pullButton->hide();
     tool(
         tabsRow, "text-search", "Search workspace  Ctrl+Shift+F", [this] { search->open(true, false); },
         17);

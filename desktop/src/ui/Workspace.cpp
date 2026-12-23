@@ -9,7 +9,9 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QInputDialog>
+#include <QMessageBox>
 #include <QSettings>
+#include <QToolTip>
 
 namespace {
 using History = WorkspaceHistory;
@@ -65,8 +67,8 @@ bool Window::finishEditing(std::function<void()> resume) {
     const bool detecting = timeline.action() == History::Detect;
     if (leavingWorkspace || timeline.recovering() || (!detecting && !flushAll()))
         return false;
-    if (!detecting && timeline.action() != History::Initialize &&
-        (!commitTimer.isActive() || !autoCommitEnabled()))
+    if (!detecting && timeline.action() != History::Initialize && timeline.action() != History::Push &&
+        timeline.action() != History::ScheduledPush && (!commitTimer.isActive() || !autoCommitEnabled()))
         return true;
     // A save may occur just before closing, or during a previous snapshot.
     // Let the worker finish, then recheck for any pending commit before leaving.
@@ -133,6 +135,14 @@ void Window::initializeWorkspace() {
 }
 
 void Window::updateHistoryButton() {
+    pullButton->setVisible(timeline.canPull());
+    pullButton->setEnabled(!timeline.busy());
+    const auto pushed = timeline.lastPush();
+    QString tip = "Pull changes from origin · Fast-forward only";
+    if (pushed.isValid())
+        tip +=
+            "\nLast successful push · " + QLocale().toString(pushed.toLocalTime(), QLocale::ShortFormat);
+    pullButton->setToolTip(tip);
     QString error;
     for (const auto action : {History::ScheduledBackup, History::ScheduledPush, History::AutoCommit}) {
         error = timeline.lastError(action);
@@ -158,16 +168,42 @@ void Window::configureHistory() {
         else if (autoCommitEnabled())
             startHistory(History::AutoCommit);
     });
-    connect(&timeline, &History::finished, this, [this](History::Action, const History::Outcome &out) {
-        if (out.reload) {
-            // Discard clean, stale editors and their undo stacks. Reopen only
-            // tabs whose files still exist in the restored tree.
-            setWorkspace(root);
-            openFirst = !active();
-            commitTimer.start();
+    connect(&timeline, &History::started, this, [this](History::Action action) {
+        pullButton->setEnabled(false);
+        if (action == History::Pull) {
+            pullButton->setFixedWidth(97);
+            pullButton->setText("Pulling…");
+            setEnabled(false);
         }
-        updateHistoryButton();
     });
+    connect(&timeline, &History::finished, this,
+            [this](History::Action action, const History::Outcome &out) {
+                if (action == History::Pull) {
+                    setEnabled(true);
+                    pullButton->setText("Pull");
+                    pullButton->setFixedWidth(64);
+                }
+                if (out.reload) {
+                    // Discard clean, stale editors and their undo stacks. Reopen only
+                    // tabs whose files still exist in the restored tree.
+                    setWorkspace(root);
+                    openFirst = !active();
+                    if (action != History::Pull)
+                        commitTimer.start();
+                }
+                updateHistoryButton();
+                if (action == History::Pull) {
+                    if (out.error.isEmpty()) {
+                        QToolTip::showText(pullButton->mapToGlobal(pullButton->rect().bottomLeft()),
+                                           out.message, pullButton);
+                    } else {
+                        auto *warning = new QMessageBox(QMessageBox::Warning, "Could not pull changes",
+                                                        out.error, QMessageBox::Ok, this);
+                        warning->setAttribute(Qt::WA_DeleteOnClose);
+                        warning->open();
+                    }
+                }
+            });
 }
 
 void Window::runScheduled() {
@@ -196,7 +232,8 @@ bool Window::startHistory(History::Action action, const QString &argument) {
     } else if (!readOnly && !flushAll()) {
         return false;
     }
-    if (action == History::RestoreBackup || action == History::RestoreCommit) {
+    if (action == History::RestoreBackup || action == History::RestoreCommit ||
+        action == History::Pull) {
         for (auto *pane : std::as_const(opened))
             pane->cancelSearch();
         saveSession();

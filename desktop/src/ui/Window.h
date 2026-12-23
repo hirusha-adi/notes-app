@@ -124,6 +124,6 @@ class Window final : public QMainWindow {
     QTimer check, scan, scheduleTimer, commitTimer;
     WorkspaceConfig config;
     WorkspaceHistory timeline;
-    QToolButton *historyButton;
+    QToolButton *historyButton, *pullButton;
     int defaultMode() const;
 };

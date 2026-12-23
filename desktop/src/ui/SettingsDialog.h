@@ -68,7 +68,7 @@ class SettingsDialog final : public QDialog {
     int historyOffset = 0;
     bool moreCommits = false;
     QLineEdit *remote;
-    QLabel *gitSummary, *backupDue, *pushDue;
+    QLabel *gitSummary, *backupDue, *pushDue, *lastPush;
     QString origin;
     bool gitLoaded = false, pushChanged = false;
 };
