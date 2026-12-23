@@ -33,7 +33,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           ./run.sh --test --package
-          QT_QPA_PLATFORM=offscreen ./dist/linux-Release/bin/vesper --build-info
+          QT_QPA_PLATFORM=offscreen ./dist/linux-Release/bin/notes-app --build-info
       - name: Build, test and deploy on Windows
         if: runner.os == 'Windows'
         shell: cmd
@@ -43,7 +43,7 @@ jobs:
         shell: pwsh
         run: |
           $bundle = 'dist/windows-Release'
-          foreach ($file in 'vesper.exe', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Svg.dll') {
+          foreach ($file in 'notes-app.exe', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Svg.dll') {
             if (!(Test-Path "$bundle/bin/$file")) { throw "Missing $file" }
           }
           if (!(Get-ChildItem $bundle -Recurse -Filter qwindows.dll)) { throw 'Missing Windows plugin' }

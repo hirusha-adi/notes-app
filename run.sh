@@ -34,9 +34,9 @@ if [[ $package == true ]]; then
     cmake --install "$build" --config "$config" --prefix "$root/dist/linux-$config"
 fi
 if [[ $launch == true ]]; then
-    binary="$build/vesper"
-    if [[ -x "$build/$config/vesper" ]]; then
-        binary="$build/$config/vesper"
+    binary="$build/notes-app"
+    if [[ -x "$build/$config/notes-app" ]]; then
+        binary="$build/$config/notes-app"
     fi
     exec "$binary" "$@"
 fi

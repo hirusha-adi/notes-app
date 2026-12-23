@@ -17,6 +17,7 @@ target_include_directories(vesper_core PUBLIC src)
 file(GLOB assets CONFIGURE_DEPENDS resources/icons/*.svg resources/fonts/*.ttf resources/*.svg resources/*.md)
 qt_add_resources(vesper_core "assets" PREFIX "/" BASE "resources" FILES ${assets})
 qt_add_executable(vesper WIN32 src/main.cpp)
+set_target_properties(vesper PROPERTIES OUTPUT_NAME notes-app)
 target_link_libraries(vesper PRIVATE vesper_core)
 add_custom_target(checkout_id
   COMMAND ${CMAKE_COMMAND} "-DSOURCE_ROOT=${CMAKE_CURRENT_SOURCE_DIR}"

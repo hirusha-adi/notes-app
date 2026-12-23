@@ -2,7 +2,7 @@
 Type=Application
 Name=Vesper
 Comment=Edit local Markdown notes
-Exec=vesper %f
+Exec=notes-app %f
 Icon=vesper
 Categories=Utility;TextEditor;
 Terminal=false
