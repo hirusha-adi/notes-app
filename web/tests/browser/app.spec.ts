@@ -205,6 +205,7 @@ test('search jumps to a later section and edits preserve surrounding pages', asy
   await page.locator('.vresults mark').click()
   await expect(gutter).toHaveText('4098')
   await page.keyboard.press('Escape')
+  expect(await page.evaluate(()=>window.getSelection()?.toString())).toBe('Bridge')
   await page.keyboard.insertText('Library')
   await page.keyboard.press('Control+s')
   const edited = source.replace('Bridge', 'Library')

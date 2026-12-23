@@ -536,7 +536,13 @@ export class Shell {
     private key(e:KeyboardEvent){
         if(e.isComposing||document.querySelector('dialog[open]')||!this.node.isConnected||this.busy||!this.workspace)return
         if(e.key==='Escape'){
-            if(!this.search.node.hidden)this.search.hide()
+            if(!this.search.node.hidden){
+                // Closing the search panel must leave the highlighted match
+                // selected. CodeMirror would collapse the selection on Escape.
+                e.preventDefault()
+                e.stopPropagation()
+                this.search.hide()
+            }
             else if(this.explorer.node.contains(document.activeElement))this.explorer.showTree()
             else if(narrow()){this.left(false);this.right('off')}
             return

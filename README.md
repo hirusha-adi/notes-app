@@ -112,7 +112,7 @@ node tests/benchmark.mjs
 python3 tests/credentials.py vesper-web:local
 ```
 
-The test suites use disposable workspaces and local bare Git remotes. The benchmark creates a roughly 128 MiB active note and 5,000 smaller notes and drives Chromium. Allow space for the input and its atomic replacement. See the [native benchmark](desktop/README.md#performance) for the desktop workload.
+The test suites use disposable workspaces and local bare Git remotes. The benchmark creates a roughly 128 MiB active note and 5,000 smaller notes and drives Chromium. Allow space for the input and its atomic replacement. See the [native benchmark](desktop/README.md#observed-linux-performance) for the desktop workload.
 
 ## Source map
 

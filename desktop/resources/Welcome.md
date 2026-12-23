@@ -1,6 +1,6 @@
 # Welcome to Vesper
 
-This is your first note. Everything you write lives in **plain Markdown files** on your computer. Edit this page, or start with a blank note.
+This is your first note. Everything you write lives in **plain Markdown files** in this workspace. Edit this page, or start with a blank note.
 
 ## Make it yours
 
@@ -12,4 +12,4 @@ This is your first note. Everything you write lives in **plain Markdown files** 
 
 Open [[Markdown guide]] for formatting examples. Use `Ctrl+O` to jump to another note, or `Ctrl+P` to find a command.
 
-> Click the workspace name at the top left to open your own folder. Try a color scheme with the palette beside Settings.
+> Click the workspace name at the top left to open another workspace. Try a color scheme with the palette beside Settings.
