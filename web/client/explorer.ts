@@ -243,8 +243,10 @@ export class Explorer {
     }
     // The browser has no access to the user's SSH terminal. Only copy a quoted
     // command for the operator to paste in an existing server-side session.
-    private async terminal(parent:string){
-        const path=['/srv/hirusha-notes-data',this.shell.workspace.name,parent].filter(Boolean).join('/')
+    async terminal(parent:string){
+        const {name,hostDirectory}=this.shell.workspace
+        const root=hostDirectory||'/srv/hirusha-notes-data/'+name
+        const path=parent?root+'/'+parent:root
         if(/[\x00-\x1f\x7f]/.test(path))throw Error('This folder name cannot be copied safely.')
         const command="cd -- '"+path.replaceAll("'","'\\''")+"'"
         try{

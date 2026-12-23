@@ -172,6 +172,8 @@ export function settings(s:Shell,page:string){
             box('vrow',box('grow explain','Next backup · '+(h.nextBackup?date(h.nextBackup):'Off')),refreshButton(),button('Back up now',()=>action('backup'),'','history')))
         picker(h.copies.map(c=>({id:c.id,name:date(c.created)+' · '+c.kind,hint:`${c.files} files · ${(c.bytes/1048576).toFixed(1)} MB`})),'No backups yet')
         body.append(box('vrow end',
+            tool('square-terminal','Copy terminal command for backup folder',()=>s.explorer.terminal(selected?'_backups/'+selected+'/files':'_backups')),
+            box('grow'),
             button('Verify',()=>action('verify',selected),'needs-selection'),
             button('Restore',()=>action('restoreBackup',selected,'Restore backup','Replace workspace files with this backup? A safety copy will be made first.',true),'needs-selection'),
             button('Delete',()=>action('deleteBackup',selected,'Delete backup','This will permanently remove the selected backup.',true),'needs-selection')))
@@ -179,14 +181,15 @@ export function settings(s:Shell,page:string){
     function git(h:History){
         const message=input('Commit message')
         const remote=input('Remote URL',h.origin)
+        remote.placeholder='https://github.com/owner/notes.git'
+        const saveRemote=button('Save remote',()=>action('setOrigin',remote.value.trim()))
         body.append(
             row('Commit automatically','Record local changes after five idle seconds.',toggle('Commit automatically','git/autoCommit')),
             box('vrow',message,button('Commit changes',()=>action('commit',message.value))),
-            box('vrow',remote,button('Save remote',()=>action('setOrigin',remote.value.trim()))),
+            box('vrow',remote,saveRemote),
             row('Push automatically','Commits and sends changes to origin.',toggle('Push automatically','git/pushEnabled',false)),
             row('Push every','Hours between pushes.',number('git/pushHours','Push every',1,8760,1)))
         const push=button('Push now',()=>action('push',h.origin,'Push now',`Commit and send ${h.branch} and its history to ${h.origin}? This can include private notes and deleted files.`))
-        push.disabled=!h.origin
         const update=button('Pull',()=>task('Pulling…',async()=>{
             if(await pull(s)){
                 selected=''
@@ -196,6 +199,14 @@ export function settings(s:Shell,page:string){
             feedback('')
         }),'','arrow-down-to-line')
         update.hidden=!h.canPull
+        const validateRemote=()=>{
+            const changed=remote.value.trim()!==h.origin
+            saveRemote.disabled=!changed
+            update.disabled=push.disabled=changed||!h.origin
+            feedback(changed?'Save the new remote before pulling or pushing.':'')
+        }
+        remote.oninput=validateRemote
+        validateRemote()
         const newer=button('Newer',()=>changePage(Math.max(0,offset-200)),'flat','arrow-left')
         const older=button('Older',()=>changePage(offset+200),'flat','arrow-right')
         newer.disabled=offset===0
