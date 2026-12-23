@@ -1,8 +1,16 @@
 #include "Search.h"
 #include "Tags.h"
+#include "workspace/Vault.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QSet>
+#include <QStringConverter>
 
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <algorithm>
 
 namespace Search {
 namespace {
@@ -216,7 +224,12 @@ struct Plan {
             return;
 
         const bool glob = query.mode == Mode::Glob && hasMagic(query.text);
-        if (!glob && query.mode != Mode::Regex && !query.wholeWord) {
+        // QString's long-string case-insensitive search can miss surrogate
+        // pairs in the needle. PCRE handles those as Unicode scalars.
+        const bool scalarSearch =
+            !query.caseSensitive && std::any_of(query.text.cbegin(), query.text.cend(),
+                                                [](QChar ch) { return ch.isHighSurrogate(); });
+        if (!glob && query.mode != Mode::Regex && !query.wholeWord && !scalarSearch) {
             literal = query.text;
             sensitivity = query.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
             return;
@@ -268,5 +281,287 @@ bool matchesPath(const QString &relative, const QString &pattern) {
         previous = pattern;
     }
     return cached.matches(relative);
+}
+
+namespace {
+constexpr int blockBytes = 128 * 1024;
+constexpr int overlap = 32 * 1024;
+
+bool visible(const QString &relative) {
+    if (!Vault::isMarkdown(relative) || QDir::isAbsolutePath(relative) || relative.contains('\\') ||
+        relative.contains(QChar::Null))
+        return false;
+    for (const auto part : QStringView(relative).tokenize(u'/'))
+        if (part.isEmpty() || part.startsWith('.') || part.compare(u"_images", Qt::CaseInsensitive) == 0)
+            return false;
+    return relative.section('/', 0, 0).compare("_backups", Qt::CaseInsensitive) != 0;
+}
+
+// End a read on a UTF-8 scalar boundary. Defer a trailing CR so the next
+// read can distinguish CRLF from an isolated carriage return.
+qsizetype completeBytes(QByteArrayView bytes) {
+    if (bytes.isEmpty())
+        return 0;
+    if (bytes.back() == '\r')
+        return bytes.size() - 1;
+    auto start = bytes.size() - 1;
+    while (start > 0 && (bytes[start] & 0xc0) == 0x80 && bytes.size() - start < 4)
+        --start;
+    const uchar lead = bytes[start];
+    const int width = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+    return bytes.size() - start < width ? start : bytes.size();
+}
+
+qsizetype utf8Size(QStringView text) {
+    qsizetype n = 0;
+    for (const auto ch : text)
+        n += ch.unicode() <= 0x7f ? 1 : ch.unicode() <= 0x7ff || ch.isSurrogate() ? 2 : 3;
+    return n;
+}
+
+qsizetype boundary(QStringView text, qsizetype pos) {
+    return pos - int(pos < text.size() && text[pos].isLowSurrogate());
+}
+
+void snippet(Hit &hit, QStringView line, qsizetype at, qsizetype end) {
+    auto left = boundary(line, qMax<qsizetype>(0, at - 44));
+    auto right = boundary(line, qMin(line.size(), at + 120));
+    while (left < at && line[left].isSpace())
+        ++left;
+    while (right > end && line[right - 1].isSpace())
+        --right;
+    hit.snippet = line.sliced(left, right - left).toString();
+    hit.start = at - left;
+    hit.span = qMin(end, right) - at;
+    hit.characters = end - at;
+    if (right < end)
+        hit.snippet += QChar(0x2026);
+}
+
+// One scanner per file. A long line keeps its look-behind and a suffix for
+// matches crossing the read boundary, never a growing copy of the file.
+class Scanner {
+  public:
+    Scanner(const Plan &plan, const QString &path, Report &report,
+            const std::function<bool()> &cancelled, int limit)
+        : plan(plan), path(path), report(report), cancelled(cancelled), limit(limit) {}
+
+    bool scan(QFile &file) {
+        const auto initial = report.hits.size();
+        QCryptographicHash digest(QCryptographicHash::Sha256);
+        const auto size = file.size();
+        const bool filesOnly = plan.literal.isEmpty() && plan.expression.pattern().isEmpty();
+        do {
+            if (stop())
+                return false;
+            const bool first = !file.pos();
+            const auto raw = file.read(filesOnly ? Tags::HeaderBytes + 1 : blockBytes);
+            if (raw.isEmpty() && file.pos() != size)
+                return false;
+            if (first) {
+                if (filesOnly || !plan.tags.isEmpty()) {
+                    const auto names = Tags::read(QString::fromUtf8(
+                        raw.first(qMin<qsizetype>(raw.size(), Tags::HeaderBytes + 1))));
+                    for (const auto &tag : plan.tags)
+                        if (!names.contains(tag, Qt::CaseInsensitive))
+                            return true;
+                    if (filesOnly) {
+                        if (report.hits.size() == limit) {
+                            report.truncated = true;
+                        } else {
+                            Hit hit;
+                            hit.path = path;
+                            hit.actualTags = names;
+                            report.hits.append(std::move(hit));
+                        }
+                        return true;
+                    }
+                }
+                if (raw.startsWith("\xef\xbb\xbf"))
+                    offset = 3;
+            }
+            digest.addData(raw);
+            if (!report.truncated) {
+                const auto start = first ? offset : 0;
+                tail.append(QByteArrayView(raw).sliced(start));
+                if (!batch(file.pos() >= size))
+                    return false;
+            }
+            if (report.truncated && initial == report.hits.size())
+                return true;
+        } while (file.pos() < size);
+        if (file.pos() != size || file.size() != size)
+            return false;
+        if (initial < report.hits.size()) {
+            const auto hash = digest.result();
+            for (auto i = initial; i < report.hits.size(); ++i)
+                report.hits[i].digest = hash;
+        }
+        return true;
+    }
+
+  private:
+    bool stop() {
+        if (cancelled && cancelled()) {
+            report.error = "Search cancelled.";
+            return true;
+        }
+        return false;
+    }
+
+    bool next(QStringView line, qsizetype &at, qsizetype &end) {
+        if (!plan.literal.isEmpty()) {
+            at = line.indexOf(plan.literal, at, plan.sensitivity);
+            end = at + plan.literal.size();
+            return at >= 0;
+        }
+        // The stateless decoder validated the complete UTF-16 buffer. Do
+        // not revalidate an entire giant line for every individual match.
+        const auto match = plan.expression.matchView(line, at, Regex::NormalMatch,
+                                                     Regex::DontCheckSubjectStringMatchOption);
+        if (!match.isValid()) {
+            report.error = "The pattern is too complex. Try a simpler search.";
+            return false;
+        }
+        if (!match.hasMatch())
+            return false;
+        at = match.capturedStart();
+        end = match.capturedEnd();
+        if (end <= at || boundary(line, at) != at || boundary(line, end) != end) {
+            report.error = "Use a pattern that matches complete characters.";
+            return false;
+        }
+        return true;
+    }
+
+    bool batch(bool last) {
+        const auto bytes = last ? tail.size() : completeBytes(tail);
+        QStringDecoder decoder(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless |
+                                                         QStringDecoder::Flag::ConvertInitialBom);
+        const QString text = decoder(QByteArrayView(tail).first(bytes));
+        if (decoder.hasError() || text.contains(QChar::Null))
+            return false;
+        const QStringView view(text);
+        qsizetype counted = 0;
+        qint64 disk = offset;
+        // Count UTF-8 bytes incrementally. Slicing the prefix afresh per hit
+        // would make a long, match-dense line quadratic.
+        auto byteAt = [&](qsizetype pos) {
+            disk += utf8Size(view.sliced(counted, pos - counted));
+            counted = pos;
+            return disk;
+        };
+        qsizetype pos = 0;
+        while (pos < text.size()) {
+            qsizetype stopAt = pos;
+            while (stopAt < view.size() && view[stopAt] != '\r' && view[stopAt] != '\n')
+                ++stopAt;
+            const auto line = view.sliced(pos, stopAt - pos);
+            const bool partial = stopAt == text.size() && !last;
+            auto until =
+                partial ? boundary(line, qMax<qsizetype>(0, line.size() - overlap)) : line.size();
+            qsizetype at = skip, end;
+            while (at < until && next(line, at, end) && at < until) {
+                if (stop())
+                    return false;
+                if (report.hits.size() == limit) {
+                    report.truncated = true;
+                    return true;
+                }
+                if (partial && end == line.size()) {
+                    report.error = "A match exceeds the search window. Use a shorter pattern.";
+                    return false;
+                }
+                Hit hit;
+                hit.path = path;
+                hit.offset = byteAt(pos + at);
+                hit.length = byteAt(pos + end) - hit.offset;
+                hit.line = lineNumber;
+                hit.column = qMin<qint64>(INT_MAX, column + at);
+                snippet(hit, line, at, end);
+                report.hits.append(std::move(hit));
+                at = end;
+                until = qMax(until, end);
+            }
+            if (!report.error.isEmpty())
+                return false;
+            if (partial) {
+                // Retain context for word boundaries, snippets and regex
+                // look-behind. Already reported matches cannot be revisited.
+                until = qMax(until, skip);
+                const auto consumed = boundary(line, qMax<qsizetype>(0, until - 256));
+                skip = until - consumed;
+                column += consumed;
+                const auto bytesUsed = utf8Size(view.first(pos + consumed));
+                offset += bytesUsed;
+                tail.remove(0, bytesUsed);
+                return true;
+            }
+            skip = column = 0;
+            ++lineNumber;
+            pos = stopAt + 1;
+            if (pos < view.size() && view[stopAt] == '\r' && view[pos] == '\n')
+                ++pos;
+        }
+        tail.remove(0, bytes);
+        offset += bytes;
+        return true;
+    }
+
+    const Plan &plan;
+    const QString &path;
+    Report &report;
+    const std::function<bool()> &cancelled;
+    int limit;
+    QByteArray tail;
+    qint64 offset = 0, lineNumber = 1, column = 0;
+    qsizetype skip = 0;
+};
+} // namespace
+
+Report run(const QString &root, const QStringList &notes, const Query &query,
+           const std::function<bool()> &cancelled, int limit) {
+    const Plan plan(query);
+    Report report;
+    report.error = plan.error;
+    if (!report.error.isEmpty())
+        return report;
+    const auto canonical = QFileInfo(root).canonicalFilePath();
+    if (canonical.isEmpty() || Vault::isBackupPath({}, canonical)) {
+        report.error = "Choose a valid workspace folder.";
+        return report;
+    }
+    const QDir folder(canonical);
+    QSet<QString> seen;
+    for (const auto &path : notes) {
+        if (cancelled && cancelled()) {
+            report.error = "Search cancelled.";
+            break;
+        }
+        if (!visible(path) || seen.contains(path) ||
+            (!plan.include.empty() && !plan.include.matches(path)) || plan.exclude.matches(path))
+            continue;
+        seen.insert(path);
+        const QFileInfo info(folder.filePath(path));
+        QFile file(info.filePath());
+        // A scan result might be stale, including directories replaced by
+        // symlinks between indexing and search.
+        if (!info.isFile() || info.isSymLink() || info.canonicalFilePath() != info.filePath() ||
+            !file.open(QIODevice::ReadOnly)) {
+            ++report.skipped;
+            continue;
+        }
+        const auto initial = report.hits.size();
+        Scanner scanner(plan, path, report, cancelled, qMax(0, limit));
+        if (!scanner.scan(file)) {
+            report.hits.resize(initial);
+            ++report.skipped;
+        }
+        if (report.truncated || !report.error.isEmpty())
+            break;
+    }
+    if (!report.error.isEmpty())
+        report.hits.clear();
+    return report;
 }
 } // namespace Search
