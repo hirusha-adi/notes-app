@@ -80,18 +80,35 @@ export async function atomic(file, bytes, beforePublish = async () => {}) {
   } finally { await rm(tmp, { force: true }) }
 }
 
-export async function readNote(root, path) {
+function offset(value) {
+  expect(Number.isSafeInteger(value) && value >= 0, 'Invalid section offset.')
+  return value
+}
+
+function snapshot(revision) {
+  expect(typeof revision === 'string' && /^\d{1,16}:\d{1,16}:[a-f0-9]{64}$/.test(revision),
+    'This section is out of date. Reopen the note before editing.', 409)
+  const [start,end] = revision.split(':')
+  return { revision, start: offset(Number(start)), end: offset(Number(end)) }
+}
+
+function current(note) {
+  expect(!note.stale, 'Changed on disk. Your edits were not written. Copy them before reloading.', 409)
+  return note
+}
+
+export async function readNote(root, path, options = {}) {
   const file = await locate(root, path)
-  const bytes = await readBytes(file)
-  let raw
-  try { raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
-  catch { throw new RequestError('This note is not valid UTF-8.') }
-  expect(!raw.includes('\0'), 'Cannot open binary content as a note.')
-  return {
-    file, note: { text: raw.replace(/\r\n?/g, '\n'), revision: hash(bytes) },
-    newline: raw.match(/\r\n?|\n/)?.[0] ?? '\n',
-    bom: bytes.subarray(0, 3).equals(Buffer.from([239,187,191])) ? '\ufeff' : ''
+  const { revision, direction, boundary, lines, locate: locateCursor } = options
+  const args = { note: file, offset: offset(options.offset ?? 0),
+    lines: lines === true, locate: locateCursor === true }
+  if (revision !== undefined) Object.assign(args, snapshot(revision))
+  if (direction !== undefined) {
+    expect(direction === 1 || direction === -1, 'Invalid section direction.')
+    args.direction = direction
+    if (boundary !== undefined) args.boundary = offset(boundary)
   }
+  return { file, note: current(await core(root, 'section', args)) }
 }
 
 export function checkRevision(actual, expected) {
@@ -99,14 +116,10 @@ export function checkRevision(actual, expected) {
 }
 
 export async function saveNote(root, { path, text, revision }) {
-  const { file, note, newline, bom } = await readNote(root, path)
-  checkRevision(note.revision, revision)
-  string(text, 64 * 1024 * 1024)
-  if (text === note.text) return note
-  const bytes = Buffer.from(bom + text.replace(/\r\n?|\n/g, newline))
-  expect(bytes.length <= 64 * 1024 * 1024, 'The web editor supports notes up to 64 MiB.', 413)
-  await atomic(file, bytes, async () => checkRevision(hash(await readBytes(file)), revision))
-  return { text, revision: hash(bytes) }
+  const note = await locate(root, path)
+  string(text, 8 * 1024 * 1024)
+  expect(Buffer.byteLength(text) <= 8 * 1024 * 1024, 'A single edited section can contain at most 8 MiB.', 413)
+  return current(await core(root, 'section', { note, text, ...snapshot(revision) }))
 }
 
 export async function createEntry(root, path, folder) {
@@ -134,10 +147,11 @@ export async function trashEntry(root, path, trash) {
 }
 
 export async function tags(root, body) {
-  const { note } = await readNote(root, body.path)
   const write = body.tags !== undefined
+  const { note } = await readNote(root, body.path, write ? { revision: body.revision } : {})
   if (write) {
     checkRevision(note.revision, body.revision)
+    expect(!note.start, 'Open the first section to edit the tags.')
     expect(Array.isArray(body.tags) && body.tags.length <= 1000, 'Invalid tag list.')
     for (const tag of body.tags) string(tag, 256)
   }

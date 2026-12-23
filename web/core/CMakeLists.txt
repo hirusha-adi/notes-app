@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui)
 set(src "${CMAKE_CURRENT_LIST_DIR}/../../desktop/src")
 add_executable(vesper-core main.cpp
+    ${src}/storage/NoteFile.cpp
     ${src}/backups/Backups.cpp ${src}/backups/SnapshotTree.cpp
     ${src}/history/Git.cpp ${src}/images/Images.cpp
     ${src}/search/Search.cpp ${src}/search/Replace.cpp ${src}/search/Tags.cpp

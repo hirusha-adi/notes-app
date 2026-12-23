@@ -5,11 +5,14 @@
 #include "images/Images.h"
 #include "search/Replace.h"
 #include "search/Tags.h"
+#include "storage/NoteFile.h"
 #include "workspace/Config.h"
 #include "workspace/Vault.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QFuture>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -134,12 +137,93 @@ Object git(const Git::Result &r) {
             {"commits", commits},   {"dirty", r.hasChanges}, {"initialized", r.initialized}};
 }
 
+// Restore a single section, never a whole document. The revision binds its
+// exact byte range, contents, file size and high-resolution modification time.
+// It stays valid across independent worker processes and after a rename.
+QString revision(const NoteFile &note) {
+    return QString::number(note.start) + ':' + QString::number(note.end) + ':' +
+           QString::fromLatin1(note.revision());
+}
+
+Object section(const Object &in) {
+    constexpr qint64 maxEdit = 8 * 1024 * 1024;
+    const auto path = in["note"].toString();
+    if (!path.startsWith(in["root"].toString() + '/') || QFileInfo(path).canonicalFilePath() != path)
+        throw QString("This note is no longer available in the workspace.");
+    const auto id = in["revision"].toString();
+    const auto offset = in["offset"].toInteger();
+    const auto direction = in["direction"].toInt();
+    const auto lines = in["lines"].toBool();
+    const auto save = in.contains("text");
+    const auto stale = Object{{"stale", true}};
+    NoteFile note;
+    if (!id.isEmpty()) {
+        // CRLF may take two bytes per entered newline, plus a UTF-8 BOM.
+        const auto start = in["start"].toInteger();
+        const auto end = in["end"].toInteger();
+        if (start < 0 || end < start || end - start > 2 * maxEdit + 3)
+            return stale;
+        note = NoteFile::load(path, start, end);
+        if (!note.error.isEmpty() || revision(note) != id) {
+            if (save || direction || lines)
+                return stale;
+            note = {};
+        }
+    }
+    if (note.path.isEmpty()) {
+        if (save || direction || lines)
+            return stale;
+        note = NoteFile::load(path, offset);
+    } else if (save) {
+        const auto text = in["text"].toString();
+        if (text.toUtf8().size() > maxEdit)
+            throw QString("A single edited section can contain at most 8 MiB. Split the paste.");
+        note = note.save(text);
+    } else if (direction) {
+        const auto near = in["boundary"].toInteger(-1);
+        if (near < 0) {
+            note = note.adjacent(direction > 0);
+        } else {
+            const auto first = direction > 0 ? note.end : near;
+            const auto last = direction > 0 ? near : note.start;
+            if (last < first || last - first > 2 * maxEdit + 3)
+                return stale;
+            note = NoteFile::load(path, first, last);
+        }
+    }
+    check(note.error);
+    Object result{{"text", note.text},
+                  {"revision", revision(note)},
+                  {"size", note.size},
+                  {"start", note.start},
+                  {"end", note.end}};
+    if (lines)
+        result.insert("firstLine", note.firstLineNumber());
+    if (in["locate"].toBool() && offset >= note.start && offset <= note.end) {
+        // Search reports disk byte offsets. The editor uses normalized UTF-16
+        // offsets, including when the visible section bisects a long line.
+        QFile raw(path);
+        if (!raw.open(QIODevice::ReadOnly) || !raw.seek(note.start))
+            return stale;
+        const auto bytes = raw.read(offset - note.start);
+        if (bytes.size() != offset - note.start || note.changedOnDisk())
+            return stale;
+        auto prefix = QString::fromUtf8(bytes);
+        if (note.start && bytes.startsWith("\xef\xbb\xbf"))
+            prefix.prepend(QChar::ByteOrderMark);
+        result.insert("position", qint64(prefix.size() - prefix.count("\r\n")));
+    }
+    return result;
+}
+
 QJsonValue run(const Object &in) {
     const auto op = in["op"].toString();
     const auto root = in["root"].toString();
     const auto arg = in["arg"].toString();
     if (root.isEmpty() || root != QFileInfo(root).canonicalFilePath() || QDir(root).isRoot())
         throw QString("Workspace unavailable.");
+    if (op == "section")
+        return section(in);
     if (op == "scan") {
         const auto index = Vault::scan(root);
         return Object{{"notes", Array::fromStringList(index.notes)},

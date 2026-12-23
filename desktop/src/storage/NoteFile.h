@@ -20,8 +20,10 @@ class NoteFile {
     qint64 end = 0; // exclusive
     qint64 size = 0;
 
-    // Opens the page containing offset, clamped to the file.
-    static NoteFile load(const QString &path, qint64 offset = 0);
+    // Opens the page containing offset. An exact end restores an edited page
+    // whose boundaries no longer match the regular page grid.
+    static NoteFile load(const QString &path, qint64 offset = 0, qint64 exactEnd = -1);
+    QByteArray revision() const;
     bool paged() const { return start > 0 || end < size; }
     qint64 previousOffset() const { return previous; }
     // Use after saving edits to continue at the exact boundary, even if

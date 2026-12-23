@@ -88,7 +88,15 @@ bool NoteFile::changedOnDisk() const {
     return !timestamp(file, current) || current != modified || file.size() != size;
 }
 
-NoteFile NoteFile::load(const QString &path, qint64 offset) {
+QByteArray NoteFile::revision() const {
+    if (!error.isEmpty() || digest.isEmpty())
+        return {};
+    const auto metadata = QByteArray::number(start) + ':' + QByteArray::number(end) + ':' +
+                          QByteArray::number(size) + ':' + QByteArray::number(modified) + ':';
+    return QCryptographicHash::hash(metadata + digest, QCryptographicHash::Sha256).toHex();
+}
+
+NoteFile NoteFile::load(const QString &path, qint64 offset, qint64 exactEnd) {
     NoteFile note;
     note.path = path;
     const QFileInfo info(path);
@@ -104,6 +112,16 @@ NoteFile NoteFile::load(const QString &path, qint64 offset) {
     }
 
     note.size = file.size();
+    if (exactEnd >= 0) {
+        if (offset < 0 || exactEnd < offset || exactEnd > note.size) {
+            note.error = readError();
+            return note;
+        }
+        note.start = offset;
+        note.end = exactEnd;
+        note.readPage(file);
+        return note;
+    }
     offset = qBound<qint64>(0, offset, qMax<qint64>(0, note.size - 1));
     qint64 anchor = offset / page * page;
     note.start = boundary(file, note.size, anchor);
