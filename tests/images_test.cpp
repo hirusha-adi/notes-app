@@ -6,7 +6,7 @@
 class ImagesTest : public QObject {
     Q_OBJECT
 
-private slots:
+  private slots:
     void markdown() {
         auto plain = Images::parse("  ![My lake](../_images/Lake%20view.png) ");
         QVERIFY(plain);
@@ -37,6 +37,25 @@ private slots:
         QVERIFY(!Images::parse("text ![inline](path)"));
         QVERIFY(!Images::parse("![](one.png) ![](two.png)"));
         QVERIFY(!Images::parse("![]()"));
+    }
+
+    void thumbnailBounds() {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto source = temp.filePath("image.png");
+        QImage image(400, 200, QImage::Format_ARGB32);
+        image.fill(Qt::blue);
+        QVERIFY(image.save(source));
+        QCOMPARE(Images::preview(source, 500, 500).size(), QSize(400, 200));
+        QCOMPARE(Images::preview(source, 100, 100).size(), QSize(100, 50));
+        QCOMPARE(Images::preview(source, 400, 80).size(), QSize(160, 80));
+        QVERIFY(Images::preview(source, 0, 200).isNull());
+        QVERIFY(Images::preview(temp.path(), 20, 20).isNull());
+        QFile invalid(source);
+        QVERIFY(invalid.open(QIODevice::WriteOnly));
+        invalid.write("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"></svg>");
+        invalid.close();
+        QVERIFY(Images::preview(source, 20, 20).isNull());
     }
 
     void localPathsOnly() {
