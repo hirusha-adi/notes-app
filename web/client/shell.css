@@ -69,8 +69,7 @@ select.vf{cursor:pointer}
 .vstrip,.vtop{height:49px;background:var(--chrome)}
 .vtop{background:var(--sidebar)}
 .vstrip{padding-left:8px;gap:3px}
-.vstrip .pull{color:var(--accent)}
-.vstrip .pull .vi{transform:rotate(90deg)}
+.vstrip .pull{color:var(--accent);font-weight:570;padding:5px 8px;gap:5px}
 .vtabs{display:flex;align-items:center;flex:0 1 auto;height:48px;overflow-x:auto;overflow-y:hidden;overscroll-behavior:contain;scrollbar-color:var(--faint) transparent;min-width:0}
 .vtabs::-webkit-scrollbar{height:7px}
 .vtabs::-webkit-scrollbar-thumb{background:var(--faint);border-radius:4px}
@@ -118,7 +117,7 @@ select.vf{cursor:pointer}
 .vnotice{position:fixed;bottom:47px;left:50%;transform:translateX(-50%);z-index:50;padding:11px 15px;max-width:min(90vw,650px);min-width:210px;cursor:pointer;overflow-wrap:anywhere}
 .vnotice.error{color:var(--danger)}
 @container (max-width:580px){
- .vstatus .count,.vstrip .hide-small,.vheader .crumb{display:none}
+ .vstatus .count,.vstrip .hide-small,.vheader .crumb,.vstrip .pull span{display:none}
  .vheader .modes{margin-left:auto}
 }
 @container (max-width:335px){

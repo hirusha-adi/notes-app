@@ -1,7 +1,7 @@
 
 import './shell.css'
 import './panels.css'
-import {api,type Workspace,type Hit} from './api'
+import {api,setWorkspace,type Workspace,type Hit} from './api'
 import {applyTheme} from './colors'
 import {Tabs,validMode,type Tab} from './tabs'
 import {Explorer,attachSplitter} from './explorer'
@@ -42,7 +42,9 @@ export class Shell {
     private pendingStats?:number
     private modeName=box('vrow')
     private lastWidth=innerWidth
-    private pullButton=tool('arrow-down-to-line','Pull',()=>pull(this),'pull')
+    private pullLabel=el('span','','Pull')
+    private pullButton=button('',()=>pull(this),'pull flat','arrow-down-to-line')
+    private refreshId=0
     private rightButton=tool('panel-right','Toggle right sidebar  Ctrl+Shift+\\',()=>this.right('toggle'))
     readonly tabs=new Tabs(this.documents,{
         changed:()=>this.changed(),
@@ -57,6 +59,7 @@ export class Shell {
     constructor(private host:HTMLElement,private logout:()=>void){}
     async init(){
         applyTheme('iris')
+        this.pullButton.append(this.pullLabel)
         this.pullButton.hidden=true
         this.strip.setAttribute('role','tablist')
         this.strip.onwheel=e=>{
@@ -111,6 +114,7 @@ export class Shell {
     }
     async exclusive(fn:()=>Promise<void>){
         if(this.busy)throw Error('Another workspace operation is still running.')
+        ++this.refreshId
         this.busy=true
         this.node.inert=true
         const active=document.activeElement
@@ -138,6 +142,7 @@ export class Shell {
         await this.exclusive(async()=>{
             this.persist()
             const ws=await api.open(name)
+            setWorkspace(ws.name)
             this.workspace=ws
             remember('last',ws.name)
             applyTheme(ws.settings['appearance/scheme'])
@@ -158,8 +163,10 @@ export class Shell {
             this.right('restore')
             const path=this.tabs.list.find(t=>t.path===state.path)?.path??this.tabs.list[0]?.path??
                 (files.has('Welcome.md')?'Welcome.md':ws.notes[0])
-            if(path)await this.tabs.open(path,false,false)
-            else this.update()
+            if(path)try{
+                if(await this.tabs.open(path,true,false))return
+            }catch(error){fail(error)}
+            this.update()
         })
     }
     workspaceMenu(anchor:HTMLElement){
@@ -188,18 +195,23 @@ export class Shell {
         this.logout()
     }
     async refresh(reloadAll=false){
+        const id=++this.refreshId
         const name=this.workspace.name
         const ws=await api.open(name)
-        if(name!==this.workspace.name)return
+        if(id!==this.refreshId||name!==this.workspace.name)return
         this.apply(ws)
         for(const t of [...this.tabs.list]){
+            if(id!==this.refreshId)return
             if(!ws.notes.includes(t.path)){
                 if(!t.loaded?.dirty)this.tabs.remove(t.path)
                 continue
             }
             if(reloadAll||t===this.tabs.current)await this.tabs.reload(t)
         }
+        if(id!==this.refreshId)return
         if(this.tabs.current)this.update()
+        else if(reloadAll&&!this.tabs.list.length&&ws.notes.length)
+            await this.tabs.open(ws.notes.includes('Welcome.md')?'Welcome.md':ws.notes[0])
         else await this.tabs.resume()
     }
     apply(ws:Workspace){
@@ -210,10 +222,12 @@ export class Shell {
         this.explorer.refresh()
         this.pullStatus()
     }
-    pullStatus(){
+    pullStatus(working=false){
         const ws=this.workspace
         this.pullButton.hidden=!ws.canPull
-        tip(this.pullButton,'Pull from origin  '+(ws.lastPush?'Last push '+new Date(ws.lastPush).toLocaleString():''))
+        this.pullButton.disabled=working
+        this.pullLabel.textContent=working?'Pulling…':'Pull'
+        tip(this.pullButton,'Pull from origin  Fast-forward only'+(ws.lastPush?' • Last push '+new Date(ws.lastPush).toLocaleString():''))
     }
     left(visible=!!this.explorer.node.hidden){
         this.explorer.node.hidden=!visible
@@ -480,6 +494,7 @@ export class Shell {
             ['Command palette','square-terminal',()=>this.commands(),'Ctrl+P'],
             ['Manage backups','history',()=>this.settings('Backups')],
             ['Git history and push','git',()=>this.settings('Git history')],
+            ['Pull from origin','arrow-down-to-line',()=>pull(this)],
             ['Search workspace','text-search',()=>this.search.show(true,false),'Ctrl+Shift+F'],
             ['Replace in workspace','text-search',()=>this.search.show(true,true),'Ctrl+Shift+H'],
             ['Find in note','search',()=>this.search.show(false,false),'Ctrl+F'],

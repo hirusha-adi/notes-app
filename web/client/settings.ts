@@ -8,15 +8,21 @@ const date=(when:string)=>when?new Date(when).toLocaleString():'Never'
 const pages=[['General','settings'],['Editor','pencil-line'],['Backups','history'],['Git history','git'],['Appearance','palette']]
 const schemeKey='appearance/scheme'
 export async function pull(s:Shell){
+    const workspace=s.workspace.name
     const latest=await api.history()
-    if(!latest.canPull||!latest.origin)throw Error('Check your remote and push settings first.')
-    if(!await ask('Pull from origin?',`Update ${latest.branch} from ${latest.origin}? Save and commit local changes before pulling.`,'Pull'))return
+    if(s.workspace.name!==workspace)return
+    if(!latest.canPull||!latest.origin)throw Error('Set a valid remote in Git history before pulling.')
+    if(!await ask('Pull from origin?',`Update ${latest.branch} from ${latest.origin}? This requires a clean workspace and a fast-forward. Local changes are never discarded.`,'Pull'))return
     await s.exclusive(async()=>{
-        const {message}=await api.action('pull',latest.origin)
-        s.search.reset()
-        await s.refresh(true)
-        notify(message||'Pull complete')
+        s.pullStatus(true)
+        try{
+            const {message}=await api.action('pull',latest.origin)
+            s.search.reset()
+            await s.refresh(true)
+            notify(message||'Pull complete')
+        }finally{s.pullStatus()}
     })
+    return true
 }
 
 export function settings(s:Shell,page:string){
@@ -26,7 +32,7 @@ export function settings(s:Shell,page:string){
     d.append(nav,box('vcol grow settings-page',box('vrow',title,box('grow'),tool('x','Close settings',()=>d.close())),body,buttons))
     let history:History|undefined
     let changes:Record<string,unknown>={}
-    let selected='',busy=false
+    let selected='',busy=false,offset=0
     const setting=(key:string,fallback:any)=>changes[key]??s.workspace.settings[key]??fallback
     function toggle(label:string,key:string,fallback=true){
         const c=el('input','toggle')
@@ -95,7 +101,8 @@ export function settings(s:Shell,page:string){
             grid.append(b)
         }
     }
-    function updateHistory(h:History){
+    function updateHistory(h:History,start=0){
+        offset=start
         history=h
         s.workspace.canPull=h.canPull;s.workspace.lastPush=h.lastPush
         s.pullStatus()
@@ -146,8 +153,16 @@ export function settings(s:Shell,page:string){
     }
     function refreshButton(){
         return tool('rotate-ccw','Refresh history',()=>task('Refreshing…',async()=>{
-            selected='';updateHistory(await api.history());draw();feedback('')
+            selected='';updateHistory(await api.history(offset),offset);draw();feedback('')
         }))
+    }
+    function changePage(start:number){
+        return task('Loading history…',async()=>{
+            updateHistory(await api.history(start),start)
+            selected=''
+            draw()
+            feedback('')
+        })
     }
     function backups(h:History){
         body.append(
@@ -172,10 +187,22 @@ export function settings(s:Shell,page:string){
             row('Push every','Hours between pushes.',number('git/pushHours','Push every',1,8760,1)))
         const push=button('Push now',()=>action('push',h.origin,'Push now',`Commit and send ${h.branch} and its history to ${h.origin}? This can include private notes and deleted files.`))
         push.disabled=!h.origin
-        const update=button('Pull',async()=>{await pull(s);updateHistory(await api.history());draw()})
+        const update=button('Pull',()=>task('Pulling…',async()=>{
+            if(await pull(s)){
+                selected=''
+                updateHistory(await api.history())
+                draw()
+            }
+            feedback('')
+        }),'','arrow-down-to-line')
         update.hidden=!h.canPull
+        const newer=button('Newer',()=>changePage(Math.max(0,offset-200)),'flat','arrow-left')
+        const older=button('Older',()=>changePage(offset+200),'flat','arrow-right')
+        newer.disabled=offset===0
+        older.disabled=!h.hasMore
+        newer.hidden=older.hidden=!offset&&!h.hasMore
         body.append(box('vrow',box('explain grow','Last push · '+date(h.lastPush)+'\nNext push · '+(h.nextPush?date(h.nextPush):'Off')),update,push),
-            box('vrow',el('strong','grow','History · '+(h.branch||'main')),refreshButton()))
+            box('vrow',el('strong','grow cut','History · '+(h.branch||'main')),newer,older,refreshButton()))
         picker(h.commits.map(c=>({id:c.id,name:c.subject,hint:date(c.created)+' · '+c.id.slice(0,7)})),'No commits yet')
         body.append(box('vrow end',button('Restore commit',()=>action('restoreCommit',selected,'Restore commit','Create a safety copy and restore these tracked files in a new commit?',true),'needs-selection')))
     }
@@ -202,6 +229,9 @@ export function settings(s:Shell,page:string){
         }
     }
     async function save(close:boolean){
+        // Browsing history and closing settings after a push must not introduce
+        // another local commit in a freshly cloned workspace.
+        if(close&&!Object.keys(changes).length){d.close();return}
         if(changes['git/pushEnabled']===true&&!s.workspace.settings['git/pushEnabled']){
             const origin=history?.origin
             if(!origin){feedback('Save a remote before enabling automatic pushes.',true);return}
