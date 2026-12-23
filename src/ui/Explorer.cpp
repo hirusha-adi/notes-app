@@ -83,6 +83,8 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     tools->addStretch();
     tree = new QTreeWidget;
     tree->setObjectName("files");
+    tree->setStyleSheet("QTreeView {selection-background-color:#262626;} QTreeView::item:selected "
+                        "{background:#3b3b3b;}");
     tree->setHeaderHidden(true);
     tree->setIndentation(16);
     tree->setUniformRowHeights(true);
