@@ -8,6 +8,7 @@
 #include <QClipboard>
 #include <QInputDialog>
 #include <QSettings>
+#include <QSlider>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
@@ -135,6 +136,12 @@ class WorkspaceTest : public QObject {
         pane->navigate(false);
         QCOMPARE(pane->markdown(), first);
         QCOMPARE(contents(path), blob.left(first.size()) + "PAGE TWO\n" + blob.mid(first.size()));
+        auto *position = pane->findChild<QSlider *>("position");
+        QVERIFY(position && position->isVisible());
+        position->setValue(10000);
+        QVERIFY(pane->start() >= 2 * NoteFile::PageBytes);
+        position->setValue(0);
+        QCOMPARE(pane->start(), 0);
         w.close();
     }
     void closeDuringImport() {

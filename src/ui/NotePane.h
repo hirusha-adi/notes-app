@@ -8,6 +8,7 @@ class Editor;
 class Reader;
 class QLabel;
 class QToolButton;
+class QSlider;
 class QStackedWidget;
 
 class NotePane final : public QWidget {
@@ -42,6 +43,7 @@ class NotePane final : public QWidget {
 
   private:
     void apply(const NoteFile &next);
+    void updateNavigation();
     void schedule();
     void save();
     void saved();
@@ -53,6 +55,7 @@ class NotePane final : public QWidget {
     QStackedWidget *pages;
     QLabel *warning, *range;
     QWidget *navigation;
+    QSlider *position;
     QToolButton *prev, *next;
     QTimer debounce;
     QFutureWatcher<NoteFile> *writer = nullptr;

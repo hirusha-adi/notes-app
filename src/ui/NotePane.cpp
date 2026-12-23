@@ -10,6 +10,7 @@
 #include <QPushButton>
 #include <QSaveFile>
 #include <QScrollBar>
+#include <QSlider>
 #include <QStackedWidget>
 #include <QTextBlock>
 #include <QtConcurrentRun>
@@ -45,6 +46,26 @@ NotePane::NotePane(QString workspace, QString path, QWidget *parent)
     next = Ui::button("arrow-right", "Next section  Ctrl+Alt+Right", 16);
     bar->addStretch();
     bar->addWidget(prev);
+    position = new QSlider(Qt::Horizontal);
+    position->setObjectName("position");
+    position->setRange(0, 10000);
+    position->setPageStep(500);
+    position->setTracking(false);
+    position->setMaximumWidth(235);
+    position->setToolTip("Jump to a position in this note");
+    position->setAccessibleName("Position in note");
+    connect(position, &QSlider::valueChanged, this, [this](int value) {
+        if (!flush()) {
+            updateNavigation();
+            return;
+        }
+        const auto offset = qRound64(file.size * (value / 10000.0));
+        if (!load(offset))
+            updateNavigation();
+        else
+            focusText();
+    });
+    bar->addWidget(position, 1);
     bar->addWidget(range);
     bar->addWidget(next);
     bar->addStretch();
@@ -107,15 +128,22 @@ void NotePane::apply(const NoteFile &fresh) {
     loading = false;
     if (mode() == Read)
         read->render(root, file.path, file.text);
+    updateNavigation();
+    showError({});
+    emit contentSettled();
+}
+
+void NotePane::updateNavigation() {
+    QSignalBlocker guard(position);
+    position->setValue(
+        file.size ? (file.end == file.size ? 10000 : qRound(10000. * file.start / file.size)) : 0);
     navigation->setVisible(file.paged());
     prev->setEnabled(file.start > 0);
     next->setEnabled(file.end < file.size);
-    range->setText(tr("Section %1 – %2 of %3")
+    range->setText(tr("%1 – %2 of %3")
                        .arg(QLocale().formattedDataSize(file.start),
                             QLocale().formattedDataSize(file.end),
                             QLocale().formattedDataSize(file.size)));
-    showError({});
-    emit contentSettled();
 }
 
 void NotePane::checkExternal() {
@@ -161,6 +189,7 @@ void NotePane::saved() {
         return;
     }
     file = result;
+    updateNavigation();
     modified = written != revision;
     if (modified && !debounce.isActive())
         debounce.start(300);

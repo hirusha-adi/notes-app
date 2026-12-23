@@ -127,6 +127,9 @@ void Ui::applyTheme() {
     QPushButton:hover { background:#444; }
     QPushButton:default, QPushButton#primary { background:#7956cb; border:1px solid #8f6de4; color:white; }
     QPushButton:default:hover, QPushButton#primary:hover { background:#8666d9; }
+    QSlider#position::groove:horizontal { height:4px; border-radius:2px; background:#414141; }
+    QSlider#position::sub-page:horizontal {background:#8060cc;border-radius:2px;}
+    QSlider#position::handle:horizontal {width:12px; margin:-4px 0; background:#ab91ee;border-radius:6px;}
     QScrollBar { background:transparent; border:none; }
     QScrollBar:vertical {width:10px;} QScrollBar:horizontal {height:10px;}
     QScrollBar::handle {background:#464646; border-radius:4px; min-height:24px; min-width:24px; margin:1px;}
