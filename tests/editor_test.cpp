@@ -23,7 +23,8 @@ class EditorTest : public QObject {
         editor.show();
         for (auto mode : {EditingMode::Live, EditingMode::Source, EditingMode::MarkdownOnly}) {
             editor.setEditingMode(mode);
-            for (int width : {420, 1450}) {
+            for (const auto &[width, padding] :
+                 {QPair{320, 12}, QPair{420, 14}, QPair{1450, 24}, QPair{2200, 24}}) {
                 editor.resize(width, 500);
                 editor.grab();
                 auto *gutter = editor.findChild<QWidget *>("lineNumbers");
@@ -31,12 +32,12 @@ class EditorTest : public QObject {
                 if (mode == EditingMode::MarkdownOnly) {
                     QVERIFY(gutter && gutter->isVisible());
                     QCOMPARE(gutter->x(), 0);
-                    QCOMPARE(area.left(), gutter->width());
+                    QCOMPARE(area.left(), gutter->width() + 12);
                 } else {
-                    QCOMPARE(area.left(), 0);
+                    QCOMPARE(area.left(), padding);
                 }
                 auto *bar = editor.verticalScrollBar();
-                QCOMPARE(area.right() + 1, bar->isVisible() ? width - bar->width() : width);
+                QCOMPARE(area.right() + 1, width - padding - (bar->isVisible() ? bar->width() : 0));
                 QCOMPARE(editor.document()->documentMargin(), 0);
                 const auto line = editor.document()->begin().layout()->lineAt(0);
                 QCOMPARE(line.x(), 0);
@@ -206,7 +207,8 @@ class EditorTest : public QObject {
         editor.grab();
         auto *gutter = editor.findChild<QWidget *>("lineNumbers");
         QVERIFY(gutter && gutter->isVisible());
-        QCOMPARE(gutter->geometry().topRight() + QPoint(1, 0), editor.viewport()->geometry().topLeft());
+        QCOMPARE(gutter->y(), editor.viewport()->y());
+        QCOMPARE(editor.viewport()->x() - gutter->geometry().right() - 1, 12);
         QCOMPARE(gutter->height(), editor.viewport()->height());
 
         // Compare with the gutter background, excluding its right-hand rule.

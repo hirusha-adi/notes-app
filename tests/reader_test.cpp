@@ -43,9 +43,10 @@ class ReaderTest : public QObject {
         QCOMPARE(table->cellAt(0, 0).format().background().color(), Ui::colors().surface);
         QCOMPARE(table->cellAt(0, 0).firstCursorPosition().block().text(), "A");
         QCOMPARE(table->cellAt(0, 1).firstCursorPosition().block().text(), "B");
-        QCOMPARE(view.viewport()->x(), 0);
+        QCOMPARE(view.viewport()->x(), 24);
         QCOMPARE(view.document()->documentMargin(), 0);
-        QVERIFY(view.viewport()->width() > 900);
+        const auto *bar = view.verticalScrollBar();
+        QCOMPARE(view.viewport()->width(), view.width() - 48 - (bar->isVisible() ? bar->width() : 0));
 
         QSignalSpy activated(&view, &Reader::linkActivated);
         auto link = doc->find("my journal");
@@ -67,12 +68,14 @@ class ReaderTest : public QObject {
         view.applyPreferences({{"editor/readableWidth", true}});
         view.render({}, {}, QString("word ").repeated(200));
         view.show();
-        for (int width : {420, 1450}) {
+        for (const auto &[width, padding] :
+             {QPair{320, 12}, QPair{420, 14}, QPair{1450, 24}, QPair{2200, 24}}) {
             view.resize(width, 500);
             view.grab();
             auto *bar = view.verticalScrollBar();
-            QCOMPARE(view.viewport()->x(), 0);
-            QCOMPARE(view.viewport()->width(), width - (bar->isVisible() ? bar->width() : 0));
+            QCOMPARE(view.viewport()->x(), padding);
+            QCOMPARE(view.viewport()->width(),
+                     width - 2 * padding - (bar->isVisible() ? bar->width() : 0));
             const auto line = view.document()->firstBlock().layout()->lineAt(0);
             QCOMPARE(line.x(), 0);
             QVERIFY(line.naturalTextWidth() > view.viewport()->width() - 65);

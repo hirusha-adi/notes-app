@@ -100,7 +100,8 @@ class SettingsTest : public QObject {
         auto *width = dialog.findChild<QComboBox *>("editor/textWidth");
         QVERIFY(width);
         QCOMPARE(width->currentText(), "Full width");
-        QCOMPARE(window.active()->editor()->viewport()->x(), 0);
+        auto *editor = window.active()->editor();
+        QCOMPARE(editor->viewport()->x(), EditorPreferences::sideMargin(editor->width(), 0));
         width->setCurrentText("740 px");
         auto *interval = dialog.findChild<QSpinBox *>("backup/hours");
         auto *keep = dialog.findChild<QSpinBox *>("backup/keep");
@@ -124,7 +125,7 @@ class SettingsTest : public QObject {
         extensions->click();
         width->setCurrentText("Full width");
         dialog.accept();
-        QCOMPARE(window.active()->editor()->viewport()->x(), 0);
+        QCOMPARE(editor->viewport()->x(), EditorPreferences::sideMargin(editor->width(), 0));
         QCOMPARE(files->topLevelItem(0)->text(0), "Today.md");
         QVERIFY(prefs.load(root.path()));
         QVERIFY(prefs.value("showExtensions").toBool());
