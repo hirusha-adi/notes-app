@@ -490,7 +490,7 @@ void SettingsDialog::editorPage(QVBoxLayout *layout) {
         textWidth->addItem(QString("%1 px").arg(width), width);
     const auto prefs = EditorPreferences::fromSettings(window->config.values());
     textWidth->setCurrentIndex(textWidth->findData(prefs.textWidth));
-    row(layout, "Text width", "Use the entire pane or choose a centered column.", textWidth);
+    row(layout, "Text width", "Full width keeps a small inset as the pane grows.", textWidth);
     row(layout, "Continue lists", "Press Enter to add an item in Live Preview or Source.",
         toggle("editor/continueLists", true, "Continue lists"));
     layout->addStretch();

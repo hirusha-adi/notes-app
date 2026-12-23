@@ -77,15 +77,16 @@ void Editor::updateMargins() {
         lineNumbers->setFont(face);
     }
     const int column = numbered ? lineNumbers->requiredWidth() : 0;
+    const int gap = numbered ? 12 : 0;
     const int side = EditorPreferences::sideMargin(width(), preferences.textWidth);
-    const QMargins margins(qMax(side, column), 24, side, 0);
+    const QMargins margins(qMax(side, column + gap), 24, side, 0);
     if (viewportMargins() != margins)
         setViewportMargins(margins);
     if (lineNumbers) {
         lineNumbers->setVisible(numbered);
         if (numbered) {
             const QRect text = viewport()->geometry();
-            lineNumbers->setGeometry(text.x() - column, text.y(), column, text.height());
+            lineNumbers->setGeometry(text.x() - column - gap, text.y(), column, text.height());
             lineNumbers->update();
         }
     }

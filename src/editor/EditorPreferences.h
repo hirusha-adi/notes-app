@@ -14,7 +14,9 @@ struct EditorPreferences {
 
     static constexpr int columnWidths[] = {740, 960, 1200};
     static int sideMargin(int available, int limit) {
-        return limit > 0 ? qMax(0, (available - limit) / 2) : 0;
+        // Cap the inset, so full-width notes keep growing with the pane.
+        const int padding = qBound(12, available / 30, 24);
+        return limit > 0 ? qMax(padding, (available - limit) / 2) : padding;
     }
 
     // Relative to the body font in both the editor and the reading view.
