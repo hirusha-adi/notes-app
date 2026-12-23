@@ -137,7 +137,22 @@ cmake --build build/linux/Release --target vesper_benchmark --parallel 4
 QT_QPA_PLATFORM=offscreen build/linux/Release/vesper_benchmark
 ```
 
-The harness creates a temporary workspace with a roughly 128 MiB active file and 5,000 additional directory entries backed by ten hard-linked groups of roughly 8 MiB each. It requires a temporary filesystem supporting hard links and about 350 MiB of free space. Corpus creation is excluded from timing. The workload measures startup through indexing and first paint, 100 keystrokes with repaint, an atomic save, section navigation and reading view. Linux also reports resident and anonymous memory. This measures path-count scaling and active-note costs, not the time to read 5,001 unique files from a cold disk.
+The harness creates a temporary workspace with a roughly 128 MiB active file and 5,000 additional directory entries backed by ten hard-linked groups of roughly 8 MiB each. It requires a temporary filesystem supporting hard links and about 350 MiB of free space. Corpus creation is excluded from timing. The workload measures startup through indexing and first paint, 100 keystrokes with repaint, an atomic save, section navigation and reading view. Linux also reports resident and anonymous memory. This measures path-count scaling and active-note costs. Disk throughput when scanning unique files is a separate workload.
+
+### Observed Linux performance
+
+These are medians from five Release runs on an AMD Ryzen 7 5700X with Arch Linux, Qt 6.12.1, XCB under Xvfb and a memory-backed temporary directory. The read and write measurements will vary with storage, content and system load. Startup starts immediately before creating QApplication and excludes process loading.
+
+| Measurement | Median |
+| --- | ---: |
+| Index 5,001 paths and paint the first section | 169 ms |
+| Keystroke and forced repaint, median of each run | 0.73 ms |
+| Keystroke and forced repaint, 95th percentile of each run | 1.20 ms |
+| Save changes to the roughly 128 MiB note | 91 ms |
+| Navigate to the next section | 40 ms |
+| Switch to rendered reading view | 72 ms |
+| Initial resident memory including shared mappings | 106 MiB |
+| Initial anonymous resident memory | 33 MiB |
 
 ## Credits
 
