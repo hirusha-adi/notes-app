@@ -88,3 +88,13 @@ QListWidget#outline { padding: 0 8px; }
 QToolButton#historyButton { font-size: 13px; font-weight: 500; }
 QToolButton#closeTab { background: transparent; }
 QToolButton#closeTab:hover { background: @hover@; }
+QFrame#searchPanel { background: @sidebar@; }
+QFrame#searchPanel QLineEdit, QFrame#searchPanel QComboBox,
+QFrame#searchPanel QCheckBox, QFrame#searchPanel QToolButton,
+QFrame#searchPanel QPushButton { font-size: 13px; }
+QFrame#searchPanel QCheckBox { spacing: 7px; }
+QFrame#searchPanel QPushButton#replaceAll:enabled { background: @accent@; border-color: @accent@; color: @onAccent@; font-weight: 600; }
+QFrame#searchPanel QPushButton#replaceAll:hover:enabled { background: @accentHover@; }
+QLabel#panelTitle { font-size: 16px; font-weight: 630; color: @heading@; }
+QTreeView#matches { selection-background-color: @sidebar@; }
+QTreeView#matches::item { height: 28px; padding: 0 3px; }
