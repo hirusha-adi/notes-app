@@ -1,5 +1,6 @@
 #include "MarkdownLayout.h"
 #include "EditorPreferences.h"
+#include "ui/Colors.h"
 
 #include <QFontDatabase>
 #include <QRegularExpression>
@@ -8,8 +9,6 @@
 namespace {
 
 using Formats = QList<QTextLayout::FormatRange>;
-const QColor accent("#b39afa");
-const QColor muted("#88858e");
 
 QTextCharFormat monospace(int bodyPixels) {
     static const auto family = QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
@@ -21,7 +20,7 @@ QTextCharFormat monospace(int bodyPixels) {
 
 QTextCharFormat marker(bool hide) {
     QTextCharFormat format;
-    format.setForeground(hide ? Qt::transparent : muted);
+    format.setForeground(hide ? Qt::transparent : Ui::colors().muted);
     if (hide) {
         format.setProperty(QTextFormat::FontPixelSize, 1);
         format.setFontLetterSpacingType(QFont::PercentageSpacing);
@@ -31,9 +30,10 @@ QTextCharFormat marker(bool hide) {
 }
 
 void formatCode(Formats &formats, const QString &line, bool fence, int bodyPixels) {
+    const auto &theme = Ui::colors();
     auto base = monospace(bodyPixels);
-    base.setBackground(QColor("#29292d"));
-    base.setForeground(fence ? accent : QColor("#d8d8dc"));
+    base.setBackground(theme.codeBg);
+    base.setForeground(fence ? theme.accent : theme.text);
     formats.append({0, int(line.size()), base});
     if (fence || line.size() > 16384)
         return;
@@ -42,7 +42,7 @@ void formatCode(Formats &formats, const QString &line, bool fence, int bodyPixel
     static const QRegularExpression tokens(
         R"re((//.*|#\s.*|--\s.*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(\d+(?:\.\d+)?|true|false|null|None|True|False)\b|\b(as|async|await|break|case|class|const|continue|def|do|else|enum|export|fn|for|from|function|if|import|in|let|new|return|static|struct|switch|throw|try|type|var|void|while|yield)\b|\b(\w+)(?=\s*\())re");
     auto matches = tokens.globalMatch(line);
-    const QColor colors[]{muted, QColor("#a8cf97"), QColor("#edb586"), accent, QColor("#80bee9")};
+    const QColor colors[]{theme.muted, theme.green, theme.orange, theme.accent, theme.blue};
     while (matches.hasNext()) {
         const auto match = matches.next();
         QTextCharFormat format;
@@ -58,6 +58,7 @@ void formatInline(Formats &formats, const QString &line, bool hide, int bodyPixe
     static const QRegularExpression tokens(
         R"re((?<!\\)(`[^`]+`|\[\[[^\]]+\]\]|!?\[[^\]]*\]\([^)]+\)|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|==[^=]+==|\*[^*\s][^*]*\*|(?<!\w)_[^_\s][^_]*_(?!\w)|(?<!\w)#[\p{L}\p{N}_/-]+))re");
     auto matches = tokens.globalMatch(line, start);
+    const auto &theme = Ui::colors();
     const auto delimiter = marker(hide);
     while (matches.hasNext()) {
         const auto match = matches.next();
@@ -68,12 +69,14 @@ void formatInline(Formats &formats, const QString &line, bool hide, int bodyPixe
         QTextCharFormat format;
         if (token.startsWith(u'`')) {
             format = monospace(bodyPixels);
-            format.setBackground(QColor("#313033"));
-            format.setForeground(QColor("#e7ac96"));
+            format.setBackground(theme.codeBg);
+            format.setForeground(theme.code);
         } else if (token.startsWith(u'#')) {
             left = right = 0;
-            format.setForeground(accent);
-            format.setBackground(QColor("#362d4b"));
+            auto tint = theme.accent;
+            tint.setAlpha(theme.light ? 25 : 40);
+            format.setForeground(theme.link);
+            format.setBackground(tint);
         } else if (token.startsWith(u'[') || token.startsWith(u'!')) {
             QString target;
             if (token.startsWith(u"[[") && token.endsWith(u"]]")) {
@@ -93,18 +96,18 @@ void formatInline(Formats &formats, const QString &line, bool hide, int bodyPixe
             format.setAnchor(true);
             format.setAnchorHref(target);
             format.setFontUnderline(true);
-            format.setForeground(accent);
+            format.setForeground(theme.link);
         } else if (token.startsWith(u"~~")) {
             left = right = 2;
             format.setFontStrikeOut(true);
-            format.setForeground(muted);
+            format.setForeground(theme.muted);
         } else if (token.startsWith(u"==")) {
             left = right = 2;
-            format.setBackground(QColor("#645018"));
+            format.setBackground(theme.highlight);
         } else if (token.startsWith(u"**") || token.startsWith(u"__")) {
             left = right = 2;
             format.setFontWeight(QFont::Bold);
-            format.setForeground(QColor("#f0eff3"));
+            format.setForeground(theme.heading);
         } else {
             format.setFontItalic(true);
         }
@@ -136,11 +139,12 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
     }
 
     const bool hide = style.preview && !style.active;
+    const auto &theme = Ui::colors();
     const int length = line.size();
     if (style.preview && (style.image = Images::parse(line))) {
         auto format = style.active ? monospace(style.bodyPixels) : marker(true);
         if (style.active)
-            format.setForeground(accent);
+            format.setForeground(theme.link);
         formats.append({0, length, format});
         return formats;
     }
@@ -155,7 +159,7 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
         QTextCharFormat text;
         text.setProperty(QTextFormat::FontPixelSize, size);
         text.setFontWeight(QFont::Bold);
-        text.setForeground(QColor("#efeff1"));
+        text.setForeground(theme.heading);
         formats.append({0, length, text});
         formats.append({0, start, marker(hide)});
     } else if (const auto item = list.match(line); item.hasMatch()) {
@@ -164,7 +168,7 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
         const bool task = item.capturedStart(3) != -1;
         const bool bullet = item.capturedLength(2) == 1;
         QTextCharFormat prefix;
-        prefix.setForeground(muted);
+        prefix.setForeground(theme.muted);
         if (hide && (task || bullet)) {
             const bool checked = task && item.capturedView(3) != u" ";
             style.marker =
@@ -177,7 +181,7 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
             if (checked) {
                 QTextCharFormat done;
                 done.setFontStrikeOut(true);
-                done.setForeground(muted);
+                done.setForeground(theme.muted);
                 formats.append({start, length - start, done});
             }
         }
@@ -186,10 +190,10 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
         start = 1;
         style.marker = hide ? MarkdownBlock::Quote : MarkdownBlock::None;
         QTextCharFormat prefix;
-        prefix.setForeground(hide ? Qt::transparent : accent);
+        prefix.setForeground(hide ? Qt::transparent : theme.accent);
         formats.append({0, 1, prefix});
         QTextCharFormat quote;
-        quote.setForeground(QColor("#b9b6c0"));
+        quote.setForeground(theme.quote);
         formats.append({1, length - 1, quote});
     } else if (divider.match(line).hasMatch()) {
         style.marker = hide ? MarkdownBlock::Rule : MarkdownBlock::None;
@@ -209,6 +213,16 @@ MarkdownLayout::MarkdownLayout(QTextDocument *doc) : QPlainTextDocumentLayout(do
         while (!fences.empty() && fences.back().block >= first)
             fences.pop_back();
     });
+}
+
+void MarkdownLayout::updateTheme() {
+    // Keep the existing fence index, selections and undo history. Cached blocks
+    // pick up the new colors only when the viewport needs them again.
+    const auto current = Ui::scheme();
+    if (scheme != current) {
+        scheme = current;
+        ++themeRevision;
+    }
 }
 
 void MarkdownLayout::scanTo(int blockNumber) const {
@@ -260,13 +274,15 @@ const MarkdownBlock *MarkdownLayout::prepare(QTextBlock block) const {
     const bool active = live && activeBlock == number;
     const int bodyPixels = document()->defaultFont().pixelSize();
     if (const auto *cache = data(block);
-        cache && cache->bodyPixels == bodyPixels && cache->preview == live && cache->active == active &&
-        cache->revision == block.revision() && cache->fence == fence && cache->code == code &&
-        cache->length == block.length() && cache->formatted == !block.layout()->formats().isEmpty())
+        cache && cache->themeRevision == themeRevision && cache->bodyPixels == bodyPixels &&
+        cache->preview == live && cache->active == active && cache->revision == block.revision() &&
+        cache->fence == fence && cache->code == code && cache->length == block.length() &&
+        cache->formatted == !block.layout()->formats().isEmpty())
         return cache;
 
     auto *style = new MarkdownBlock;
     style->revision = block.revision();
+    style->themeRevision = themeRevision;
     style->bodyPixels = bodyPixels;
     style->length = block.length();
     style->preview = live;

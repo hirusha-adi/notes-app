@@ -17,6 +17,7 @@ struct MarkdownBlock final : QTextBlockUserData {
     int revision = -1;
     int length = 0;
     int bodyPixels = 16;
+    quint32 themeRevision = 0;
     bool formatted = false;
     bool preview = false;
     bool active = false;
@@ -29,6 +30,7 @@ class MarkdownLayout final : public QPlainTextDocumentLayout {
   public:
     explicit MarkdownLayout(QTextDocument *document);
     QRectF blockBoundingRect(const QTextBlock &block) const override;
+    void updateTheme();
 
     EditingMode mode = EditingMode::Live;
     int activeBlock = -1;
@@ -49,4 +51,6 @@ class MarkdownLayout final : public QPlainTextDocumentLayout {
 
     mutable QVector<Fence> fences;
     mutable int scanned = 0;
+    QString scheme;
+    quint32 themeRevision = 0;
 };

@@ -1,5 +1,6 @@
 #include "Editor.h"
 #include "MarkdownLayout.h"
+#include "ui/Colors.h"
 
 #include <QPainter>
 #include <QtConcurrentRun>
@@ -10,18 +11,19 @@ constexpr int toolbarWidth = 3 * buttonWidth;
 constexpr Qt::Alignment alignments[] = {Qt::AlignLeft, Qt::AlignHCenter, Qt::AlignRight};
 
 void drawToolbar(QPainter &painter, QRect bar, Qt::Alignment alignment) {
-    painter.setPen(QColor("#515156"));
-    painter.setBrush(QColor("#28282d"));
+    const auto &theme = Ui::colors();
+    painter.setPen(theme.border);
+    painter.setBrush(theme.surface);
     painter.drawRoundedRect(bar.adjusted(-3, -3, 3, 3), 7, 7);
     for (int i = 0; i < 3; ++i) {
         const QRect button(bar.x() + i * buttonWidth, bar.y(), buttonWidth, bar.height());
         const bool selected = alignment == alignments[i];
         if (selected) {
             painter.setPen(Qt::NoPen);
-            painter.setBrush(QColor("#563e84"));
+            painter.setBrush(theme.accent);
             painter.drawRoundedRect(button.adjusted(1, 1, -1, -1), 4, 4);
         }
-        painter.setPen(QPen(selected ? Qt::white : QColor("#d2d2d5"), 1.7, Qt::SolidLine, Qt::RoundCap));
+        painter.setPen(QPen(selected ? theme.onAccent : theme.text, 1.7, Qt::SolidLine, Qt::RoundCap));
         for (int row = 0; row < 4; ++row) {
             const int length = row % 2 ? 9 : 15;
             const int x = button.x() + 7 + i * (15 - length) / 2;
@@ -85,6 +87,7 @@ bool Editor::onImageEdge(const QRect &rect, int x) const {
 }
 
 void Editor::paintImage(QPainter &painter, const QTextBlock &block, QRectF area) {
+    const auto &theme = Ui::colors();
     const auto *style = MarkdownLayout::data(block);
     auto ref = *style->image;
     const bool selected = !selectedImage.isNull() && selectedImage.block() == block;
@@ -107,7 +110,7 @@ void Editor::paintImage(QPainter &painter, const QTextBlock &block, QRectF area)
     if (!preview) {
         const bool missing =
             imageDimensions.contains(ref.url) && imageDimensions.value(ref.url).isEmpty();
-        painter.setPen(QColor("#96959b"));
+        painter.setPen(missing ? theme.danger : theme.muted);
         painter.drawText(rect, Qt::AlignLeft | Qt::AlignVCenter,
                          missing ? tr("Image unavailable · %1").arg(ref.alt) : tr("Loading image…"));
         return;
@@ -118,12 +121,11 @@ void Editor::paintImage(QPainter &painter, const QTextBlock &block, QRectF area)
     if (!selected)
         return;
 
-    const QColor accent("#ab8bfd");
     painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(accent, 1.5));
+    painter.setPen(QPen(theme.accent, 1.5));
     painter.drawRect(rect);
-    painter.setPen(QPen(QColor("#26232e"), 1));
-    painter.setBrush(accent);
+    painter.setPen(QPen(theme.onAccent, 1));
+    painter.setBrush(theme.accent);
     for (auto point : {rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight()})
         painter.drawRoundedRect(QRect(imageHandleX(point.x()) - 5, point.y() - 5, 10, 10), 2, 2);
 
@@ -133,10 +135,10 @@ void Editor::paintImage(QPainter &painter, const QTextBlock &block, QRectF area)
     if (rect.height() < 52)
         toolbar.moveTop(qMax(6, rect.top() - 34));
     if (drag.edge) {
-        painter.setBrush(QColor("#28282d"));
-        painter.setPen(Qt::NoPen);
+        painter.setBrush(theme.surface);
+        painter.setPen(theme.border);
         painter.drawRoundedRect(toolbar, 6, 6);
-        painter.setPen(Qt::white);
+        painter.setPen(theme.heading);
         painter.drawText(toolbar, Qt::AlignCenter, tr("%1 px").arg(rect.width()));
     } else {
         drawToolbar(painter, toolbar, ref.alignment);

@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "ui/Colors.h"
 
 #include <QPainter>
 #include <QTextBlock>
@@ -26,8 +27,9 @@ class Editor::LineNumbers final : public QWidget {
 
     void paintEvent(QPaintEvent *) override {
         QPainter painter(this);
-        painter.fillRect(rect(), palette().base());
-        painter.fillRect(width() - 1, 0, 1, height(), QColor("#343436"));
+        const auto &theme = Ui::colors();
+        painter.fillRect(rect(), theme.paper);
+        painter.fillRect(width() - 1, 0, 1, height(), theme.border);
 
         auto block = editor->firstVisibleBlock();
         if (!block.isValid() || !editor->firstNumber)
@@ -44,7 +46,7 @@ class Editor::LineNumbers final : public QWidget {
                 const auto line = block.layout()->lineAt(0);
                 const auto label = QString::number(editor->firstNumber + block.blockNumber());
                 const auto x = width() - padding - metrics.horizontalAdvance(label);
-                painter.setPen(block.blockNumber() == current ? QColor("#c3adfb") : QColor("#89898f"));
+                painter.setPen(block.blockNumber() == current ? theme.accent : theme.faint);
                 painter.drawText(QPointF(x, top + line.y() + line.ascent()), label);
             }
             top += blockHeight;

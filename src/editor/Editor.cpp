@@ -1,5 +1,6 @@
 #include "Editor.h"
 #include "MarkdownLayout.h"
+#include "ui/Colors.h"
 
 #include <QApplication>
 #include <QFontDatabase>
@@ -36,6 +37,16 @@ Editor::Editor(QWidget *parent) : QPlainTextEdit(parent) {
 }
 
 void Editor::applyPreferences(const QVariantMap &settings) {
+    markdown->updateTheme();
+    const auto &theme = Ui::colors();
+    auto colors = palette();
+    colors.setColor(QPalette::Base, theme.paper);
+    colors.setColor(QPalette::Text, theme.text);
+    colors.setColor(QPalette::PlaceholderText, theme.faint);
+    colors.setColor(QPalette::Highlight, theme.selection);
+    colors.setColor(QPalette::HighlightedText, theme.heading);
+    colors.setColor(QPalette::Link, theme.link);
+    setPalette(colors);
     preferences = EditorPreferences::fromSettings(settings);
     updateTypography();
 }
@@ -167,7 +178,7 @@ void Editor::paintEvent(QPaintEvent *event) {
     tasks.clear();
     visibleImages.clear();
     toolbar = {};
-    if (!livePreview())
+    if (editingMode() == EditingMode::MarkdownOnly)
         return;
 
     auto block = firstVisibleBlock();
@@ -175,7 +186,7 @@ void Editor::paintEvent(QPaintEvent *event) {
         return;
     qreal y = blockBoundingGeometry(block).translated(contentOffset()).top();
     const auto margin = document()->documentMargin();
-    const auto accent = QColor("#a88bfa");
+    const auto &theme = Ui::colors();
     while (block.isValid() && y < viewport()->height()) {
         const auto height = blockBoundingRect(block).height();
         const QRectF area(margin, y, viewport()->width() - 2 * margin, height);
@@ -184,8 +195,9 @@ void Editor::paintEvent(QPaintEvent *event) {
             // Fill gaps between syntax runs without painting over the glyphs,
             // caret, or selection that QPlainTextEdit has already drawn.
             painter.save();
-            painter.setCompositionMode(QPainter::CompositionMode_Lighten);
-            painter.fillRect(area.adjusted(-7, 0, 7, 0), QColor("#29292d"));
+            painter.setCompositionMode(theme.light ? QPainter::CompositionMode_Darken
+                                                   : QPainter::CompositionMode_Lighten);
+            painter.fillRect(area, theme.codeBg);
             painter.restore();
         } else if (style && style->image) {
             paintImage(painter, block, area);
@@ -195,24 +207,24 @@ void Editor::paintEvent(QPaintEvent *event) {
             const int cy = qRound(y + line.y() + line.height() / 2);
             if (style->marker == MarkdownBlock::Dot) {
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(QColor("#99939e"));
+                painter.setBrush(theme.muted);
                 painter.drawEllipse(QPointF(x + 4, cy), 2.7, 2.7);
             } else if (style->marker == MarkdownBlock::Quote) {
-                painter.fillRect(QRectF(x, y + 1, 3, height - 2), accent);
+                painter.fillRect(QRectF(x, y + 1, 3, height - 2), theme.accent);
             } else if (style->marker == MarkdownBlock::Rule) {
-                painter.fillRect(QRectF(margin, cy, area.width(), 1), QColor("#424242"));
+                painter.fillRect(QRectF(margin, cy, area.width(), 1), theme.border);
             } else {
                 const QRect box(qMax(1, x), cy - 7, 14, 14);
                 tasks.append({box.adjusted(-3, -3, 3, 3), block.blockNumber()});
                 const bool checked = style->marker == MarkdownBlock::Done;
-                painter.setPen(QPen(checked ? accent : QColor("#aaa7b0"), 1.5));
-                painter.setBrush(checked ? accent : Qt::transparent);
+                painter.setPen(QPen(checked ? theme.accent : theme.muted, 1.5));
+                painter.setBrush(checked ? theme.accent : Qt::transparent);
                 painter.drawRoundedRect(box, 3, 3);
                 if (checked) {
                     painter.setPen(
-                        QPen(QColor("#1e1e1e"), 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-                    painter.drawPolyline(
-                        QPolygon{QPoint(x + 3, cy), QPoint(x + 6, cy + 3), QPoint(x + 11, cy - 3)});
+                        QPen(theme.onAccent, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                    painter.drawPolyline(QPolygon{QPoint(box.x() + 3, cy), QPoint(box.x() + 6, cy + 3),
+                                                  QPoint(box.x() + 11, cy - 3)});
                 }
             }
         }
