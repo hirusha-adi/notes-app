@@ -371,6 +371,8 @@ SettingsDialog::SettingsDialog(Window *owner, int page)
     footer->addWidget(message, 1);
     buttons =
         new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply);
+    for (auto *button : buttons->buttons())
+        button->setIcon({});
     buttons->button(QDialogButtonBox::Ok)->setText("Done");
     buttons->button(QDialogButtonBox::Ok)->setDefault(true);
     footer->addWidget(buttons);

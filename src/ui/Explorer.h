@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QTreeWidget>
 
+class QBoxLayout;
 class QLineEdit;
 class QLabel;
 class QListWidget;
@@ -43,6 +44,9 @@ class Explorer : public QFrame {
     void helpRequested();
     void indexed();
 
+  protected:
+    void resizeEvent(QResizeEvent *event) override;
+
   private:
     QString noteLabel(const QString &path, bool includeFolders = false) const;
     QString hitLabel(const QString &path, const QString &snippet) const;
@@ -59,6 +63,7 @@ class Explorer : public QFrame {
     QTimer delay;
     QTreeWidget *tree;
     QStackedWidget *stack;
+    QBoxLayout *shortcuts, *recovery;
     QLineEdit *query;
     QLabel *progress;
     QListWidget *results, *pins;

@@ -23,13 +23,23 @@
 namespace {
 // Keep the full path in the accessible label even on a narrow split pane.
 class ElidedLabel final : public QLabel {
+  public:
+    explicit ElidedLabel(QString separator, int field) : separator(std::move(separator)), field(field) {}
+
   protected:
     void paintEvent(QPaintEvent *) override {
         QStylePainter painter(this);
-        const auto label = fontMetrics().elidedText(text(), Qt::ElideMiddle, contentsRect().width());
+        auto label = text();
+        if (fontMetrics().horizontalAdvance(label) > contentsRect().width())
+            label = fontMetrics().elidedText(label.section(separator, field, field), Qt::ElideRight,
+                                             contentsRect().width());
         painter.drawItemText(contentsRect(), alignment(), palette(), isEnabled(), label,
                              QPalette::WindowText);
     }
+
+  private:
+    QString separator;
+    int field;
 };
 
 template <class Layout> Layout *makeLayout(QWidget *widget, int margin = 0, int spacing = 0) {
@@ -183,7 +193,7 @@ QWidget *Window::centerPane() {
     nav->setContentsMargins(9, 5, 10, 5);
     back = tool(nav, "arrow-left", "Back  Alt+Left", [this] { historyStep(-1); }, 17);
     forward = tool(nav, "arrow-right", "Forward  Alt+Right", [this] { historyStep(1); }, 17);
-    breadcrumb = new ElidedLabel;
+    breadcrumb = new ElidedLabel("   /   ", -1);
     breadcrumb->setTextFormat(Qt::PlainText);
     breadcrumb->setObjectName("path");
     nav->addSpacing(10);
@@ -239,7 +249,7 @@ QWidget *Window::centerPane() {
     state->setTextFormat(Qt::PlainText);
     bar->addWidget(state);
     bar->addStretch();
-    stats = new ElidedLabel;
+    stats = new ElidedLabel("    ", 0);
     stats->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     stats->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     bar->addWidget(stats, 5);

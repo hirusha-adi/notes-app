@@ -22,8 +22,8 @@ namespace {
 class SidebarButton final : public QToolButton {
   public:
     SidebarButton(const QString &label, const QString &glyph, const QString &shortcut = {},
-                  bool primary = false, bool workspace = false)
-        : hint(shortcut), workspace(workspace) {
+                  bool primary = false, bool workspace = false, QString compact = {})
+        : hint(shortcut), compact(std::move(compact)), workspace(workspace) {
         setAccessibleName(label);
         setText(label);
         setObjectName(workspace ? "workspace" : primary ? "newNote" : "sidebarAction");
@@ -45,11 +45,16 @@ class SidebarButton final : public QToolButton {
         option.text = {};
         painter.drawComplexControl(QStyle::CC_ToolButton, option);
         const int iconSize = this->iconSize().width();
-        const int x = workspace ? 4 : 10;
+        const bool tight = width() < 140 && !workspace;
+        const auto label = tight && !compact.isEmpty() ? compact : text();
+        const bool iconOnly = tight && width() < 16 + iconSize + fontMetrics().horizontalAdvance(label);
+        const int x = iconOnly ? (width() - iconSize) / 2 : workspace ? 4 : tight ? 5 : 10;
         icon().paint(&painter, QRect(x, (height() - iconSize) / 2, iconSize, iconSize), Qt::AlignCenter,
                      QIcon::Normal, isChecked() ? QIcon::On : QIcon::Off);
-        const int left = x + iconSize + 10;
-        int right = width() - 10;
+        if (iconOnly)
+            return;
+        const int left = x + iconSize + (tight ? 6 : 10);
+        int right = width() - (tight ? 5 : 10);
         painter.setPen(palette().buttonText().color());
         if (workspace) {
             Ui::icon("chevrons-up-down", {}, 15)
@@ -71,11 +76,11 @@ class SidebarButton final : public QToolButton {
         }
         const QRect area(left, 0, qMax(0, right - left), height());
         painter.drawText(area, Qt::AlignVCenter | Qt::AlignLeft,
-                         fontMetrics().elidedText(text(), Qt::ElideRight, area.width()));
+                         fontMetrics().elidedText(label, Qt::ElideRight, area.width()));
     }
 
   private:
-    QString hint;
+    QString hint, compact;
     bool workspace;
 };
 
@@ -148,12 +153,14 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     query->setMaxLength(512);
     navigation->addWidget(query);
     navigation->addSpacing(2);
-    auto *today = new SidebarButton("Today's note", "calendar-days");
-    navigation->addWidget(today);
+    shortcuts = new QVBoxLayout;
+    navigation->addLayout(shortcuts);
+    auto *today = new SidebarButton("Today's note", "calendar-days", {}, false, false, "Today");
+    shortcuts->addWidget(today);
     connect(today, &QToolButton::clicked, this, &Explorer::todayRequested);
     bookmarksTab = new SidebarButton("Bookmarks", "bookmark");
     bookmarksTab->setCheckable(true);
-    navigation->addWidget(bookmarksTab);
+    shortcuts->addWidget(bookmarksTab);
     navigation->addSpacing(8);
     auto *line = new QFrame;
     line->setObjectName("rule");
@@ -286,11 +293,13 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     auto *footer = new QVBoxLayout(bottom);
     footer->setContentsMargins(10, 7, 10, 9);
     footer->setSpacing(2);
+    recovery = new QVBoxLayout;
+    footer->addLayout(recovery);
     auto *history = new SidebarButton("Backups", "history");
     history->setObjectName("historyButton");
-    footer->addWidget(history);
+    recovery->addWidget(history);
     auto *git = new SidebarButton("Git history", "git");
-    footer->addWidget(git);
+    recovery->addWidget(git);
     auto *bar = row(footer);
     auto *settings = new SidebarButton("Settings", "settings");
     settings->setToolTip("Settings  Ctrl+,");
@@ -325,6 +334,17 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
         }
     });
 }
+
+void Explorer::resizeEvent(QResizeEvent *event) {
+    QFrame::resizeEvent(event);
+    // Keep the file list usable on smaller desktops and tiled windows.
+    const auto direction = height() < 530 ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
+    if (shortcuts->direction() != direction) {
+        shortcuts->setDirection(direction);
+        recovery->setDirection(direction);
+    }
+}
+
 Explorer::~Explorer() {
     if (finder)
         finder->cancel();
