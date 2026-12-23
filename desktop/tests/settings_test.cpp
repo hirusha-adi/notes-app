@@ -352,7 +352,7 @@ class SettingsTest : public QObject {
         Window window(folder);
         window.show();
         auto *pull = window.findChild<QToolButton *>("pullNow");
-        QVERIFY(pull && pull->isVisible() && pull->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(pull && pull->isVisible() && pull->isEnabled(), 15000);
         QTRY_VERIFY(window.active());
         QCOMPARE(window.active()->editor()->toPlainText(), "initial");
         QCOMPARE(

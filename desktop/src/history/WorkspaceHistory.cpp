@@ -92,6 +92,12 @@ WorkspaceHistory::WorkspaceHistory(QObject *parent) : QObject(parent) {
         const auto outcome = watcher.result();
         const auto now = QDateTime::currentDateTimeUtc();
         QSettings local;
+        // Manual pulls target the origin discovered for this open checkout.
+        // Revalidate that exact destination in the worker before connecting.
+        if (action == Detect || action == ListCommits ||
+            ((action == SetOrigin || action == Push || action == ScheduledPush) &&
+             outcome.error.isEmpty()))
+            pullOrigin = outcome.git.origin;
         if (action == Detect) {
             recognized = outcome.error.isEmpty() && outcome.git.initialized;
             reviewChanges = recognized && outcome.git.hasChanges;
@@ -115,12 +121,10 @@ WorkspaceHistory::WorkspaceHistory(QObject *parent) : QObject(parent) {
             local.setValue(prefix + "Error", outcome.error);
             if (outcome.error.isEmpty()) {
                 local.setValue(prefix + "At", now);
-                // pushAt also anchors a newly enabled schedule. Only a
-                // successful transfer grants ongoing pull access.
-                if (action == Push || action == ScheduledPush) {
+                // pushAt also anchors a newly enabled schedule. Report only
+                // an actual successful transfer as the last push.
+                if (action == Push || action == ScheduledPush)
                     local.setValue(key + "lastSuccessfulPush", now);
-                    local.setValue(key + "lastPushOrigin", outcome.git.origin);
-                }
                 retry = {};
             }
         }
@@ -142,8 +146,10 @@ WorkspaceHistory::~WorkspaceHistory() {
 
 void WorkspaceHistory::configure(const QString &root, const QVariantMap &options) {
     settings = options;
-    if (root != directory) {
+    const bool opening = root != directory;
+    if (opening) {
         directory = root;
+        pullOrigin.clear();
         key = "history/" + QString::fromLatin1(root.toUtf8().toBase64(QByteArray::Base64UrlEncoding)) +
               "/";
         recognized = reviewChanges = false;
@@ -155,7 +161,7 @@ void WorkspaceHistory::configure(const QString &root, const QVariantMap &options
             local.setValue(key + "backupAt", now);
     }
     if (!busy() && !directory.isEmpty() && QFileInfo::exists(QDir(directory).filePath(".git")) &&
-        !managed())
+        (opening || !managed()))
         start(Detect);
 }
 
@@ -183,8 +189,6 @@ void WorkspaceHistory::approvePush(const QString &origin) {
 QDateTime WorkspaceHistory::lastPush() const {
     return QSettings().value(key + "lastSuccessfulPush").toDateTime();
 }
-
-bool WorkspaceHistory::canPull() const { return lastPush().isValid() || next(ScheduledPush).isValid(); }
 
 QDateTime WorkspaceHistory::next(Action action) const {
     const bool backup = action == ScheduledBackup;
@@ -228,10 +232,10 @@ void WorkspaceHistory::start(Action action, const QString &argument) {
         return;
     current = action;
     auto arg = argument;
-    if (action == ScheduledPush || action == Pull) {
-        const bool previous = action == Pull && !next(ScheduledPush).isValid();
-        arg = QSettings().value(key + (previous ? "lastPushOrigin" : "approvedOrigin")).toString();
-    }
+    if (action == ScheduledPush)
+        arg = QSettings().value(key + "approvedOrigin").toString();
+    else if (action == Pull)
+        arg = pullOrigin;
     const int keepDays = qBound(1, settings.value("backup/keepDays", 2).toInt(), 3650);
     emit started(action);
     watcher.setFuture(

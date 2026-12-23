@@ -11,6 +11,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QtTest>
 
@@ -161,6 +162,35 @@ class CloneTest : public QObject {
         QVERIFY(read(work + "/.gitignore").contains("/_backups/"));
         QCOMPARE(read(work + "/_backups/older.md"), "private");
         QCOMPARE(git(remote, {"rev-parse", "refs/heads/" + branch}), previous);
+    }
+
+    void pullBeforeFirstPush() {
+        populate();
+        const auto source = directory + "/source";
+        write(source + "/Journal.md", "Working away");
+        QVERIFY(Git::commit(source, "Away edit").error.isEmpty());
+        git(source, {"push", remote, "HEAD:refs/heads/" + branch});
+
+        Window window(work);
+        window.show();
+        auto *pull = window.findChild<QToolButton *>("pullNow");
+        QVERIFY(pull);
+        QTRY_VERIFY_WITH_TIMEOUT(pull->isVisible() && pull->isEnabled(), 15000);
+        QVERIFY(pull->toolTip().contains(remote));
+        QTRY_VERIFY(window.active());
+        QCOMPARE(window.active()->editor()->toPlainText(), "Second");
+        pull->click();
+        QTRY_VERIFY_WITH_TIMEOUT(window.isEnabled(), 15000);
+        QTRY_VERIFY(window.active());
+        QCOMPARE(window.active()->editor()->toPlainText(), "Working away");
+        QCOMPARE(git(work, {"rev-parse", "HEAD"}), git(source, {"rev-parse", "HEAD"}));
+        QVERIFY(git(work, {"status", "--porcelain"}).isEmpty());
+
+        editAndClose(window);
+        QVERIFY(Git::push(work, remote).error.isEmpty());
+        QCOMPARE(git(remote, {"show", "HEAD:Journal.md"}), "Working away edited");
+        QCOMPARE(git(work, {"rev-parse", "origin/" + branch}), git(remote, {"rev-parse", "HEAD"}));
+        QCOMPARE(git(work, {"branch", "--show-current"}), branch.toUtf8());
     }
 
     void githubRemoteFormats() {

@@ -228,8 +228,10 @@ class HistoryTest : public QObject {
         History worker;
         worker.configure(root.path(), options);
         run(worker, History::Initialize);
-        run(worker, History::SetOrigin, remote.path());
         QVERIFY(!worker.canPull());
+        run(worker, History::SetOrigin, remote.path());
+        QVERIFY(worker.canPull());
+        QVERIFY(!worker.pushApproved(remote.path()));
         worker.approvePush(remote.path());
         QVERIFY(worker.canPull());
         QVERIFY(!worker.lastPush().isValid());
@@ -249,11 +251,16 @@ class HistoryTest : public QObject {
         QCOMPARE(worker.lastPush(), pushed);
         run(worker, History::Push, remote.path() + "-wrong", true);
         QCOMPARE(worker.lastPush(), pushed);
-        run(worker, History::SetOrigin, remote.path() + "-other");
+        QVERIFY(Git::setOrigin(root.path(), remote.path() + "-other").error.isEmpty());
         run(worker, History::Pull, {}, true);
+        QVERIFY(outcome.error.contains("Review the remote"));
         History reopened;
         reopened.configure(root.path(), {});
-        QVERIFY(reopened.canPull());
+        QTRY_VERIFY_WITH_TIMEOUT(reopened.canPull(), 15000);
+        QCOMPARE(reopened.origin(), remote.path() + "-other");
+        QCOMPARE(reopened.lastPush(), pushed);
+        run(reopened, History::SetOrigin);
+        QVERIFY(!reopened.canPull());
         QCOMPARE(reopened.lastPush(), pushed);
     }
 

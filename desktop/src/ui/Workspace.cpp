@@ -139,6 +139,8 @@ void Window::updateHistoryButton() {
     pullButton->setEnabled(!timeline.busy());
     const auto pushed = timeline.lastPush();
     QString tip = "Pull changes from origin · Fast-forward only";
+    if (timeline.canPull())
+        tip += "\n" + timeline.origin();
     if (pushed.isValid())
         tip +=
             "\nLast successful push · " + QLocale().toString(pushed.toLocalTime(), QLocale::ShortFormat);

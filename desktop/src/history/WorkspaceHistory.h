@@ -45,7 +45,8 @@ class WorkspaceHistory final : public QObject {
     bool pushApproved(const QString &origin) const;
     void approvePush(const QString &origin);
     QDateTime lastPush() const;
-    bool canPull() const;
+    bool canPull() const { return !pullOrigin.isEmpty(); }
+    QString origin() const { return pullOrigin; }
     QDateTime next(Action action) const;
     Action due(QDateTime now) const;
     QString lastError(Action action) const;
@@ -61,7 +62,7 @@ class WorkspaceHistory final : public QObject {
     void finished(WorkspaceHistory::Action action, WorkspaceHistory::Outcome result);
 
   private:
-    QString directory, key;
+    QString directory, key, pullOrigin;
     bool recognized = false, reviewChanges = false;
     QVariantMap settings;
     Action current = Idle;

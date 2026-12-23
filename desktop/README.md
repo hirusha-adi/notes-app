@@ -189,7 +189,9 @@ Select a commit, using **Older** or **Newer** to page through long histories, an
 
 **Git history** shows the last successful manual or scheduled push from this workspace on this computer. This timestamp stays local. Approving a destination, attempting a failed push or pulling changes leaves it unchanged.
 
-**Pull** appears in the top toolbar when you enable scheduled pushes locally or after a successful push. It remains available after disabling the schedule if you have pushed before. Pull saves open notes, checks for a clean working tree and fetches the matching branch from the approved or previously used `origin`. It applies only fast-forward updates and reloads the file list and open notes. Commit or move local changes before pulling. If branches diverge or incoming files conflict with ignored files, resolve them in Git first.
+**Pull** appears in the top toolbar as soon as Vesper finds a supported `origin`, including on a fresh clone before the first push. Hover to check the destination. Pull saves open notes, checks for a clean working tree and fetches the matching branch. It applies only fast-forward updates and reloads the file list and open notes. Commit or move local changes before pulling. If branches diverge or incoming files conflict with ignored files, resolve them in Git first.
+
+To alternate between desktop and web, use a separate clone of the same branch on each machine. Choose **Pull** before editing, then **Push now** when you finish on that machine. Wait for the successful push before switching devices. Each checkout keeps its own backups, push approvals and last successful push time.
 
 Both schedules run while the workspace is open. Overdue work catches up after reopening, once edits are saved and dialogs close. The history icon indicates failures. Vesper never force-pushes or automatically merges remote changes. Use Git to reconcile diverged branches. Vesper refuses pushes of branches containing previously tracked `_backups` history. Advanced Git configurations, nested repositories, custom local receiver hooks and linked worktrees may require the Git CLI.
 
