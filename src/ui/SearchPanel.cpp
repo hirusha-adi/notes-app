@@ -14,13 +14,36 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QPushButton>
-#include <QShortcut>
+#include <QScrollArea>
 #include <QSplitter>
 #include <QStyledItemDelegate>
 #include <QTextBrowser>
 #include <QTreeWidget>
 
 namespace {
+// Only the controls scroll on short displays; results stay reachable below.
+class Controls final : public QScrollArea {
+  public:
+    Controls() {
+        setWidgetResizable(true);
+        setFrameShape(QFrame::NoFrame);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setMinimumHeight(110);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        setWidget(new QWidget);
+        widget()->setAutoFillBackground(false);
+        viewport()->setAutoFillBackground(false);
+    }
+    QSize sizeHint() const override { return widget()->sizeHint(); }
+
+  protected:
+    bool eventFilter(QObject *object, QEvent *event) override {
+        if (object == widget() && event->type() == QEvent::LayoutRequest)
+            updateGeometry();
+        return QScrollArea::eventFilter(object, event);
+    }
+};
+
 class MatchDelegate final : public QStyledItemDelegate {
   public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -48,9 +71,15 @@ class MatchDelegate final : public QStyledItemDelegate {
         p->drawText(area.adjusted(0, 0, -area.width() + label, 0), Qt::AlignVCenter | Qt::AlignRight,
                     line);
         auto body = area.adjusted(label + 10, 0, -5, 0);
-        const auto text = index.data().toString();
-        const int start = index.data(Qt::UserRole + 2).toInt();
+        auto text = index.data().toString();
+        int start = index.data(Qt::UserRole + 2).toInt();
         const int length = index.data(Qt::UserRole + 3).toInt();
+        const auto prefix = text.left(start);
+        if (fm.horizontalAdvance(text) > body.width()) {
+            const auto shorter = fm.elidedText(prefix, Qt::ElideLeft, body.width() / 3);
+            text = fm.elidedText(shorter + text.mid(start), Qt::ElideRight, body.width());
+            start = shorter.size();
+        }
         QTextLayout layout(text, option.font);
         QTextCharFormat marked;
         marked.setBackground(c.highlight);
@@ -62,8 +91,8 @@ class MatchDelegate final : public QStyledItemDelegate {
         if (row.isValid()) {
             p->setPen(c.text);
             p->setClipRect(body);
-            const int offset = qMax(0, int(row.cursorToX(start)) - body.width() / 3);
-            row.draw(p, QPointF(body.left() - offset, body.top() + (body.height() - row.height()) / 2));
+
+            row.draw(p, QPointF(body.left(), body.top() + (body.height() - row.height()) / 2));
         }
         p->restore();
     }
@@ -119,9 +148,14 @@ SearchPanel::SearchPanel(Window *owner) : window(owner) {
     body->setContentsMargins(12, 12, 12, 8);
     body->setSpacing(7);
     column->addLayout(body, 1);
+    auto *controls = new Controls;
+    body->addWidget(controls);
+    auto *inputs = new QVBoxLayout(controls->widget());
+    inputs->setContentsMargins(0, 0, 0, 0);
+    inputs->setSpacing(7);
     term = field("searchTerm", "Search Markdown");
     term->addAction(Ui::icon("search", {}, 16), QLineEdit::LeadingPosition);
-    body->addWidget(term);
+    inputs->addWidget(term);
     auto *options = new QHBoxLayout;
     options->setSpacing(3);
     expand = option("Replace", "Show replacement options");
@@ -141,7 +175,7 @@ SearchPanel::SearchPanel(Window *owner) : window(owner) {
     whole = option("W", "Whole words");
     options->addWidget(sensitive);
     options->addWidget(whole);
-    body->addLayout(options);
+    inputs->addLayout(options);
 
     replaceBox = new QWidget;
     auto *replaceLayout = new QVBoxLayout(replaceBox);
@@ -159,7 +193,7 @@ SearchPanel::SearchPanel(Window *owner) : window(owner) {
     actions->addWidget(every);
     replaceLayout->addLayout(actions);
     replaceBox->hide();
-    body->addWidget(replaceBox);
+    inputs->addWidget(replaceBox);
 
     auto *scope = new QHBoxLayout;
     scope->setSpacing(3);
@@ -173,7 +207,7 @@ SearchPanel::SearchPanel(Window *owner) : window(owner) {
     filter->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     filter->setFixedWidth(78);
     scope->addWidget(filter);
-    body->addLayout(scope);
+    inputs->addLayout(scope);
     filters = new QWidget;
     auto *filterLayout = new QVBoxLayout(filters);
     filterLayout->setContentsMargins(0, 0, 0, 0);
@@ -185,7 +219,7 @@ SearchPanel::SearchPanel(Window *owner) : window(owner) {
     for (auto *edit : {include, exclude, tags})
         filterLayout->addWidget(edit);
     filters->hide();
-    body->addWidget(filters);
+    inputs->addWidget(filters);
 
     auto *summary = new QHBoxLayout;
     summary->setSpacing(2);
@@ -206,7 +240,7 @@ SearchPanel::SearchPanel(Window *owner) : window(owner) {
     tree->setHeaderHidden(true);
     tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     tree->setUniformRowHeights(true);
-    tree->setMinimumHeight(40);
+    tree->setMinimumHeight(86);
     tree->setIndentation(14);
     tree->setTextElideMode(Qt::ElideMiddle);
     tree->setMouseTracking(true);
@@ -225,6 +259,14 @@ SearchPanel::SearchPanel(Window *owner) : window(owner) {
     body->addWidget(undo);
     connect(undo, &QPushButton::clicked, this, [this] { undoReplace(); });
     connect(expand, &QToolButton::toggled, replaceBox, &QWidget::setVisible);
+    connect(expand, &QToolButton::clicked, this, [this](bool expanded) {
+        if (expanded)
+            replacement->setFocus();
+    });
+    connect(filter, &QToolButton::clicked, this, [this](bool shown) {
+        if (shown)
+            include->setFocus();
+    });
     connect(filter, &QToolButton::toggled, filters, &QWidget::setVisible);
     connect(help, &QToolButton::clicked, this, &SearchPanel::cheatSheet);
     connect(close, &QToolButton::clicked, this, &SearchPanel::dismiss);
@@ -269,7 +311,7 @@ SearchPanel::~SearchPanel() {
 void SearchPanel::cheatSheet() {
     QDialog dialog(window);
     dialog.setWindowTitle("Search pattern cheat sheet");
-    dialog.resize(qMin(window->width() - 32, 610), qMin(window->height() - 48, 592));
+    dialog.resize(qMin(window->width() - 32, 610), qMin(window->height() - 48, 678));
     auto *layout = new QVBoxLayout(&dialog);
     auto *help = new QTextBrowser;
     help->setFrameShape(QFrame::NoFrame);
@@ -300,6 +342,7 @@ Aa matches case and W requires whole words. Replacements are literal. Leave the 
 )"));
     layout->addWidget(help);
     auto *close = new QDialogButtonBox(QDialogButtonBox::Close);
+    close->button(QDialogButtonBox::Close)->setIcon({});
     connect(close, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(close);
     Ui::darkTitleBar(&dialog);

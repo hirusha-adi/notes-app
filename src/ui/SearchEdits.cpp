@@ -4,11 +4,13 @@
 #include "editor/Editor.h"
 #include "search/Replace.h"
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QDir>
 #include <QEventLoop>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QPushButton>
@@ -30,12 +32,38 @@ void SearchPanel::Change::remember(const QHash<QString, NotePane *> &panes) {
 }
 
 bool SearchPanel::eventFilter(QObject *object, QEvent *event) {
-    if (event->type() != QEvent::KeyPress || writing || QApplication::activeModalWidget())
+    if ((event->type() != QEvent::KeyPress && event->type() != QEvent::ContextMenu) || writing ||
+        QApplication::activeModalWidget())
         return false;
+    if (event->type() == QEvent::ContextMenu) {
+        auto *pane = window->active();
+        if (!pane || object != pane->editor()->viewport() || (applied.isEmpty() && reverted.isEmpty()))
+            return false;
+        auto *context = static_cast<QContextMenuEvent *>(event);
+        std::unique_ptr<QMenu> menu(pane->editor()->createStandardContextMenu(context->pos()));
+        for (auto *action : menu->actions()) {
+            const bool redo = action->objectName() == "edit-redo";
+            if ((!redo && action->objectName() != "edit-undo") || !useHistory(redo))
+                continue;
+            // Native Undo would otherwise change only this document, bypassing
+            // validation and the other files in the same replacement.
+            action->disconnect();
+            action->setEnabled(true);
+            action->setText(redo ? tr("Redo replacement\tCtrl+Shift+Z")
+                                 : tr("Undo replacement\tCtrl+Z"));
+            connect(action, &QAction::triggered, this, [this, redo] { undoReplace(redo); });
+        }
+        menu->exec(context->globalPos());
+        return true;
+    }
     auto *key = static_cast<QKeyEvent *>(event);
     auto *widget = qobject_cast<QWidget *>(object);
     if (!widget || widget->window() != window)
         return false;
+    if (key->key() == Qt::Key_Escape && !isHidden()) {
+        dismiss();
+        return true;
+    }
     if (widget == term && key->modifiers() == Qt::ShiftModifier &&
         (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)) {
         step(true);
@@ -51,6 +79,13 @@ bool SearchPanel::eventFilter(QObject *object, QEvent *event) {
         (key->key() == Qt::Key_Z && key->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier));
     if (!redo && !key->matches(QKeySequence::Undo))
         return false;
+    if (!useHistory(redo))
+        return false;
+    undoReplace(redo);
+    return true;
+}
+
+bool SearchPanel::useHistory(bool redo) const {
     const auto &history = redo ? reverted : applied;
     if (history.isEmpty())
         return false;
@@ -58,10 +93,10 @@ bool SearchPanel::eventFilter(QObject *object, QEvent *event) {
         auto *doc = pane->editor()->document();
         const auto last = history.constLast().steps.value(pane->path());
         if ((!redo && doc->availableUndoSteps() > last) ||
-            (redo && doc->isRedoAvailable() && doc->availableUndoSteps() < last))
+            (redo && doc->isRedoAvailable() &&
+             (!history.constLast().steps.contains(pane->path()) || doc->availableUndoSteps() < last)))
             return false;
     }
-    undoReplace(redo);
     return true;
 }
 
@@ -144,6 +179,7 @@ void SearchPanel::replace(bool all) {
         if (question.clickedButton() != accept)
             return;
     }
+    const int selected = qMax(0, current);
     Change action{std::make_shared<Search::Transaction>(), {}};
     if (!write(action.transaction, 0, hits))
         return;
@@ -153,6 +189,11 @@ void SearchPanel::replace(bool all) {
         applied.removeFirst();
     reverted.clear();
     refresh();
+    if (!all) {
+        resumeIndex = selected;
+        replacedPath = hits.first().path;
+        replacedEnd = hits.first().offset + replacement->text().toUtf8().size();
+    }
     feedback(hits.size() == 1 ? tr("Replaced 1 match.") : tr("Replaced %1 matches.").arg(hits.size()));
 }
 

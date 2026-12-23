@@ -51,6 +51,7 @@ class SearchPanel final : public QFrame {
     void highlight(int index = -1);
     void jump(int index, bool focus);
     void replace(bool all);
+    bool useHistory(bool redo) const;
     bool write(const std::shared_ptr<Search::Transaction> &operation, int direction,
                const QList<Search::Hit> &hits = {});
     void feedback(const QString &message, bool error = false);
@@ -67,7 +68,9 @@ class SearchPanel final : public QFrame {
     QTimer delay;
     QFutureWatcher<Search::Report> *job = nullptr;
     Search::Report report;
-    int current = -1, pendingStep = 0;
+    int current = -1, pendingStep = 0, resumeIndex = -1;
+    QString replacedPath;
+    qint64 replacedEnd = 0;
     bool writing = false, navigating = false, showFiles = true, showDetails = false;
     QByteArray layoutBefore;
     QPointer<NotePane> marked;

@@ -32,7 +32,7 @@ void SearchPanel::open(bool workspace, bool replace, const QString &tag) {
             window->files->hide();
         window->details->hide();
         show();
-        const int right = qBound(305, window->width() / 3, 390);
+        const int right = qBound(305, window->width() * 29 / 100, 420);
         window->splitter->setSizes({left, window->width() - left - right, 0, right});
     }
     across->setChecked(workspace || !window->active());
@@ -100,6 +100,7 @@ void SearchPanel::cancel() {
     rows.clear();
     current = -1;
     pendingStep = 0;
+    resumeIndex = -1;
     updateButtons();
 }
 
@@ -159,6 +160,15 @@ void SearchPanel::run() {
         job->deleteLater();
         job = nullptr;
         render();
+        if (resumeIndex >= 0 && !rows.isEmpty()) {
+            // A replacement can itself match the pattern. Move past it.
+            int i = resumeIndex;
+            while (i < report.hits.size() && report.hits.at(i).path == replacedPath &&
+                   report.hits.at(i).offset < replacedEnd)
+                ++i;
+            resumeIndex = -1;
+            jump(i < rows.size() ? i : 0, false);
+        }
         if (pendingStep) {
             const bool back = pendingStep < 0;
             pendingStep = 0;

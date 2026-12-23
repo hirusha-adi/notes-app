@@ -5,8 +5,10 @@
 #include "ui/Window.h"
 #include <QApplication>
 #include <QCheckBox>
+#include <QContextMenuEvent>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
@@ -156,6 +158,70 @@ class SearchPanelTest : public QObject {
         QCOMPARE(editor->toPlainText(), "test lest\nafter");
         QTest::keyClick(editor, Qt::Key_Z, ctrl);
         QCOMPARE(editor->toPlainText(), "test lest\n");
+    }
+
+    void replaceOneAdvancesAndContextUndo() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("First.md");
+        put(path, "north north");
+        Window window(path);
+        QVERIFY(show(window));
+        auto *editor = window.active()->editor();
+        QTest::keyClick(editor, Qt::Key_H, ctrl);
+        auto *button = window.findChild<QPushButton *>("replaceOne");
+        window.findChild<QLineEdit *>("searchTerm")->setText("north");
+        window.findChild<QLineEdit *>("replacement")->setText("northeast");
+        QTRY_VERIFY(button->isEnabled());
+        button->click();
+        QCOMPARE(get(path), "northeast north");
+        QTRY_COMPARE(editor->textCursor().selectedText(), "north");
+        QCOMPARE(editor->textCursor().selectionStart(), 10);
+        button->click();
+        QCOMPARE(get(path), "northeast northeast");
+        QTest::keyClick(editor, Qt::Key_Escape);
+        const QPoint pos(25, 25);
+        QContextMenuEvent click(QContextMenuEvent::Mouse, pos, editor->viewport()->mapToGlobal(pos));
+        QTimer::singleShot(50, qApp, [] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(menu);
+            for (auto *action : menu->actions()) {
+                if (action->text().startsWith("Undo replacement")) {
+                    menu->close();
+                    action->trigger();
+                    return;
+                }
+            }
+            menu->close();
+            QFAIL("Missing workspace undo shortcut in the context menu");
+        });
+        QApplication::sendEvent(editor->viewport(), &click);
+        QCOMPARE(get(path), "northeast north");
+        QTest::keyClick(editor, Qt::Key_Z, ctrl);
+        QCOMPARE(get(path), "north north");
+    }
+
+    void pagedSearchAndUndo() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("Long.md");
+        const auto filler = QByteArray("Some Markdown here.\r\n").repeated(31000);
+        put(path, filler + "needle");
+        Window window(path);
+        QVERIFY(show(window));
+        auto *editor = window.active()->editor();
+        QTest::keyClick(editor, Qt::Key_H, ctrl);
+        auto *button = window.findChild<QPushButton *>("replaceOne");
+        auto *term = window.findChild<QLineEdit *>("searchTerm");
+        term->setText("needle");
+        window.findChild<QLineEdit *>("replacement")->setText("haystack");
+        QTRY_VERIFY(button->isEnabled());
+        QTest::keyClick(term, Qt::Key_Return);
+        QVERIFY(window.active()->start() > 0);
+        QCOMPARE(editor->textCursor().selectedText(), "needle");
+        button->click();
+        QCOMPARE(get(path), filler + "haystack");
+        QTest::keyClick(editor, Qt::Key_Escape);
+        QTest::keyClick(editor, Qt::Key_Z, ctrl);
+        QCOMPARE(get(path), filler + "needle");
     }
 
     void undoAndRedoAcrossFiles() {
