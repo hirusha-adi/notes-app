@@ -40,6 +40,33 @@ void Editor::resizeEvent(QResizeEvent *event) {
     QPlainTextEdit::resizeEvent(event);
 }
 
+void Editor::adjustWordWrap(const QString &text, bool replace) {
+    // Searching for a word boundary on every visual line is quadratic for
+    // huge unbroken URLs or base64. Keep conventional wrapping for prose.
+    if (!replace && wordWrapMode() == QTextOption::WrapAnywhere)
+        return;
+    int run = 0;
+    if (text.size() > 4096) {
+        for (QChar ch : text) {
+            run = ch.isSpace() ? 0 : run + 1;
+            if (run > 4096)
+                break;
+        }
+    }
+    const auto mode = run > 4096 ? QTextOption::WrapAnywhere : QTextOption::WrapAtWordBoundaryOrAnywhere;
+    if (mode != wordWrapMode())
+        setWordWrapMode(mode);
+}
+
+void Editor::setPlainText(const QString &text) {
+    finishImports();
+    selectedImage = {};
+    drag = {};
+    adjustWordWrap(text, true);
+    QPlainTextEdit::setPlainText(text);
+    updateActiveBlock();
+}
+
 void Editor::setContext(const QString &workspace, const QString &path) {
     finishImports();
     root = workspace;

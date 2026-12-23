@@ -32,8 +32,11 @@ void Editor::insertFromMimeData(const QMimeData *data) {
         startImport(paths);
     else if (data->hasImage())
         startImport({}, qvariant_cast<QImage>(data->imageData()));
-    else
+    else {
+        if (data->hasText())
+            adjustWordWrap(data->text(), false);
         QPlainTextEdit::insertFromMimeData(data);
+    }
 }
 
 void Editor::dragEnterEvent(QDragEnterEvent *event) {

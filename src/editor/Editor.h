@@ -14,6 +14,7 @@ class Editor final : public QPlainTextEdit {
 
   public:
     explicit Editor(QWidget *parent = nullptr);
+    void setPlainText(const QString &text);
     void setContext(const QString &root, const QString &note);
     bool livePreview() const;
     void setLivePreview(bool enabled);
@@ -42,6 +43,7 @@ class Editor final : public QPlainTextEdit {
 
   private:
     void updateActiveBlock();
+    void adjustWordWrap(const QString &text, bool replace);
     void toggleMarkup(const QString &delimiter);
     void toggleTask(QTextBlock block);
     bool continueList();

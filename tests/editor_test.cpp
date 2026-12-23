@@ -32,6 +32,21 @@ class EditorTest : public QObject {
         QVERIFY(!editor.document()->isUndoAvailable());
     }
 
+    void largeNotesStayLazy() {
+        Editor editor;
+        editor.resize(800, 500);
+        editor.setPlainText(QString("## Header\nA **short** paragraph\n\n").repeated(15000));
+        editor.show();
+        editor.grab();
+        QVERIFY(!editor.document()->findBlockByNumber(25000).userData());
+        const QString longWord(65536, 'a');
+        editor.setPlainText(longWord);
+        QCOMPARE(editor.wordWrapMode(), QTextOption::WrapAnywhere);
+        QCOMPARE(editor.toPlainText(), longWord);
+        editor.setPlainText("normal");
+        QCOMPARE(editor.wordWrapMode(), QTextOption::WrapAtWordBoundaryOrAnywhere);
+    }
+
     void listContinuation() {
         Editor editor;
         editor.setPlainText("- [x] Item");
