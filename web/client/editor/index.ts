@@ -1,6 +1,6 @@
 import {Compartment, EditorState, type Extension} from "@codemirror/state"
 import {EditorView, highlightActiveLineGutter, lineNumbers} from "@codemirror/view"
-import {history, undo, redo} from "@codemirror/commands"
+import {history, undo, undoDepth, redo} from "@codemirror/commands"
 import {indentUnit} from "@codemirror/language"
 import {markdown, markdownLanguage} from "@codemirror/lang-markdown"
 import {languages} from "@codemirror/language-data"
@@ -34,6 +34,7 @@ export class NoteEditor {
   private readonly appearance = new Compartment()
   private readonly figures = imageBlocks(path => this.callbacks.url(path))
   private mode = Live
+  private firstLine = 1
   private settings: Record<string, unknown> = {}
   private imports = Promise.resolve()
   private pending = new Set<Span>()
@@ -68,7 +69,9 @@ export class NoteEditor {
       EditorState.tabSize.of(tabs),
       indentUnit.of(" ".repeat(tabs)),
       commands(plain, this.settings["editor/continueLists"] !== false),
-      plain ? this.settings["editor/lineNumbers"] === false ? [] : [lineNumbers(), highlightActiveLineGutter()]
+      plain ? this.settings["editor/lineNumbers"] === false ? [] : [
+        lineNumbers({formatNumber: n => this.firstLine ? String(this.firstLine + n - 1) : ""}),
+        highlightActiveLineGutter()]
         : [markdownSupport, styles, preview(this.mode === Live)],
       this.mode === Live ? this.figures : []
     ]
@@ -124,13 +127,20 @@ export class NoteEditor {
     this.view.requestMeasure()
   }
 
-  load(text: string, mode = Live) {
+  load(text: string, mode = Live, firstLine = 1) {
     this.pending.clear()
     this.mode = mode
+    this.firstLine = firstLine
     this.view.setState(this.state(text))
     this.view.scrollDOM.scrollTop = this.reader.scrollTop = 0
     this.display()
     this.cursor()
+  }
+
+  setFirstLine(first: number) {
+    if (first === this.firstLine) return
+    this.firstLine = first
+    this.view.dispatch({effects: this.appearance.reconfigure(this.extensions())})
   }
 
   setMode(mode: number) {
@@ -165,6 +175,7 @@ export class NoteEditor {
   text() { return this.view.state.doc.toString() }
   focus() { this.mode === Read ? this.reader.focus() : this.view.focus() }
   undo() { if (this.mode !== Read) return undo(this.view) }
+  undoDepth() { return undoDepth(this.view.state) }
   redo() { if (this.mode !== Read) return redo(this.view) }
   selected() {
     const {from, to} = this.view.state.selection.main
@@ -192,6 +203,12 @@ export class NoteEditor {
       }
       block?.scrollIntoView({block: "start"})
     } else this.view.dispatch({selection: {anchor, head}, effects: EditorView.scrollIntoView(anchor, {y: "center"})})
+  }
+  revealPosition(position: number, length: number) {
+    const doc = this.view.state.doc
+    const anchor = clamp(position, 0, doc.length)
+    const head = clamp(position + length, anchor, doc.length)
+    this.view.dispatch({selection: {anchor, head}, effects: EditorView.scrollIntoView(anchor, {y: "center"})})
   }
 
   private receive(event: Event, data: DataTransfer | null, drop?: number | null) {

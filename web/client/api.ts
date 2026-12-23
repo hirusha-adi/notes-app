@@ -1,5 +1,6 @@
 export interface Workspace {
   name: string
+  hostDirectory?: string
   notes: string[]
   folders: string[]
   settings: Record<string, any>
@@ -7,7 +8,23 @@ export interface Workspace {
   canPull: boolean
   lastPush: string
 }
-export interface Note { text: string; revision: string }
+export interface Note {
+  text: string
+  revision: string
+  start: number
+  end: number
+  size: number
+  position?: number
+  firstLine?: number
+}
+export interface Section {
+  revision?: string
+  offset?: number
+  direction?: 1 | -1
+  boundary?: number
+  lines?: boolean
+  locate?: boolean
+}
 export interface Query {
   text: string
   mode?: 'glob' | 'literal' | 'regex'
@@ -72,7 +89,7 @@ export const api = {
   workspaces: () => post<string[]>('workspaces'),
   createWorkspace: (name: string) => post<string>('new', { name }),
   open: (name: string) => post<Workspace>('open', { name }),
-  read: (path: string) => post<Note>('read', { path }),
+  read: (path: string, section: Section = {}) => post<Note>('read', { path, ...section }),
   save: (path: string, text: string, revision: string) => post<Note>('save', { path, text, revision }),
   create: (path: string, folder: boolean) => post<void>('create', { path, folder }),
   rename: (path: string, to: string) => post<void>('rename', { path, to }),

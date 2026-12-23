@@ -1,6 +1,7 @@
 
-import { api, type Note, type Workspace } from './api'
+import { api, type Hit, type Note, type Workspace } from './api'
 import { NoteEditor } from './editor'
+import { paged, Sections } from './sections'
 import { ask, box, fail, notify, run, views } from './ui'
 
 export interface Tab {
@@ -13,6 +14,7 @@ interface Session {
     pane:HTMLElement
     editor:NoteEditor
     saved:Note
+    sections:Sections
     timer?:number
     pending?:Promise<void>
     failure?:string
@@ -63,7 +65,7 @@ export class Tabs {
                 session.dirty=true
                 window.clearTimeout(session.timer)
                 if(!session.failure){
-                    const delay=Math.max(session.saved.text.length>512*1024?1800:300,Number(this.hooks.workspace().settings.autosaveMs)||650)
+                    const delay=Math.max(paged(session.saved)?1800:300,Number(this.hooks.workspace().settings.autosaveMs)||650)
                     session.timer=window.setTimeout(()=>run(()=>this.save(tab)),delay)
                 }
                 if(!before)this.hooks.status()
@@ -71,8 +73,9 @@ export class Tabs {
             }
         })
         editor.configure(this.hooks.workspace().settings)
-        editor.load(note.text,tab.mode)
-        tab.loaded={pane,editor,saved:note,dirty:false,used:0}
+        const sections=new Sections(pane,forward=>this.adjacent(forward),offset=>this.section(offset))
+        tab.loaded={pane,editor,saved:note,sections,dirty:false,used:0}
+        this.display(tab,tab.loaded,note)
     }
     private release(tab:Tab){
         const s=tab.loaded
@@ -126,6 +129,7 @@ export class Tabs {
         if(mode!==2)tab.editing=mode
         tab.mode=mode
         this.editor?.setMode(mode)
+        this.lineNumbers(tab)
         this.hooks.navigated()
         this.editor?.focus()
     }
@@ -134,7 +138,78 @@ export class Tabs {
         return this.editor
     }
     configure(){
-        for(const t of this.list)t.loaded?.editor.configure(this.hooks.workspace().settings)
+        for(const t of this.list){
+            t.loaded?.editor.configure(this.hooks.workspace().settings)
+            this.lineNumbers(t)
+        }
+    }
+    private lineNumbers(tab:Tab){
+        const s=tab.loaded
+        if(!s||tab.mode!==3||this.hooks.workspace().settings['editor/lineNumbers']===false)return
+        const note=s.saved
+        if(note.firstLine||!note.start)return
+        // A random jump can be gigabytes into the file. Paint the section
+        // immediately and let the worker count the prefix in bounded chunks.
+        run(async()=>{
+            const result=await api.read(tab.path,{revision:note.revision,lines:true})
+            if(tab.loaded!==s||s.saved!==note||!result.firstLine)return
+            note.firstLine=result.firstLine
+            s.editor.setFirstLine(result.firstLine)
+        })
+    }
+    private display(tab:Tab,s:Session,note:Note,direction?:number){
+        s.sections.move(s.saved,note,direction)
+        if(!note.start)note.firstLine=1
+        s.saved=note
+        s.editor.load(note.text,tab.mode,note.firstLine??0)
+        this.lineNumbers(tab)
+    }
+    updateSection(){
+        const s=this.current?.loaded
+        if(!s)return
+        s.sections.reset()
+        s.sections.show(s.saved)
+    }
+    private async navigate(offset?:number,forward?:boolean,locate=false){
+        const tab=this.current,s=tab?.loaded
+        if(!s||!tab)return
+        const id=++this.navigation
+        await s.editor.finishImports()
+        if(id!==this.navigation||tab.loaded!==s)return
+        await this.save(tab)
+        if(id!==this.navigation||tab.loaded!==s)return
+        const before=s.saved
+        const within=offset!==undefined&&offset>=before.start&&offset<before.end
+        if(forward!==undefined&&(forward?before.end>=before.size:!before.start))return
+        if(within&&!locate){s.sections.show(before);return}
+        const options=forward!==undefined?s.sections.adjacent(before,forward):
+            {offset,locate,revision:within?before.revision:undefined}
+        const note=await api.read(tab.path,options)
+        await s.editor.finishImports()
+        if(id!==this.navigation||tab.loaded!==s||s.saved!==before||s.pending||s.dirty)return
+        if(note.revision!==before.revision){
+            this.display(tab,s,note,forward===undefined?undefined:forward?1:-1)
+            this.hooks.navigated()
+        }
+        s.editor.focus()
+        return note.position
+    }
+    async adjacent(forward:boolean){
+        await this.navigate(undefined,forward)
+    }
+    async section(offset:number){
+        await this.navigate(offset)
+    }
+    async reveal(hit:Hit){
+        const tab=this.current
+        const editor=this.editable()
+        if(!tab?.loaded||tab.path!==hit.path||!editor)return
+        if(hit.line&&!paged(tab.loaded.saved)){
+            editor.reveal(hit.line,hit.column,hit.characters)
+            return
+        }
+        const position=await this.navigate(hit.offset,undefined,true)
+        if(position!==undefined)editor.revealPosition(position,hit.characters)
     }
     async save(tab=this.current){
         const s=tab?.loaded
@@ -146,7 +221,13 @@ export class Tabs {
             s.failure=undefined
             while(s.dirty){
                 const text=s.editor.text()
-                if(text!==s.saved.text)s.saved=await api.save(tab.path,text,s.saved.revision)
+                if(text!==s.saved.text){
+                    const before=s.saved
+                    s.saved=await api.save(tab.path,text,before.revision)
+                    s.saved.firstLine=before.firstLine
+                    s.sections.saved(before,s.saved)
+                    this.lineNumbers(tab)
+                }
                 s.dirty=s.editor.text()!==text
             }
             this.hooks.saved()
@@ -171,14 +252,18 @@ export class Tabs {
         if(!s||!tab||s.pending||s.dirty&&!discard)return
         const saved=s.saved
         const before=s.editor.text()
-        const note=await api.read(tab.path)
+        const note=await api.read(tab.path,{revision:saved.revision,offset:saved.start})
+        await s.editor.finishImports()
         if(s!==tab.loaded||s.saved!==saved||s.pending||s.editor.text()!==before)return
-        s.saved=note
         s.failure=undefined
         s.dirty=false
-        if(note.text!==before){
-            s.editor.load(note.text,tab.mode)
+        if(note.text!==before||note.start!==saved.start){
+            this.display(tab,s,note)
             if(tab===this.current)this.hooks.navigated()
+        }else if(note.revision!==saved.revision){
+            s.saved=note
+            s.sections.move(saved,note)
+            this.lineNumbers(tab)
         }
         this.hooks.status()
     }
@@ -191,7 +276,9 @@ export class Tabs {
     async copyUnsaved(){
         const t=this.current
         if(!t?.loaded)return ''
-        const name=await ask('Save a copy','Choose a new filename relative to this workspace.', 'Save copy',t.path.replace(/\.(md|markdown)$/i,' copy.md'))
+        const prompt=paged(t.loaded.saved)?'Save the visible section as a new note in this workspace.':
+            'Choose a new filename relative to this workspace.'
+        const name=await ask('Save a copy',prompt,'Save copy',t.path.replace(/\.(md|markdown)$/i,' copy.md'))
         if(!name)return ''
         const path=/\.(md|markdown)$/i.test(name)?name:name+'.md'
         const text=t.loaded.editor.text()
