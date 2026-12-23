@@ -35,6 +35,8 @@ History::Outcome execute(History::Action action, const QString &root, const QStr
     } else if (action == History::RestoreBackup) {
         copy = Backups::restore(root, argument);
         out.message = "Workspace restored. Your previous files are in Backups.";
+    } else if (action == History::Detect) {
+        out.git = Git::detect(root);
     } else if (action == History::ListCommits) {
         out.git = Git::inspect(root, History::commitsPerPage + 1, argument.toInt());
         if (out.git.commits.size() > History::commitsPerPage) {
@@ -43,7 +45,9 @@ History::Outcome execute(History::Action action, const QString &root, const QStr
         }
     } else if (action == History::Initialize) {
         out.git = Git::initialize(root);
-    } else if (action == History::Commit || action == History::AutoCommit) {
+    } else if (action == History::AutoCommit) {
+        out.git = Git::commitAutomatic(root, commitMessage());
+    } else if (action == History::Commit) {
         out.git = Git::commit(root, argument.isEmpty() ? commitMessage() : argument);
     } else if (action == History::RestoreCommit) {
         copy = Backups::create(root, Backups::Kind::Safety, keep);
@@ -58,7 +62,8 @@ History::Outcome execute(History::Action action, const QString &root, const QStr
         else if (argument.isEmpty() || repo.origin != argument)
             out.error = "The push destination changed. Review the remote in Git settings.";
         else {
-            out.git = Git::commit(root, commitMessage());
+            out.git = action == History::ScheduledPush ? Git::commitAutomatic(root, commitMessage())
+                                                       : Git::commit(root, commitMessage());
             if (out.git.error.isEmpty())
                 out.git = Git::push(root, argument);
         }
@@ -85,8 +90,20 @@ WorkspaceHistory::WorkspaceHistory(QObject *parent) : QObject(parent) {
         const auto outcome = watcher.result();
         const auto now = QDateTime::currentDateTimeUtc();
         QSettings local;
-        if (action == Initialize && outcome.error.isEmpty())
+        if (action == Detect) {
+            recognized = outcome.error.isEmpty() && outcome.git.initialized;
+            reviewChanges = recognized && outcome.git.hasChanges;
+            local.setValue(key + "commitError", outcome.error);
+        }
+        if ((action == Initialize || action == Commit || action == AutoCommit ||
+             action == RestoreCommit || action == Push) &&
+            outcome.error.isEmpty()) {
+            // A successful workspace operation enables periodic checks. Merely
+            // browsing a clone must never stage changes made by other tools.
+            reviewChanges = false;
+            local.remove(key + "commitError");
             local.setValue(key + "managed", true);
+        }
         if (action == SetOrigin && outcome.error.isEmpty())
             approvePush({});
         if (action == ScheduledBackup || action == ScheduledPush || action == Push) {
@@ -116,21 +133,30 @@ WorkspaceHistory::~WorkspaceHistory() {
 
 void WorkspaceHistory::configure(const QString &root, const QVariantMap &options) {
     settings = options;
-    if (root == directory)
-        return;
-    directory = root;
-    key = "history/" + QString::fromLatin1(root.toUtf8().toBase64(QByteArray::Base64UrlEncoding)) + "/";
-    const auto now = QDateTime::currentDateTimeUtc();
-    nextCommit = now.addSecs(60);
-    retryBackup = retryPush = {};
-    QSettings local;
-    if (!local.contains(key + "backupAt"))
-        local.setValue(key + "backupAt", now);
+    if (root != directory) {
+        directory = root;
+        key = "history/" + QString::fromLatin1(root.toUtf8().toBase64(QByteArray::Base64UrlEncoding)) +
+              "/";
+        recognized = reviewChanges = false;
+        const auto now = QDateTime::currentDateTimeUtc();
+        nextCommit = now.addSecs(60);
+        retryBackup = retryPush = {};
+        QSettings local;
+        if (!local.contains(key + "backupAt"))
+            local.setValue(key + "backupAt", now);
+    }
+    if (!busy() && !directory.isEmpty() && QFileInfo::exists(QDir(directory).filePath(".git")) &&
+        !managed())
+        start(Detect);
 }
 
 bool WorkspaceHistory::managed() const {
-    return QSettings().value(key + "managed").toBool() &&
+    return (recognized || QSettings().value(key + "managed").toBool()) &&
            QFileInfo(QDir(directory).filePath(".git")).isDir();
+}
+
+bool WorkspaceHistory::automaticCommitsEnabled() const {
+    return !reviewChanges && settings.value("git/autoCommit", true).toBool() && managed();
 }
 
 bool WorkspaceHistory::pushApproved(const QString &origin) const {
@@ -159,6 +185,8 @@ QDateTime WorkspaceHistory::next(Action action) const {
 }
 
 QString WorkspaceHistory::lastError(Action action) const {
+    if (action == AutoCommit && reviewChanges && settings.value("git/autoCommit", true).toBool())
+        return "Automatic commits paused. Review existing changes and choose Commit changes to resume.";
     const auto name = action == AutoCommit ? QString("commit") : stamp(action);
     return QSettings().value(key + name + "Error").toString();
 }
@@ -172,7 +200,7 @@ WorkspaceHistory::Action WorkspaceHistory::due(QDateTime now) const {
         if (time.isValid() && time <= now && (!retry.isValid() || retry <= now))
             return action;
     }
-    if (nextCommit <= now && settings.value("git/autoCommit", true).toBool() && managed())
+    if (nextCommit <= now && automaticCommitsEnabled() && QSettings().value(key + "managed").toBool())
         return AutoCommit;
     return Idle;
 }

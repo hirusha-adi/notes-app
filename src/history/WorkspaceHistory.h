@@ -23,7 +23,8 @@ class WorkspaceHistory final : public QObject {
         RestoreCommit,
         SetOrigin,
         Push,
-        ScheduledPush
+        ScheduledPush,
+        Detect
     };
     Q_ENUM(Action)
     static constexpr int commitsPerPage = 200;
@@ -38,6 +39,7 @@ class WorkspaceHistory final : public QObject {
     ~WorkspaceHistory() override;
     void configure(const QString &root, const QVariantMap &settings);
     bool managed() const;
+    bool automaticCommitsEnabled() const;
     bool pushApproved(const QString &origin) const;
     void approvePush(const QString &origin);
     QDateTime next(Action action) const;
@@ -54,6 +56,7 @@ class WorkspaceHistory final : public QObject {
 
   private:
     QString directory, key;
+    bool recognized = false, reviewChanges = false;
     QVariantMap settings;
     Action current = Idle;
     QFutureWatcher<Outcome> watcher;
