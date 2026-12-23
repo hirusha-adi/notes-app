@@ -120,11 +120,18 @@ void Editor::applyImports() {
             cursor.setKeepPositionOnInsert(false);
             cursor.beginEditBlock();
             cursor.removeSelectedText();
+            const int start = cursor.position();
             QString body = references.join('\n') + '\n';
             if (cursor.positionInBlock())
                 body.prepend('\n');
             cursor.insertText(body);
             cursor.endEditBlock();
+            // Later pastes at the same caret belong after this one but still
+            // before anything typed while the background jobs were running.
+            for (auto &later : imports) {
+                if (later.selected.isEmpty() && later.cursor.position() == start)
+                    later.cursor.setPosition(cursor.position());
+            }
             if (follow)
                 setTextCursor(cursor);
             ensureCursorVisible();
