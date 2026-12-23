@@ -180,6 +180,39 @@ class HistoryTest : public QObject {
                  "edited");
     }
 
+    void existingChangesPauseAllBackgroundGitWrites() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is unavailable");
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        put(root.filePath("note.md"), "Original");
+        QVERIFY(Git::initialize(root.path()).error.isEmpty());
+        put(root.filePath("note.md"), "Edited outside the app");
+        const auto destination = sandbox.filePath("uncontacted.git");
+        History worker;
+        QSignalSpy detected(&worker, &History::finished);
+        worker.configure(root.path(), {{"backup/enabled", false}, {"git/pushEnabled", true}});
+        QTRY_COMPARE_WITH_TIMEOUT(detected.size(), 1, 15000);
+        QCOMPARE(detected.first().first().value<History::Action>(), History::Detect);
+        QVERIFY(worker.managed());
+        QVERIFY(worker.needsReview());
+        QVERIFY(!worker.automaticCommitsEnabled());
+        worker.approvePush(destination);
+        const auto next = worker.next(History::ScheduledPush);
+        QVERIFY(next.isValid());
+        QCOMPARE(worker.due(next), History::Idle);
+        worker.start(History::AutoCommit);
+        worker.start(History::ScheduledPush);
+        QVERIFY(!worker.busy());
+        QCOMPARE(Git::inspect(root.path()).commits.size(), 1);
+
+        run(worker, History::Commit, "Include existing changes");
+        QVERIFY(!worker.needsReview());
+        QVERIFY(worker.automaticCommitsEnabled());
+        QCOMPARE(worker.due(next), History::ScheduledPush);
+        QCOMPARE(Git::inspect(root.path()).commits.size(), 2);
+    }
+
     void managedGitAndPushScheduleRequireLocalApproval() {
         if (QStandardPaths::findExecutable("git").isEmpty())
             QSKIP("Git is unavailable");

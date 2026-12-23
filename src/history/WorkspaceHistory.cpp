@@ -101,8 +101,8 @@ WorkspaceHistory::WorkspaceHistory(QObject *parent) : QObject(parent) {
             // A successful workspace operation enables periodic checks. Merely
             // browsing a clone must never stage changes made by other tools.
             reviewChanges = false;
-            local.remove(key + "commitError");
             local.setValue(key + "managed", true);
+            local.remove(key + "commitError");
         }
         if (action == SetOrigin && outcome.error.isEmpty())
             approvePush({});
@@ -118,7 +118,8 @@ WorkspaceHistory::WorkspaceHistory(QObject *parent) : QObject(parent) {
         }
         if (action == Commit || action == AutoCommit || action == Initialize) {
             nextCommit = now.addSecs(60);
-            local.setValue(key + "commitError", outcome.error);
+            if (!outcome.error.isEmpty())
+                local.setValue(key + "commitError", outcome.error);
         }
         Diagnostics::log("Workspace history finished", action,
                          outcome.error.isEmpty() ? "ok" : "failed");
@@ -197,6 +198,8 @@ WorkspaceHistory::Action WorkspaceHistory::due(QDateTime now) const {
     for (auto action : {ScheduledBackup, ScheduledPush}) {
         const auto time = next(action);
         const auto retry = action == ScheduledBackup ? retryBackup : retryPush;
+        if (action == ScheduledPush && reviewChanges)
+            continue;
         if (time.isValid() && time <= now && (!retry.isValid() || retry <= now))
             return action;
     }
@@ -206,7 +209,8 @@ WorkspaceHistory::Action WorkspaceHistory::due(QDateTime now) const {
 }
 
 void WorkspaceHistory::start(Action action, const QString &argument) {
-    if (busy() || directory.isEmpty() || action == Idle)
+    if (busy() || directory.isEmpty() || action == Idle ||
+        (reviewChanges && (action == AutoCommit || action == ScheduledPush)))
         return;
     current = action;
     const auto arg =

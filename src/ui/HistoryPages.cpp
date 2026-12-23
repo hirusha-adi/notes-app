@@ -294,8 +294,11 @@ void SettingsDialog::showSchedule() {
     backupDue->setText(describe(History::ScheduledBackup, switches["backup/enabled"]->isChecked()
                                                               ? "Apply to start scheduled backups."
                                                               : "Scheduled backups are off."));
-    pushDue->setText(describe(History::ScheduledPush,
-                              "Scheduled pushes are off. Use a saved remote and Git credentials."));
+    if (timeline.needsReview() && switches["git/pushEnabled"]->isChecked())
+        pushDue->setText("Scheduled pushes paused. Review existing files and choose Commit changes.");
+    else
+        pushDue->setText(describe(History::ScheduledPush,
+                                  "Scheduled pushes are off. Use a saved remote and Git credentials."));
 }
 
 void SettingsDialog::updateActions() {
@@ -310,7 +313,8 @@ void SettingsDialog::updateActions() {
     browse->setEnabled(ready);
     for (auto *b : {verify, remove, restoreCopy})
         b->setEnabled(ready && !copies->selectedItems().isEmpty());
-    initialize->setVisible(gitLoaded && !tracked);
+    initialize->setVisible(gitLoaded && !tracked &&
+                           !QFileInfo::exists(QDir(window->root).filePath(".git")));
     newer->setVisible(tracked && (moreCommits || historyOffset));
     older->setVisible(tracked && (moreCommits || historyOffset));
     newer->setEnabled(ready && historyOffset);
@@ -380,7 +384,6 @@ void SettingsDialog::complete(History::Action job, const History::Outcome &out) 
     } else if (job == History::ListCommits) {
         moreCommits = out.moreCommits;
         gitLoaded = out.error.isEmpty();
-        const bool managed = gitLoaded && timeline.managed();
         origin = out.git.origin;
         remote->setText(origin);
         if (!pushChanged)
@@ -396,9 +399,9 @@ void SettingsDialog::complete(History::Action job, const History::Outcome &out) 
         if (!error.isEmpty())
             summary += "\n" + error;
         gitSummary->setText(!gitLoaded ? "Git history is unavailable."
-                            : !managed
-                                ? "Enable local history for this folder to save and recover commits."
-                                : summary);
+                            : out.git.initialized
+                                ? summary
+                                : "Enable local history for this folder to save and recover commits.");
         commits->clear();
         for (const auto &entry : out.git.commits) {
             auto *item = new QTreeWidgetItem(

@@ -39,6 +39,7 @@ class WorkspaceHistory final : public QObject {
     ~WorkspaceHistory() override;
     void configure(const QString &root, const QVariantMap &settings);
     bool managed() const;
+    bool needsReview() const { return reviewChanges; }
     bool automaticCommitsEnabled() const;
     bool pushApproved(const QString &origin) const;
     void approvePush(const QString &origin);
