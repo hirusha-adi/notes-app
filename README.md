@@ -88,6 +88,7 @@ The Linux staging tree in `dist/linux-Release` uses your installed Qt libraries.
 Without an argument, Vesper reopens the last workspace. On first launch it creates **Vesper Notes** in your system Documents folder with three editable notes if the folder does not exist. Opening an existing workspace skips the starter files. Click the workspace name at the top left to open, create or reveal a workspace.
 
 - Select a note to open it in a tab. Drag tabs to reorder them. Right-click a file or folder to create, rename or move it to the system trash.
+- Right-click a folder and choose **Open in terminal** to launch a separate terminal there. For a file, bookmark or sidebar search result, the terminal starts in the file’s parent folder. Right-click empty space in the file tree to use the workspace root. The terminal stays open when you quit Vesper.
 - When the tabs no longer fit, drag the scrollbar beneath them or scroll over the tabs with a mouse wheel or trackpad. This keeps the current note open. Ctrl+Tab and Ctrl+Shift+Tab switch notes and bring the selected tab into view. The down arrow lists all open tabs.
 - **New note** and **New folder** use the folder selected in the sidebar. Click empty space in the file list to clear the selection. With no folder selected, new items go in the open note’s folder, or at the workspace root if no note is open. The same rule applies to **Ctrl+N** and **Ctrl+Shift+N**.
 - Live Preview reveals Markdown syntax on the active line. Click checkboxes to toggle tasks. The book button switches to a separate read-only view with rendered tables, lists and links. The buttons above the note switch between Live Preview, Source, Markdown only and Reading view. The status bar shows save state, counts and the current view.
@@ -97,6 +98,8 @@ Without an argument, Vesper reopens the last workspace. On first launch it creat
 - The left sidebar holds files, search and bookmarks. The right sidebar shows headings and outgoing links. Both can be hidden or resized. The quick search field in the sidebar shows up to 200 results, including filename matches and the first text match per file. Clearing the query cancels the scan.
 - All four views default to **Full width**. Text expands with the pane, with 24 pixels of side padding that tapers to 12 pixels on narrow panes. Markdown only leaves a 12-pixel gap after the line numbers. To opt into a centered column, choose 740, 960 or 1,200 pixels under **Settings → Editor → Text width**.
 - The sidebar shows file extensions by default. Toggle **Show file extensions** under **General**. The **Editor** page controls text size, Markdown only line numbers, indentation and list continuation.
+
+On Linux, Vesper checks `TERMINAL` first, then system launchers and common terminal emulators. To pick a specific terminal, set `TERMINAL` to its executable name or full path without arguments before starting Vesper. Windows opens a new Command Prompt console for local folders and uses Windows PowerShell for UNC network paths.
 
 ### Tags
 
