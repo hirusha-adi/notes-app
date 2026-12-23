@@ -1,8 +1,10 @@
 #include "SettingsDialog.h"
+#include "Colors.h"
 #include "Theme.h"
 #include "Window.h"
 #include "editor/EditorPreferences.h"
 #include <QBoxLayout>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -11,7 +13,10 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QResizeEvent>
 #include <QScreen>
 #include <QScrollArea>
 #include <QSpinBox>
@@ -23,7 +28,7 @@ namespace {
 class Switch final : public QCheckBox {
   public:
     Switch() {
-        setFixedSize(38, 24);
+        setFixedSize(42, 28);
         setCursor(Qt::PointingHandCursor);
     }
 
@@ -34,13 +39,163 @@ class Switch final : public QCheckBox {
         painter.setRenderHint(QPainter::Antialiasing);
         if (!isEnabled())
             painter.setOpacity(.45);
-        painter.setPen(hasFocus() ? QPen(QColor("#b49df7"), 1.5) : QPen(Qt::NoPen));
-        painter.setBrush(isChecked() ? QColor("#8061cd") : QColor("#505052"));
-        painter.drawRoundedRect(QRectF(1, 2, 36, 20), 10, 10);
-        painter.setBrush(QColor("#fafafa"));
+        const auto &c = Ui::colors();
+        if (hasFocus()) {
+            painter.setPen(QPen(c.accent, 1.5));
+            painter.drawRoundedRect(QRectF(1, 1, 40, 26), 13, 13);
+        }
+        painter.setPen(isChecked() ? QPen(Qt::NoPen) : QPen(underMouse() ? c.muted : c.faint));
+        painter.setBrush(isChecked() ? c.accent : c.hover);
+        painter.drawRoundedRect(QRectF(4, 4, 34, 20), 10, 10);
         painter.setPen(Qt::NoPen);
-        painter.drawEllipse(QPointF(isChecked() ? 27 : 11, 12), 7, 7);
+        painter.setBrush(isChecked() ? c.onAccent : c.muted);
+        painter.drawEllipse(QPointF(isChecked() ? 28 : 14, 14), 7, 7);
     }
+};
+
+// Small vector previews use the same color roles as the editor and sidebar.
+// The drawing scales with the card, including on fractional-DPI displays.
+void drawPreview(QPainter &p, const QRectF &area, const Ui::Colors &c) {
+    p.save();
+    p.translate(area.topLeft());
+    p.scale(area.width() / 260, area.height() / 94);
+    const auto bar = [&](qreal x, qreal y, qreal w, qreal h, const QColor &color) {
+        p.setBrush(color);
+        p.drawRoundedRect(QRectF(x, y, w, h), h / 2, h / 2);
+    };
+    p.setPen(Qt::NoPen);
+    p.fillRect(QRectF(0, 0, 260, 94), c.paper);
+    p.fillRect(QRectF(0, 0, 260, 16), c.chrome);
+    p.fillRect(QRectF(0, 0, 72, 94), c.sidebar);
+    p.fillRect(QRectF(71, 0, 1, 94), c.border);
+    for (int x : {9, 19, 29})
+        bar(x, 6, 5, 5, x == 9 ? c.accent : c.faint);
+    p.setBrush(c.paper);
+    p.drawRoundedRect(QRectF(78, 4, 68, 18), 4, 4);
+    bar(87, 9, 37, 3, c.muted);
+    bar(154, 9, 34, 3, c.faint);
+    p.setBrush(c.selection);
+    p.drawRoundedRect(QRectF(5, 33, 61, 13), 3, 3);
+    for (int i = 0; i < 5; ++i) {
+        const int x = (i == 0 || i == 3) ? 10 : 16;
+        const int y = 25 + i * 13;
+        bar(x, y, 4, 4, i == 1 ? c.accent : c.faint);
+        bar(x + 8, y, i % 2 ? 34 : 26, 3, i == 1 ? c.link : c.muted);
+    }
+    // Heading, linked text, a completed task and an inline code span.
+    bar(91, 28, 79, 6, c.heading);
+    bar(91, 43, 43, 3, c.muted);
+    bar(138, 43, 30, 3, c.link);
+    bar(172, 43, 61, 3, c.muted);
+    bar(91, 51, 105, 3, c.muted);
+    p.setBrush(c.accent);
+    p.drawRoundedRect(QRectF(91, 64, 9, 9), 2, 2);
+    p.setPen(QPen(c.onAccent, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawPolyline(QPolygonF{{93, 68}, {95, 70}, {98, 66.5}});
+    p.setPen(Qt::NoPen);
+    bar(106, 67, 42, 3, c.text);
+    p.setBrush(c.codeBg);
+    p.drawRoundedRect(QRectF(154, 63, 38, 11), 3, 3);
+    bar(158, 67, 29, 3, c.code);
+    bar(197, 67, 17, 3, c.text);
+    p.restore();
+}
+
+class SchemeCard final : public QRadioButton {
+  public:
+    explicit SchemeCard(const QString &id) : QRadioButton(Ui::schemeName(id)), scheme(id) {
+        setObjectName("appearance/" + id);
+        setAccessibleName(text());
+        setAccessibleDescription("Preview this color scheme for the current workspace.");
+        setCursor(Qt::PointingHandCursor);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+
+    QSize sizeHint() const override { return {260, 116 + fontMetrics().height()}; }
+    QSize minimumSizeHint() const override { return {138, sizeHint().height()}; }
+
+  protected:
+    bool hitButton(const QPoint &point) const override { return rect().contains(point); }
+    void paintEvent(QPaintEvent *) override {
+        const auto &c = Ui::colors();
+        const auto &sample = Ui::colors(scheme);
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const auto bounds = QRectF(rect()).adjusted(1, 1, -1, -1);
+        QPainterPath clip;
+        clip.addRoundedRect(bounds, 9, 9);
+        p.setClipPath(clip);
+        const auto footer = fontMetrics().height() + 19;
+        const auto preview = bounds.adjusted(0, 0, 0, -footer);
+        drawPreview(p, preview, sample);
+        const QRectF caption(bounds.left(), preview.bottom(), bounds.width(), footer);
+        p.fillRect(caption, isChecked() ? c.selection : underMouse() ? c.hover : c.sidebar);
+        p.fillRect(QRectF(caption.left(), caption.top(), caption.width(), 1), c.border);
+        p.setPen(c.heading);
+        auto name = font();
+        name.setWeight(QFont::DemiBold);
+        p.setFont(name);
+        p.drawText(caption.adjusted(12, 0, -34, 0), Qt::AlignVCenter | Qt::AlignLeft, text());
+        const QPointF center(caption.right() - 19, caption.center().y());
+        if (isChecked()) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(c.accent);
+            p.drawEllipse(center, 8, 8);
+            p.setPen(QPen(c.onAccent, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawPolyline(QPolygonF{center + QPointF(-3.5, 0), center + QPointF(-1, 2.5),
+                                     center + QPointF(4, -2.5)});
+        } else {
+            p.setPen(QPen(c.faint, 1.4));
+            p.drawEllipse(center, 7, 7);
+        }
+        p.setClipping(false);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(isChecked() || hasFocus() ? c.accent
+                      : underMouse()            ? c.muted
+                                                : c.border,
+                      isChecked() || hasFocus() ? 2 : 1));
+        p.drawPath(clip);
+        if (hasFocus()) {
+            p.setPen(QPen(c.link, 1, Qt::DotLine));
+            p.drawRoundedRect(bounds.adjusted(4, 4, -4, -4), 6, 6);
+        }
+    }
+
+  private:
+    QString scheme;
+};
+
+class SchemeGrid final : public QWidget {
+  public:
+    explicit SchemeGrid(QButtonGroup *group) {
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(12);
+        for (const auto &id : Ui::schemes()) {
+            if (rows.isEmpty() || rows.last()->count() == 2) {
+                auto *row = new QHBoxLayout;
+                row->setSpacing(12);
+                layout->addLayout(row);
+                rows.append(row);
+            }
+            auto *card = new SchemeCard(id);
+            group->addButton(card, group->buttons().size());
+            rows.last()->addWidget(card, 1);
+            card->setChecked(id == Ui::scheme());
+        }
+    }
+
+  protected:
+    void resizeEvent(QResizeEvent *event) override {
+        const auto direction =
+            event->size().width() < 420 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
+        for (auto *row : rows)
+            if (row->direction() != direction)
+                row->setDirection(direction);
+    }
+
+  private:
+    QList<QBoxLayout *> rows;
 };
 
 QLabel *label(const QString &text, const QString &name = {}) {
@@ -75,6 +230,52 @@ void Window::showSettings(int page) {
     QTimer::singleShot(0, this, &Window::runScheduled);
 }
 
+void SettingsDialog::refreshTheme() {
+    const auto &c = Ui::colors();
+    auto style = QStringLiteral(R"(
+        QDialog#workspaceSettings, QFrame#preferences, QStackedWidget, QWidget#page, QScrollArea {
+            background: @paper;
+        }
+        QFrame#navigation {background: @sidebar; border-right: 1px solid @border;}
+        QListWidget#sections {background: transparent; border: none; padding: 0;}
+        QListWidget#sections::item {
+            height: 36px; margin: 2px 0; padding: 0 8px;
+            border: 1px solid transparent; border-radius: 7px; color: @muted;
+        }
+        QListWidget#sections::item:hover:!selected {background: @hover; color: @text;}
+        QListWidget#sections::item:selected {background: @selection; color: @heading;}
+        QListWidget#sections::item:selected:focus {border-color: @accent;}
+        QLabel#pageTitle {font-size: 22px; font-weight: 650; color: @heading;}
+        QLabel#sectionTitle {font-size: 18px; font-weight: 600; color: @heading; padding-left: 8px;}
+        QLabel#settingName {font-size: 14px; font-weight: 500; color: @heading;}
+        QLabel#secondary, QLabel#gitSummary {font-size: 13px; color: @muted;}
+        QLabel#feedback {font-size: 13px; color: @accent;}
+        QLabel#problem {font-size: 13px; color: @danger;}
+        QTreeWidget#snapshots, QTreeWidget#commits {
+            background: @paper; border: 1px solid @border; border-radius: 7px;
+        }
+        QTreeWidget::item {height: 31px; padding: 0 5px; border-radius: 0; color: @text;}
+        QTreeWidget::item:selected {background: @selection; color: @heading;}
+        QHeaderView::section {
+            background: @sidebar; color: @muted; padding: 7px; border: none;
+            border-bottom: 1px solid @border; font-size: 12px; font-weight: 500;
+        }
+        QPushButton#deleteCopy:enabled {color: @danger;}
+        QFrame#divider {background: @border;}
+    )");
+    style.replace("@paper", c.paper.name())
+        .replace("@sidebar", c.sidebar.name())
+        .replace("@border", c.border.name())
+        .replace("@muted", c.muted.name())
+        .replace("@hover", c.hover.name())
+        .replace("@text", c.text.name())
+        .replace("@selection", c.selection.name())
+        .replace("@heading", c.heading.name())
+        .replace("@accent", c.accent.name())
+        .replace("@danger", c.danger.name());
+    setStyleSheet(style);
+}
+
 SettingsDialog::SettingsDialog(Window *owner, int page)
     : QDialog(owner), window(owner), timeline(owner->timeline) {
     setWindowTitle("Settings");
@@ -82,36 +283,7 @@ SettingsDialog::SettingsDialog(Window *owner, int page)
     Ui::darkTitleBar(this);
     resize(QSize(824, 606).boundedTo(screen()->availableGeometry().size() - QSize(36, 48)));
     setMinimumSize(570, 390);
-    setStyleSheet(R"(
-        QDialog#workspaceSettings, QFrame#preferences, QStackedWidget, QWidget#page, QScrollArea {background:#1e1e1e;}
-        QFrame#navigation, QListWidget#sections {background:#262626;}
-        QListWidget#sections {border:none; padding:0;}
-        QListWidget#sections::item {height:36px; padding:0 6px;border-radius:5px;}
-        QListWidget#sections::item:selected {background:#44385e;color:#e5dcff;}
-        QListWidget#sections::item:hover:!selected {background:#353535;}
-        QLabel#pageTitle {font-size:22px; font-weight:650; color:#ededed;}
-        QLabel#sectionTitle {font-size:16px;font-weight:600;color:#ededed;}
-        QLabel#secondary {font-size:12px; color:#aaaab0;}
-        QLabel#feedback {font-size:12px; color:#bca5ff;}
-        QLabel#problem {font-size:12px; color:#ffb59e;}
-        QComboBox,QSpinBox {background:#303032;color:#ddd;border:1px solid #464648;border-radius:5px;padding:5px 8px;}
-        QSpinBox::up-button,QSpinBox::down-button,QComboBox::drop-down {
-            subcontrol-origin:border; width:23px; border:none; background:transparent;}
-        QSpinBox::up-button {subcontrol-position:top right; border-top-right-radius:5px;}
-        QSpinBox::down-button {subcontrol-position:bottom right; border-bottom-right-radius:5px;}
-        QSpinBox::up-button:hover,QSpinBox::down-button:hover {background:#51416e;}
-        QSpinBox::up-arrow {image:url(:/step-up.svg); width:10px; height:7px;}
-        QSpinBox::down-arrow,QComboBox::down-arrow {image:url(:/step-down.svg); width:10px; height:7px;}
-        QComboBox QAbstractItemView {background:#292929;color:#ddd;selection-background-color:#51416e;}
-        QSpinBox:disabled,QPushButton:disabled,QLineEdit:disabled {color:#78787c;background:#28282a;}
-        QTreeWidget#snapshots,QTreeWidget#commits {background:#232324;border:1px solid #373738;border-radius:5px;}
-        QTreeWidget::item {height:29px; padding:0 5px; border-radius:0;}
-        QTreeWidget::item:selected {background:#44385e;color:#eee9ff;}
-        QHeaderView::section {background:#2c2c2e;color:#bfbfc4;padding:6px;border:none;font-size:12px;}
-        QPushButton#deleteCopy {color:#efaca4;}
-        QPushButton#deleteCopy:disabled {color:#866d6b;}
-        QFrame#divider {background:#343436;}
-    )");
+    refreshTheme();
     auto *outer = new QHBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(0);
@@ -158,6 +330,7 @@ SettingsDialog::SettingsDialog(Window *owner, int page)
     add("pencil-line", "Editor", &SettingsDialog::editorPage);
     add("history", "Backups", &SettingsDialog::backupPage);
     add("git", "Git history", &SettingsDialog::gitPage);
+    add("palette", "Appearance", &SettingsDialog::appearancePage);
     auto *divider = new QFrame;
     divider->setObjectName("divider");
     divider->setFixedHeight(1);
@@ -272,6 +445,23 @@ void SettingsDialog::editorPage(QVBoxLayout *layout) {
     layout->addStretch();
 }
 
+void SettingsDialog::appearancePage(QVBoxLayout *layout) {
+    savedScheme = Ui::scheme();
+    layout->addWidget(
+        label("Choose a color scheme for this workspace. Changes preview immediately.", "secondary"));
+    schemes = new QButtonGroup(this);
+    schemes->setObjectName("appearance/scheme");
+    layout->addWidget(new SchemeGrid(schemes));
+    layout->addStretch();
+    connect(schemes, &QButtonGroup::idClicked, this, [this](int index) {
+        const auto id = Ui::schemes().at(index);
+        if (Ui::scheme() == id)
+            return;
+        window->previewScheme(id);
+        refreshTheme();
+    });
+}
+
 void SettingsDialog::showMessage(const QString &text, bool error) {
     message->setObjectName(error ? "problem" : "feedback");
     message->style()->unpolish(message);
@@ -281,7 +471,9 @@ void SettingsDialog::showMessage(const QString &text, bool error) {
 }
 
 bool SettingsDialog::apply() {
-    QVariantMap patch{{"mode", mode->currentData()}, {"editor/textWidth", textWidth->currentData()}};
+    QVariantMap patch{{"mode", mode->currentData()},
+                      {"editor/textWidth", textWidth->currentData()},
+                      {"appearance/scheme", Ui::schemes().at(schemes->checkedId())}};
     for (auto it = switches.cbegin(); it != switches.cend(); ++it)
         if (it.key() != "git/pushEnabled" || pushChanged)
             patch.insert(it.key(), it.value()->isChecked());
@@ -307,6 +499,7 @@ bool SettingsDialog::apply() {
     if (pushChanged)
         timeline.approvePush(enablePush ? origin : QString());
     pushChanged = false;
+    savedScheme = Ui::scheme();
     window->applyPreferences();
     window->commitTimer.start();
     showMessage("Settings saved.");
@@ -320,6 +513,9 @@ void SettingsDialog::accept() {
 }
 
 void SettingsDialog::reject() {
-    if (!timeline.recovering())
-        QDialog::reject();
+    if (timeline.recovering())
+        return;
+    if (Ui::scheme() != savedScheme)
+        window->previewScheme(savedScheme);
+    QDialog::reject();
 }

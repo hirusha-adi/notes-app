@@ -5,6 +5,7 @@
 
 class Window;
 class QAbstractButton;
+class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QDialogButtonBox;
@@ -23,11 +24,13 @@ class SettingsDialog final : public QDialog {
 
   private:
     using History = WorkspaceHistory;
-    enum Page { General, Editor, Backups, Git };
+    enum Page { General, Editor, Backups, Git, Appearance };
     void generalPage(QVBoxLayout *layout);
     void editorPage(QVBoxLayout *layout);
     void backupPage(QVBoxLayout *layout);
     void gitPage(QVBoxLayout *layout);
+    void appearancePage(QVBoxLayout *layout);
+    void refreshTheme();
     QCheckBox *toggle(const QString &key, bool fallback, const QString &title);
     QSpinBox *number(const QString &key, int first, int last, int fallback, const QString &suffix = {});
     void row(QVBoxLayout *layout, const QString &name, const QString &help, QWidget *control);
@@ -44,6 +47,8 @@ class SettingsDialog final : public QDialog {
     Window *window;
     History &timeline;
     QStackedWidget *pages;
+    QButtonGroup *schemes;
+    QString savedScheme;
     QDialogButtonBox *buttons;
     QLabel *message;
     QComboBox *mode, *textWidth;
