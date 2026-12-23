@@ -129,11 +129,15 @@ class WorkspaceTest : public QObject {
         writeFile(first, "1");
         writeFile(second, "2");
         Window w(first);
+        // Leave enough room for both tabs even on a 640px virtual desktop.
+        // Narrow tab bars are supposed to scroll to the active tab.
+        w.explorer()->hide();
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         w.openNote(second);
         auto *tabs = w.findChild<QTabBar *>();
         QCoreApplication::processEvents();
+        QVERIFY(tabs->width() >= tabs->sizeHint().width());
         QCOMPARE(tabs->count(), 2);
         QCOMPARE(tabs->currentIndex(), 1);
         QVERIFY2(tabs->tabRect(0).left() >= 0,
@@ -141,6 +145,12 @@ class WorkspaceTest : public QObject {
         QVERIFY(tabs->tabRect(1).right() < tabs->width());
         QTest::mouseClick(tabs, Qt::LeftButton, {}, tabs->tabRect(0).center());
         QCOMPARE(w.active()->path(), first);
+        w.explorer()->show();
+        w.resize(620, 410);
+        QCoreApplication::processEvents();
+        w.openNote(second);
+        QVERIFY(tabs->rect().intersects(tabs->tabRect(1)));
+        QCOMPARE(w.active()->path(), second);
         QVERIFY(w.close());
     }
 
