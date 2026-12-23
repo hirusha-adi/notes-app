@@ -52,7 +52,7 @@ if (!$env:Qt6_ROOT -and !$env:Qt6_DIR -and !$env:CMAKE_PREFIX_PATH) {
     if ($qtRoot) { $configure += "-DQt6_ROOT=$qtRoot" }
 }
 $jobs = $env:CMAKE_BUILD_PARALLEL_LEVEL
-if (!$jobs) { $jobs = 4 }
+if (!$jobs) { $jobs = 1 }
 
 $originalPath = $env:PATH
 try {

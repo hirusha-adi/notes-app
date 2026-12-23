@@ -26,7 +26,7 @@ done
 
 build="$root/build/linux/$config"
 cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE="$config" -DBUILD_TESTING="$tests"
-cmake --build "$build" --config "$config" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+cmake --build "$build" --config "$config" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-1}"
 if [[ $tests == ON ]]; then
     ctest --test-dir "$build" -C "$config" --output-on-failure --no-tests=error
 fi

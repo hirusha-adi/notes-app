@@ -79,7 +79,7 @@ The original launch scripts remain available for development. Running `./run.sh`
 | Test and stage a release build | `./run.sh --test --package` | `.\run.cmd --test --package` |
 | Identify the Git checkout | `./run.sh -- --version` | `.\run.cmd -- --version` |
 
-Build products live under `build/linux/Release` or `build/windows/Release`. Use `--debug` to select a separate Debug directory. Set `CMAKE_BUILD_PARALLEL_LEVEL` to adjust the default of four parallel jobs.
+Build products live under `build/linux/Release` or `build/windows/Release`. Use `--debug` to select a separate Debug directory. Builds use one compiler process at a time to keep peak memory low. Set `CMAKE_BUILD_PARALLEL_LEVEL` to increase parallelism on larger machines.
 
 The Linux staging tree in `dist/linux-Release` uses your installed Qt libraries. Windows packaging stages `bin/notes-app.exe` and the Qt runtime under `dist/windows-Release`. Keep the whole directory together.
 
@@ -262,14 +262,14 @@ For a direct CMake development build, use
 
 ```sh
 cmake -S . -B build/dev -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-cmake --build build/dev --parallel 4
+cmake --build build/dev --parallel 1
 ctest --test-dir build/dev --output-on-failure
 ```
 
 Run the repeatable Linux benchmark after `./run.sh --test` with
 
 ```sh
-cmake --build build/linux/Release --target vesper_benchmark --parallel 4
+cmake --build build/linux/Release --target vesper_benchmark --parallel 1
 QT_QPA_PLATFORM=offscreen build/linux/Release/vesper_benchmark
 ```
 
