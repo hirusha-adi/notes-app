@@ -171,7 +171,7 @@ Object section(const Object &in) {
         }
     }
     if (note.path.isEmpty()) {
-        if (save || direction || lines)
+        if (save || direction)
             return stale;
         note = NoteFile::load(path, offset);
     } else if (save) {
