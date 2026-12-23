@@ -45,6 +45,102 @@ class GitTest : public QObject {
         for (const auto *key : {"HOME", "USERPROFILE", "XDG_CONFIG_HOME"})
             qputenv(key, home.path().toUtf8());
         qputenv("GIT_CONFIG_NOSYSTEM", "1");
+        qputenv("GIT_ALLOW_PROTOCOL", "file");
+    }
+
+    void detectPopulatedCloneWithoutWrites() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto seed = dir.filePath("original");
+        const auto root = dir.filePath("local clone");
+        write(seed + "/notes/Today.md", "first");
+        git(seed, {"init", "--template=", "--initial-branch=notes/team"});
+        git(seed, {"add", "."});
+        git(seed, {"-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-m", "first"});
+        git(dir.path(), {"clone", "--template=", seed, root});
+        const auto head = git(root, {"rev-parse", "HEAD"});
+        const auto config = read(root + "/.git/config");
+        const auto index = read(root + "/.git/index");
+        const auto note = root + "/notes/Today.md";
+        // A normal status refreshes the index if only the mtime changed.
+        QFile file(note);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(QDateTime::currentDateTimeUtc().addDays(-1),
+                                 QFileDevice::FileModificationTime));
+        file.close();
+        const auto found = Git::detect(root);
+        okay(found);
+        QVERIFY(found.initialized);
+        QVERIFY(!found.hasChanges);
+        QCOMPARE(found.branch, "notes/team");
+        QCOMPARE(found.origin, seed);
+        QVERIFY(found.commits.isEmpty());
+        QCOMPARE(read(root + "/.git/index"), index);
+        QCOMPARE(read(root + "/.git/config"), config);
+        QVERIFY(!QFileInfo::exists(root + "/.gitignore"));
+        QVERIFY(!QFileInfo::exists(root + "/config.json"));
+        QVERIFY(!Git::detect(root + "/notes").initialized);
+
+        okay(Git::commitAutomatic(root, "idle"));
+        QCOMPARE(git(root, {"rev-parse", "HEAD"}), head);
+        QVERIFY(!QFileInfo::exists(root + "/.gitignore"));
+        write(root + "/draft.md", "new");
+        QVERIFY(Git::detect(root).hasChanges);
+        QVERIFY(QFile::remove(root + "/draft.md"));
+        write(note, "staged version");
+        git(root, {"add", "--", "notes/Today.md"});
+        write(note, "draft after staging");
+        const auto staged = read(root + "/.git/index");
+        const auto changed = Git::detect(root);
+        okay(changed);
+        QVERIFY(changed.initialized);
+        QVERIFY(changed.hasChanges);
+        const auto refused = Git::commitAutomatic(root, "automatic");
+        QVERIFY(refused.error.contains("Commit changes"));
+        QCOMPARE(read(root + "/.git/index"), staged);
+        QCOMPARE(git(root, {"show", ":notes/Today.md"}), "staged version");
+        QCOMPARE(read(note), "draft after staging");
+        QCOMPARE(git(root, {"rev-parse", "HEAD"}), head);
+        QVERIFY(!QFileInfo::exists(root + "/.gitignore"));
+
+        okay(Git::commit(root, "explicit commit"));
+        QCOMPARE(git(root, {"show", "HEAD:notes/Today.md"}), "draft after staging");
+        QCOMPARE(git(root, {"rev-parse", "HEAD^"}), head);
+        QCOMPARE(git(root, {"symbolic-ref", "--short", "HEAD"}), "notes/team");
+        QCOMPARE(git(seed, {"rev-parse", "HEAD"}), head);
+        QVERIFY(!Git::detect(root).hasChanges);
+    }
+
+    void detectEmptyClone() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto remote = dir.filePath("empty.git");
+        const auto root = dir.filePath("empty clone");
+        git(dir.path(), {"init", "--bare", "--template=", "--initial-branch=notes", remote});
+        git(dir.path(), {"clone", "--template=", remote, root});
+        const auto branch = QString::fromUtf8(git(root, {"symbolic-ref", "--short", "HEAD"}));
+        const bool index = QFileInfo::exists(root + "/.git/index");
+        const auto found = Git::detect(root);
+        okay(found);
+        QVERIFY(found.initialized);
+        QVERIFY(!found.hasChanges);
+        QCOMPARE(found.origin, remote);
+        QCOMPARE(found.branch, branch);
+        QCOMPARE(QFileInfo::exists(root + "/.git/index"), index);
+        okay(Git::commitAutomatic(root, "idle"));
+        QVERIFY(Git::inspect(root).commits.isEmpty());
+        QVERIFY(!QFileInfo::exists(root + "/.gitignore"));
+        write(root + "/First.md", "first note");
+        QVERIFY(Git::detect(root).hasChanges);
+        okay(Git::commitAutomatic(root, "first edit"));
+        const auto history = Git::inspect(root);
+        okay(history);
+        QCOMPARE(history.commits.size(), 1);
+        QCOMPARE(history.commits.first().subject, "first edit");
+        QCOMPARE(history.branch, branch);
+        QCOMPARE(history.origin, remote);
+        QCOMPARE(git(root, {"show", "HEAD:First.md"}), "first note");
+        QVERIFY(git(remote, {"branch", "--list"}).isEmpty());
     }
 
     void snapshot() {
@@ -98,9 +194,12 @@ class GitTest : public QObject {
         QVERIFY(!Git::commit(root, "must not change parent").error.isEmpty());
         qputenv("GIT_DIR", parent.filePath(".git").toUtf8());
         qputenv("GIT_WORK_TREE", parent.path().toUtf8());
+        const auto plain = Git::detect(root);
         const auto initialized = Git::initialize(root);
         qunsetenv("GIT_DIR");
         qunsetenv("GIT_WORK_TREE");
+        okay(plain);
+        QVERIFY(!plain.initialized);
         okay(initialized);
         QCOMPARE(git(parent.path(), {"rev-parse", "HEAD"}), ancestor);
         QCOMPARE(git(root, {"show", "HEAD:note.md"}), "child update");
