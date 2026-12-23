@@ -93,9 +93,51 @@ Without an argument, Vesper reopens the last workspace. On first launch it creat
 - Press **Ctrl+Shift+M** or click **`</>`** beside the book icon to edit in **Markdown only**. This view uses plain monospace text and highlights the current line number. Blank lines count, and each wrapped line gets a single number. All markup, links, checkboxes and image references remain visible. Enter inserts a newline without continuing a list. The shortcut toggles back to Live Preview. Source mode keeps syntax styling if you prefer it.
 - Choose **Settings → General → Default view for new tabs → Markdown only** to start new tabs in this mode. Each tab remembers its own view. Ctrl+E opens the rendered view and returns to your previous editor when pressed again.
 - Link notes with `[[Note title]]`, `[[Folder/Note|display text]]` or standard relative Markdown links. Ctrl+click a link while editing, or click it in reading view. Explicit web and email links open in the system handler. Remote images and raw HTML are disabled.
-- The left sidebar holds files, search and bookmarks. The right sidebar shows headings and outgoing links. Both can be hidden or resized. Search streams through saved content on demand, showing filename matches and the first text match per file, up to 200 results. Clearing the query cancels the scan.
+- The left sidebar holds files, search and bookmarks. The right sidebar shows headings and outgoing links. Both can be hidden or resized. The quick search field in the sidebar shows up to 200 results, including filename matches and the first text match per file. Clearing the query cancels the scan.
 - All four views use the full width of the note pane by default, including workspaces with the old width limit saved. Markdown only reserves space for its line numbers. Choose **Settings → Editor → Text width** to center a 740, 960 or 1,200 pixel column, or select **Full width** to remove the side margins.
 - The sidebar shows file extensions by default. Toggle **Show file extensions** under **General**. The **Editor** page controls text size, Markdown only line numbers, indentation and list continuation.
+
+### Tags
+
+Press **Ctrl+Alt+T**, use the tag icon above the editor or right-click a Markdown file and choose **Edit tags**. Enter one name or several separated by commas. Names can include Unicode letters, numbers, dots, hyphens, underscores, plus signs and slash-separated groups such as `project/atlas`. Press Enter to stage them, then **Done** to save. Click an existing tag to save and find other notes with it. **Remove** takes a tag off the current note. The dialog makes one undoable edit.
+
+Tags live at the start of the note in a YAML `tags` field, so they follow the file through renames, backups and Git. Vesper recognizes a scalar, an inline list and a block list. It leaves ambiguous or unsupported headers untouched. The frontmatter must fit in 64 KiB.
+
+```md
+---
+tags: ["work", "project/atlas"]
+---
+
+# Planning
+```
+
+Use **Ctrl+Alt+F** to focus the left sidebar. Enter `#work` or `tag:work` to find tagged files. A heading or hashtag in the body does not count. For multiple tags use **Ctrl+Shift+F → Filters → Tags**. A note must have every tag entered, ignoring case.
+
+### Search and replace
+
+**Ctrl+F** opens the right-hand Search panel for the current note. **Ctrl+H** shows the replacement field. Add Shift to either shortcut to start with **Search in other files** checked. Toggle the checkbox to change scope. Searches run in the background on saved Markdown, including frontmatter and sections outside the editor. Pending edits wait for the normal autosave. Search uses a built-in matcher on both platforms and never executes shell commands.
+
+Matches are grouped by file with line numbers and highlighted snippets. Click a match to jump to that occurrence, or use Enter and Shift+Enter in Search, or **F3** and **Shift+F3**. Opening a result from reading view takes you to its Markdown source. **Filters** narrows results by file path and tags. Leave the search text empty to list matching files. The **?** button opens a pattern cheat sheet.
+
+| Shell pattern | Matches |
+| --- | --- |
+| `*est` | Words ending in `est`, including `test` and `best` |
+| `{t,l}est` | `test` or `lest` |
+| `t?st` | One word character between `t` and `st` |
+| `[a-z]est`, `[!b]est` | A range or a negated character class |
+| `\*` | A literal asterisk |
+| `Docs/**/*.md` | Markdown files in Docs and its subfolders |
+| `*.md, *.markdown` | Either file pattern in an include or exclude field |
+
+In text, Shell mode searches plain text anywhere. A wildcard `*` matches zero or more word characters and makes the pattern match whole words. **Aa** enables case sensitivity and **W** requires whole words. **Literal** treats punctuation as text. **Regex** accepts regular expressions such as `ticket-[0-9]+`. Searches are line-based and skip zero-width matches. Regex and variable-length shell patterns require individual lines of 8 MiB or less. Use Literal for longer lines.
+
+Filename globs also work in the left sidebar and **Ctrl+O**. They match names with or without extensions. Use `/` for workspace-relative paths on either platform. In a file path, `*` stays within one directory and `**/` crosses any number of directories.
+
+**Replace** changes one result and advances. **Replace all** asks for confirmation when several files will change. Replacement text is literal, including in Regex mode. Leave it blank to delete matches. The panel displays up to 10,000 matches. If a search is truncated or skips files, refine the filters before replacing all.
+
+**Escape** closes the panel. **Ctrl+Z** still undoes the entire replacement, including edits to closed files. **Ctrl+Shift+Z** or **Ctrl+Y** redoes it. Undo later typing first. The panel also offers **Undo replacement** and the command palette has both actions. The last 20 replacement operations in this workspace session use temporary disk space for before and after copies of the changed files. Closing Vesper, switching workspaces or restoring a snapshot ends that history.
+
+Vesper checks file contents before applying, undoing or redoing a replacement. If a file has changed, refresh results and review it. Each file is saved atomically. A reported write failure triggers rollback of earlier writes. A power loss or forced exit can interrupt a multi-file operation, so keep backups enabled.
 
 ### Color schemes
 
@@ -157,8 +199,12 @@ Both schedules run while the workspace is open. Overdue work catches up after re
 | Ctrl+B / Ctrl+I / Ctrl+K / Ctrl+Shift+X | Bold / italic / link / strikethrough |
 | Ctrl+Enter / Tab / Shift+Tab | Toggle task / indent / outdent |
 | Ctrl+Shift+I / Ctrl+V | Insert an image / paste |
-| Ctrl+F / F3 / Shift+F3 | Find in note / next / previous |
-| Ctrl+Shift+F / Ctrl+D | Search workspace / toggle bookmark |
+| Ctrl+F / Ctrl+H | Find / replace in note |
+| Ctrl+Shift+F / Ctrl+Shift+H | Find / replace across notes |
+| F3 / Shift+F3 | Next / previous match |
+| Ctrl+Alt+T / Ctrl+Alt+F | Edit tags / quick file and tag search |
+| Ctrl+Z / Ctrl+Shift+Z | Undo / redo, including workspace replacements |
+| Ctrl+D | Toggle bookmark |
 | Ctrl+\ / Ctrl+Shift+\ | Toggle left / right sidebar |
 | Ctrl+Alt+Left / Ctrl+Alt+Right | Previous / next section in a large note |
 | F2 / F5 / F11 | Rename note / refresh files / full screen |
@@ -191,7 +237,8 @@ The application uses C++20, CMake and Qt 6. All fonts and icons are bundled. The
 
 | Path | Responsibility |
 | --- | --- |
-| `src/workspace` | Folder enumeration, streaming search, settings and first launch |
+| `src/workspace` | Folder enumeration, quick search, settings and first launch |
+| `src/search` | Tag metadata, shell patterns, content scanning and reversible replacement |
 | `src/backups` | Snapshot creation, verification, retention and reversible restore |
 | `src/history` | Git operations and per-workspace scheduling |
 | `src/storage` | UTF-8 page boundaries, conflict checks and atomic writes |
