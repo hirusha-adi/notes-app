@@ -103,7 +103,8 @@ class SettingsTest : public QObject {
     void applyWorkspacePreferences() {
         QTemporaryDir root;
         write(root.filePath("Today.md"), "My notes");
-        write(root.filePath("config.json"), R"({"vesper":{"editor/readableWidth":true}})");
+        write(root.filePath("config.json"),
+              R"({"vesper":{"editor/readableWidth":true,"backup/keep":24}})");
         Window window(root.path());
         window.show();
         QTRY_VERIFY(window.active());
@@ -139,6 +140,7 @@ class SettingsTest : public QObject {
         QCOMPARE(prefs.value("editor/textWidth").toInt(), 740);
         QCOMPARE(prefs.value("backup/hours").toInt(), 4);
         QCOMPARE(prefs.value("backup/keepDays").toInt(), 6);
+        QVERIFY(!prefs.values().contains("backup/keep"));
         QVERIFY(!prefs.value("showExtensions", true).toBool());
         extensions->click();
         width->setCurrentText("Full width");

@@ -106,6 +106,8 @@ bool WorkspaceConfig::save(const QVariantMap &changes) {
     auto object = original.isEmpty() ? QJsonObject{} : QJsonDocument::fromJson(original).object();
     auto group = object.value("vesper").toObject();
     const auto patch = QJsonObject::fromVariantMap(changes);
+    if (patch.contains("backup/keepDays"))
+        group.remove("backup/keep");
     for (auto it = patch.constBegin(); it != patch.constEnd(); ++it)
         group.insert(it.key(), it.value());
     if (!original.isEmpty() && (changes.isEmpty() || object.value("vesper") == group))
