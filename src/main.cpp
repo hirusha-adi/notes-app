@@ -67,12 +67,21 @@ int main(int argc, char **argv) {
         path = QSettings().value("workspace").toString();
     if (path.isEmpty())
         path = Vault::firstRunFolder();
-    if (path.isEmpty() ||
-        (!QFileInfo(path).isDir() && !(Vault::isMarkdown(path) && QFileInfo(path).isFile()))) {
+    for (;;) {
+        const QFileInfo entry(path);
+        const bool backup = Vault::isBackupPath({}, path);
+        if (!backup && (entry.isDir() || (entry.isFile() && Vault::isMarkdown(path))))
+            break;
         Diagnostics::log("Workspace unavailable", path);
-        if (!path.isEmpty())
+        if (backup) {
+            QMessageBox::warning(
+                nullptr, "Vesper",
+                "The _backups folder is reserved for recovery copies. "
+                "Choose a workspace outside it, or copy the note elsewhere before editing.");
+        } else if (!path.isEmpty()) {
             QMessageBox::warning(nullptr, "Vesper",
                                  "Cannot open " + path + ". Choose a workspace folder.");
+        }
         path = QFileDialog::getExistingDirectory(nullptr, "Open workspace");
         if (path.isEmpty())
             return 1;

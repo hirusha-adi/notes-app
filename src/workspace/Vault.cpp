@@ -4,6 +4,10 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 
+namespace {
+bool backupFolder(QStringView name) { return name.compare(u"_backups", Qt::CaseInsensitive) == 0; }
+} // namespace
+
 namespace Vault {
 QString relative(const QString &root, const QString &path) { return QDir(root).relativeFilePath(path); }
 
@@ -14,17 +18,45 @@ bool isMarkdown(const QString &path) {
     return ext == "md" || ext == "markdown";
 }
 
+bool isBackupPath(const QString &root, const QString &absolutePath) {
+    if (absolutePath.isEmpty())
+        return false;
+    auto reserved = [](const QString &workspace, const QString &path) {
+        if (!workspace.isEmpty())
+            return backupFolder(relative(workspace, path).section('/', 0, 0));
+        for (const auto part : QStringView(path).tokenize(u'/'))
+            if (backupFolder(part))
+                return true;
+        return false;
+    };
+
+    const auto path = QDir::cleanPath(QFileInfo(absolutePath).absoluteFilePath());
+    if (reserved(root, path))
+        return true;
+    // A real note or its containing folder can point into the backup tree.
+    // Resolve the parent too when checking a not-yet-created destination.
+    const QFileInfo entry(path);
+    auto target = entry.canonicalFilePath();
+    if (target.isEmpty())
+        target = QFileInfo(entry.absolutePath()).canonicalFilePath();
+    if (target.isEmpty() || target == path)
+        return false;
+    return reserved(root.isEmpty() ? root : QFileInfo(root).canonicalFilePath(), target);
+}
+
 bool validName(const QString &name) {
     static const QRegularExpression invalid(
         R"([\\/:*?"<>|\x00-\x1f]|^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$))",
         QRegularExpression::CaseInsensitiveOption);
     return !name.isEmpty() && !name.startsWith('.') && !name.endsWith('.') &&
            !invalid.match(name).hasMatch() && name.compare("_images", Qt::CaseInsensitive) != 0 &&
-           name.trimmed() == name && name.toUtf8().size() <= 250;
+           !backupFolder(name) && name.trimmed() == name && name.toUtf8().size() <= 250;
 }
 
 Index scan(const QString &root) {
     Index index;
+    if (isBackupPath({}, root))
+        return index;
     QStringList pending{""};
     while (!pending.isEmpty()) {
         const QString prefix = pending.takeLast();
@@ -36,7 +68,7 @@ Index scan(const QString &root) {
             const auto name = entry.fileName();
             if (name.startsWith('.') || name.compare("_images", Qt::CaseInsensitive) == 0)
                 continue;
-            if (entry.isJunction())
+            if (entry.isJunction() || (prefix.isEmpty() && backupFolder(name)))
                 continue;
             if (entry.isDir()) {
                 index.folders << prefix + name;
@@ -52,13 +84,14 @@ Index scan(const QString &root) {
 // Only retain one bounded buffer per search. Recheck overlap to catch both
 // UTF-8 characters and complete matches split across a read boundary.
 void search(QPromise<Hit> &promise, const QString &root, const QStringList &notes, const QString &term) {
-    if (term.isEmpty())
+    if (term.isEmpty() || isBackupPath({}, root))
         return;
+    const QDir workspace(root);
     int count = 0;
     for (const auto &path : notes) {
         if (promise.isCanceled() || count >= 200)
             return;
-        if (path.contains(term, Qt::CaseInsensitive)) {
+        if (path.contains(term, Qt::CaseInsensitive) && !isBackupPath(root, workspace.filePath(path))) {
             promise.addResult(Hit{path, {}, 0});
             ++count;
         }
@@ -67,8 +100,9 @@ void search(QPromise<Hit> &promise, const QString &root, const QStringList &note
     for (const auto &path : notes) {
         if (promise.isCanceled() || count >= 200)
             return;
-        QFile file(QDir(root).filePath(path));
-        if (QFileInfo(file).isSymLink() || !file.open(QIODevice::ReadOnly))
+        QFile file(workspace.filePath(path));
+        if (isBackupPath(root, file.fileName()) || QFileInfo(file).isSymLink() ||
+            !file.open(QIODevice::ReadOnly))
             continue;
         QByteArray tail;
         while (!file.atEnd() && !promise.isCanceled()) {
@@ -101,6 +135,8 @@ QString firstRunFolder() {
         return {};
     QDir home(documents);
     const auto root = home.filePath("Vesper Notes");
+    if (isBackupPath({}, root))
+        return {};
     if (QFileInfo::exists(root))
         return QFileInfo(root).isDir() ? root : QString();
     if (!home.mkpath("Vesper Notes"))
