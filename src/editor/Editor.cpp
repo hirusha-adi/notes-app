@@ -5,7 +5,6 @@
 #include <QFontDatabase>
 #include <QKeyEvent>
 #include <QPainter>
-#include <QScrollBar>
 
 Editor::Editor(QWidget *parent) : QPlainTextEdit(parent) {
     auto *doc = new QTextDocument(this);
@@ -39,9 +38,7 @@ Editor::Editor(QWidget *parent) : QPlainTextEdit(parent) {
 }
 
 void Editor::resizeEvent(QResizeEvent *event) {
-    const int gutter = qMax(14, (width() - 760 - verticalScrollBar()->sizeHint().width()) / 2);
-    if (viewportMargins().left() != gutter)
-        setViewportMargins(gutter, 14, gutter, 0);
+    updateMargins();
     QPlainTextEdit::resizeEvent(event);
 }
 
@@ -108,6 +105,7 @@ void Editor::setEditingMode(EditingMode mode) {
         }
         setFont(typeface);
         setTabStopDistance(QFontMetricsF(typeface).horizontalAdvance(' ') * 4);
+        updateMargins();
     }
     updateActiveBlock();
     viewport()->update();

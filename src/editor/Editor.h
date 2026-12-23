@@ -19,6 +19,8 @@ class Editor final : public QPlainTextEdit {
     void setContext(const QString &root, const QString &note);
     EditingMode editingMode() const;
     void setEditingMode(EditingMode mode);
+    qint64 firstLineNumber() const { return firstNumber; }
+    void setFirstLineNumber(qint64 number);
     bool livePreview() const { return editingMode() == EditingMode::Live; }
     void insertImageFile(const QString &path);
     void finishImports();
@@ -44,6 +46,8 @@ class Editor final : public QPlainTextEdit {
     void dropEvent(QDropEvent *event) override;
 
   private:
+    class LineNumbers;
+    void updateMargins();
     void updateActiveBlock();
     void adjustWordWrap(const QString &text, bool replace);
     void toggleMarkup(const QString &delimiter);
@@ -78,6 +82,8 @@ class Editor final : public QPlainTextEdit {
     };
 
     MarkdownLayout *markdown;
+    LineNumbers *lineNumbers = nullptr;
+    qint64 firstNumber = 1;
     QFont proseFont;
     QString root, note;
     QQueue<PendingImport> imports;
