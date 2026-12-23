@@ -140,6 +140,8 @@ class WorkspaceTest : public QObject {
             QTest::newRow(prefix + "selected") << folder << "selected" << "Projects/Ideas";
             QTest::newRow(prefix + "refresh") << folder << "refresh" << "Projects/Ideas";
             QTest::newRow(prefix + "cleared") << folder << "cleared" << "Writing/Drafts";
+            QTest::newRow(prefix + "deleted") << folder << "deleted" << "Writing/Drafts";
+            QTest::newRow(prefix + "file") << folder << "file" << "Writing/Drafts";
             QTest::newRow(prefix + "none") << folder << "none" << "Writing/Drafts";
             QTest::newRow(prefix + "root") << folder << "root" << "";
         }
@@ -156,6 +158,8 @@ class WorkspaceTest : public QObject {
             QVERIFY(root.mkpath("Writing/Drafts"));
             writeFile(root.filePath("Writing/Drafts/Open.md"), "# Active");
         }
+        if (selection == "file")
+            writeFile(root.filePath("Projects/Other.md"), "# Other");
         Window w(vault.path());
         auto *explorer = w.explorer();
         auto *tree = explorer->findChild<QTreeWidget *>("files");
@@ -166,11 +170,17 @@ class WorkspaceTest : public QObject {
         if (selection == "none") {
             tree->setCurrentItem(nullptr);
         } else if (selection != "root") {
-            const auto matches = tree->findItems("Ideas", Qt::MatchExactly | Qt::MatchRecursive);
+            const bool file = selection == "file";
+            if (file)
+                w.openNote(root.filePath("Writing/Drafts/Open.md"));
+            const auto matches =
+                tree->findItems(file ? "Other" : "Ideas", Qt::MatchExactly | Qt::MatchRecursive);
             QCOMPARE(matches.size(), 1);
             tree->setCurrentItem(matches.first());
             if (selection == "cleared")
                 tree->clearSelection(); // Qt still has a current item.
+            if (selection == "deleted")
+                QVERIFY(root.rmdir("Projects/Ideas"));
             if (selection == "refresh") {
                 QVERIFY(root.mkdir("Another"));
                 explorer->refresh();
