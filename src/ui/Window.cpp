@@ -3,6 +3,7 @@
 #include "SearchPanel.h"
 #include "TabStrip.h"
 #include "Theme.h"
+#include "app/Terminal.h"
 #include "editor/Editor.h"
 #include "workspace/Vault.h"
 #include <QApplication>
@@ -123,6 +124,11 @@ void Window::layoutWindow() {
     connect(files, &Explorer::helpRequested, this, &Window::help);
     connect(files, &Explorer::createRequested, this, &Window::create);
     connect(files, &Explorer::renameRequested, this, &Window::renameEntry);
+    connect(files, &Explorer::terminalRequested, this, [this](const QString &directory) {
+        const auto error = Terminal::open(directory);
+        if (!error.isEmpty())
+            notify(error);
+    });
     connect(files, &Explorer::trashRequested, this, &Window::trash);
     connect(files, &Explorer::indexed, this, [this] {
         if (!openFirst || timeline.recovering())

@@ -9,6 +9,7 @@ class QBoxLayout;
 class QLineEdit;
 class QLabel;
 class QListWidget;
+class QMenu;
 class QStackedWidget;
 class QToolButton;
 
@@ -33,6 +34,7 @@ class Explorer : public QFrame {
     void openRequested(QString file, qint64 offset = 0, QString term = {});
     void createRequested(QString selection, bool subfolder);
     void renameRequested(QString path);
+    void terminalRequested(QString directory);
     void tagsRequested(QString path);
     void advancedRequested();
     void trashRequested(QString path);
@@ -56,6 +58,7 @@ class Explorer : public QFrame {
     void search();
     void stopSearch();
     void contextMenu(QPoint pos);
+    void addTerminalAction(QMenu &menu, const QString &directory);
     void renderBookmarks();
     QString folder, selectedPath, key;
     QStringList bookmarks;

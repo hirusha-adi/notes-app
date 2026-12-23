@@ -288,6 +288,16 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     for (auto *view : {results, pins}) {
         view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         view->setTextElideMode(Qt::ElideMiddle);
+        view->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(view, &QListWidget::customContextMenuRequested, this, [this, view](QPoint pos) {
+            const auto *item = view->itemAt(pos);
+            if (!item || !item->data(Qt::UserRole).isValid())
+                return;
+            const auto path = QDir(folder).filePath(item->data(Qt::UserRole).toString());
+            QMenu menu;
+            addTerminalAction(menu, QFileInfo(path).absolutePath());
+            menu.exec(view->viewport()->mapToGlobal(pos));
+        });
         connect(view, &QListWidget::itemClicked, this, openResult);
         connect(view, &QListWidget::itemActivated, this, openResult);
     }
@@ -466,16 +476,23 @@ void Explorer::reveal(const QString &path) {
         tree->scrollToItem(item);
 }
 
+void Explorer::addTerminalAction(QMenu &menu, const QString &directory) {
+    menu.addAction(Ui::icon("square-terminal"), "Open in terminal", this,
+                   [this, directory] { emit terminalRequested(directory); });
+}
+
 void Explorer::contextMenu(QPoint pos) {
     auto *item = tree->itemAt(pos);
-    auto path = item ? QDir(folder).filePath(item->data(0, Qt::UserRole).toString()) : folder;
-    bool dir = QFileInfo(path).isDir();
+    const auto path = item ? QDir(folder).filePath(item->data(0, Qt::UserRole).toString()) : folder;
+    const bool dir = !item || item->data(0, Qt::UserRole + 1).toBool();
+    const auto target = dir ? path : QFileInfo(path).absolutePath();
     QMenu menu;
-    const auto directory = !item ? selection() : dir ? path : QFileInfo(path).absolutePath();
+    const auto directory = item ? target : selection();
     menu.addAction(Ui::icon("square-pen"), "New note", this,
                    [=, this] { emit createRequested(directory, false); });
     menu.addAction(Ui::icon("folder-plus"), "New folder", this,
                    [=, this] { emit createRequested(directory, true); });
+    addTerminalAction(menu, target);
     if (item) {
         menu.addSeparator();
         if (!dir)
