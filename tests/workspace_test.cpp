@@ -30,6 +30,13 @@ QByteArray contents(const QString &path) {
         return {};
     return f.readAll();
 }
+bool showForShortcuts(Window &window) {
+    window.show();
+    if (!QTest::qWaitForWindowExposed(&window))
+        return false;
+    window.activateWindow();
+    return QTest::qWaitForWindowActive(&window);
+}
 void answerDialog(const QString &answer) {
     QTimer::singleShot(40, qApp, [answer] {
         auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
@@ -80,7 +87,7 @@ class WorkspaceTest : public QObject {
         writeFile(path, "# Home\n\nA **first** note\n");
         {
             Window w(vault.path());
-            w.show();
+            QVERIFY(showForShortcuts(w));
             QTRY_VERIFY(w.active());
             auto *pane = w.active();
             auto *edit = pane->editor();
@@ -132,8 +139,7 @@ class WorkspaceTest : public QObject {
         writeFile(other, "**text**");
         {
             Window w(path);
-            w.show();
-            QTRY_VERIFY(w.isActiveWindow());
+            QVERIFY(showForShortcuts(w));
             auto *pane = w.active();
             auto *edit = pane->editor();
             auto *button = w.findChild<QToolButton *>("markdownOnly");
@@ -161,8 +167,7 @@ class WorkspaceTest : public QObject {
         }
         {
             Window w(vault.path());
-            w.show();
-            QTRY_VERIFY(w.isActiveWindow());
+            QVERIFY(showForShortcuts(w));
             QCOMPARE(w.active()->mode(), NotePane::MarkdownOnly);
             w.openNote(path);
             QCOMPARE(w.active()->mode(), NotePane::Read);
@@ -184,10 +189,9 @@ class WorkspaceTest : public QObject {
         // Markdown-only menu item appears before it in the settings dialog.
         QSettings().setValue("mode", 2);
         Window w(path);
-        w.show();
-        QTRY_VERIFY(w.isActiveWindow());
+        QVERIFY(showForShortcuts(w));
         QCOMPARE(w.active()->mode(), NotePane::Read);
-        QTimer::singleShot(40, qApp, [] {
+        QTimer::singleShot(40, &w, [] {
             auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
             QVERIFY(dialog);
             auto *choice = dialog->findChild<QComboBox *>();
