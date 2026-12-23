@@ -52,6 +52,9 @@ class SettingsDialog final : public QDialog {
     QTreeWidget *copies, *commits;
     QPushButton *backupNow, *browse, *verify, *remove, *restoreCopy;
     QPushButton *initialize, *commit, *restoreGit, *setRemote, *push;
+    QPushButton *newer, *older;
+    int historyOffset = 0;
+    bool moreCommits = false;
     QLineEdit *remote;
     QLabel *gitSummary, *backupDue, *pushDue;
     QString origin;

@@ -163,6 +163,18 @@ void SettingsDialog::gitPage(QVBoxLayout *layout) {
     auto *head = line(layout);
     gitSummary = hint();
     head->addWidget(gitSummary, 1);
+    newer = button("newer", "Newer");
+    older = button("older", "Older");
+    head->addWidget(newer);
+    head->addWidget(older);
+    connect(newer, &QPushButton::clicked, this, [this] {
+        historyOffset = qMax(0, historyOffset - History::commitsPerPage);
+        refresh();
+    });
+    connect(older, &QPushButton::clicked, this, [this] {
+        historyOffset += History::commitsPerPage;
+        refresh();
+    });
     initialize = button("gitInit", "Set up Git…");
     head->addWidget(initialize);
     auto *tracking = toggle("git/autoCommit", true, "Automatic local commits");
@@ -292,6 +304,10 @@ void SettingsDialog::updateActions() {
     for (auto *b : {verify, remove, restoreCopy})
         b->setEnabled(ready && !copies->selectedItems().isEmpty());
     initialize->setVisible(!tracked);
+    newer->setVisible(tracked && (moreCommits || historyOffset));
+    older->setVisible(tracked && (moreCommits || historyOffset));
+    newer->setEnabled(ready && historyOffset);
+    older->setEnabled(ready && moreCommits);
     initialize->setEnabled(ready && gitLoaded);
     commit->setEnabled(ready && tracked);
     restoreGit->setEnabled(ready && tracked && !commits->selectedItems().isEmpty());
@@ -319,7 +335,7 @@ void SettingsDialog::refresh() {
     if (pages->currentIndex() == Backups)
         run(History::ListBackups);
     if (pages->currentIndex() == Git)
-        run(History::ListCommits);
+        run(History::ListCommits, QString::number(historyOffset));
 }
 
 void SettingsDialog::complete(History::Action job, const History::Outcome &out) {
@@ -355,6 +371,7 @@ void SettingsDialog::complete(History::Action job, const History::Outcome &out) 
             copies->setCurrentItem(copies->topLevelItem(0));
         }
     } else if (job == History::ListCommits) {
+        moreCommits = out.moreCommits;
         gitLoaded = out.error.isEmpty();
         const bool managed = gitLoaded && timeline.managed();
         origin = out.git.origin;
@@ -364,11 +381,16 @@ void SettingsDialog::complete(History::Action job, const History::Outcome &out) 
                 window->config.value("git/pushEnabled", false).toBool() &&
                 timeline.pushApproved(origin));
         const auto error = timeline.lastError(History::AutoCommit);
-        gitSummary->setText(
-            !gitLoaded         ? "Git history is unavailable."
-            : !managed         ? "Enable local history for this folder to save and recover commits."
-            : !error.isEmpty() ? error
-                               : "Current branch · " + out.git.branch + "   /   Latest 200 commits");
+        auto summary = "Current branch · " + out.git.branch;
+        if (moreCommits || historyOffset)
+            summary += QString("    /    %1–%2")
+                           .arg(historyOffset + 1)
+                           .arg(historyOffset + out.git.commits.size());
+        gitSummary->setText(!gitLoaded ? "Git history is unavailable."
+                            : !managed
+                                ? "Enable local history for this folder to save and recover commits."
+                            : !error.isEmpty() ? error
+                                               : summary);
         commits->clear();
         for (const auto &entry : out.git.commits) {
             auto *item = new QTreeWidgetItem(
@@ -384,6 +406,8 @@ void SettingsDialog::complete(History::Action job, const History::Outcome &out) 
             empty->setFlags(Qt::NoItemFlags);
             empty->setFirstColumnSpanned(true);
         }
+    } else if (job == History::Commit || job == History::Push || job == History::AutoCommit) {
+        historyOffset = 0;
     } else if (job == History::SetOrigin && out.error.isEmpty()) {
         pushChanged = true;
         switches["git/pushEnabled"]->setChecked(false);

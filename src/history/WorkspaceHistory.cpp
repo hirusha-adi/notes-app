@@ -36,7 +36,11 @@ History::Outcome execute(History::Action action, const QString &root, const QStr
         copy = Backups::restore(root, argument);
         out.message = "Workspace restored. Your previous files are in Backups.";
     } else if (action == History::ListCommits) {
-        out.git = Git::inspect(root);
+        out.git = Git::inspect(root, History::commitsPerPage + 1, argument.toInt());
+        if (out.git.commits.size() > History::commitsPerPage) {
+            out.git.commits.removeLast();
+            out.moreCommits = true;
+        }
     } else if (action == History::Initialize) {
         out.git = Git::initialize(root);
     } else if (action == History::Commit || action == History::AutoCommit) {

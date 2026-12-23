@@ -26,9 +26,10 @@ class WorkspaceHistory final : public QObject {
         ScheduledPush
     };
     Q_ENUM(Action)
+    static constexpr int commitsPerPage = 200;
     struct Outcome {
         QString message, error;
-        bool reload = false;
+        bool reload = false, moreCommits = false;
         QList<Backups::Snapshot> copies;
         Git::Result git;
     };
