@@ -8,16 +8,59 @@
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QTextBlock>
+#include <QTextList>
 #include <QTextTable>
 #include <QtConcurrentRun>
 
 namespace {
 
+// Qt appends to a QTextList in quadratic time. For long runs, switching
+// equivalent Markdown list delimiters creates bounded lists in the rendered
+// document only. Keep the start number even for repeated "1." markers.
+class ListBatches {
+    QChar marker;
+    int length = 0;
+    int start = 0;
+
+  public:
+    bool append(QStringView line, QString &output) {
+        static const QRegularExpression item(R"(^( {0,3})(?:([-*+])|([0-9]{1,9})([.)]))(?=[ \t]))");
+        const auto match = item.matchView(line);
+        if (!match.hasMatch()) {
+            if (!line.trimmed().isEmpty())
+                length = 0;
+            return false;
+        }
+        const bool ordered = match.hasCaptured(3);
+        const auto current = match.capturedView(ordered ? 4 : 2).front();
+        if (!length || marker != current) {
+            marker = current;
+            length = 0;
+            start = match.capturedView(3).toInt();
+        }
+        const int index = length++;
+        if (index < 128)
+            return false;
+        const bool alternate = (index / 128) % 2;
+        output += match.capturedView(1);
+        if (ordered) {
+            output += QString::number(start + index);
+            output += alternate ? (marker == '.' ? ')' : '.') : marker;
+        } else {
+            output += alternate ? (marker == '-' ? '+' : '-') : marker;
+        }
+        output += line.sliced(match.capturedEnd());
+        return true;
+    }
+};
+
 // Markdown soft breaks normally combine adjacent lines into one paragraph.
 // Imported images need their own block so alignment doesn't affect nearby prose.
-QString separateImages(const QString &source) {
-    if (!source.contains("!["))
+QString prepareMarkdown(const QString &source) {
+    const bool longPage = source.count('\n') > 128;
+    if (!longPage && !source.contains("!["))
         return source;
+    ListBatches lists;
     QString output;
     output.reserve(source.size());
     QStringView fence;
@@ -37,7 +80,8 @@ QString separateImages(const QString &source) {
                                 Images::parse(trimmed.toString()).has_value();
         if (standalone)
             output += '\n';
-        output += line;
+        if (!longPage || !fence.isEmpty() || !lists.append(line, output))
+            output += line;
         output += standalone ? u"\n\n" : u"\n";
     }
     return output;
@@ -119,7 +163,7 @@ void formatDocument(QTextDocument *doc, bool extensions) {
         } else if (code) {
             paragraph.setBackground(QColor("#29292d"));
             paragraph.setTextIndent(12);
-            paragraph.setLineHeight(118, QTextBlockFormat::ProportionalHeight);
+            paragraph.setLineHeight(0, QTextBlockFormat::SingleHeight);
             paragraph.setNonBreakableLines(false);
         } else if (quote) {
             paragraph.setLeftMargin(18);
@@ -170,10 +214,8 @@ void formatDocument(QTextDocument *doc, bool extensions) {
                 cursor.setCharFormat(style);
             }
         }
-        if (!block.textList() || doc->blockCount() < 2000) {
-            cursor.setPosition(block.position());
-            cursor.setBlockFormat(paragraph);
-        }
+        cursor.setPosition(block.position());
+        cursor.setBlockFormat(paragraph);
     }
     // Apply replacements back-to-front to preserve all source positions.
     for (auto it = edits.crbegin(); it != edits.crend(); ++it) {
@@ -306,7 +348,15 @@ void Reader::render(const QString &root, const QString &note, const QString &mar
     images->reset(root, note);
     auto *doc = document();
     doc->setLayoutEnabled(false);
-    doc->setMarkdown(separateImages(markdown),
+    // Qt's word-boundary search can repeatedly scan a giant unbroken token.
+    int run = 0;
+    for (const QChar ch : markdown) {
+        run = ch.isSpace() ? 0 : run + 1;
+        if (run > 16384)
+            break;
+    }
+    setWordWrapMode(run > 16384 ? QTextOption::WrapAnywhere : QTextOption::WrapAtWordBoundaryOrAnywhere);
+    doc->setMarkdown(prepareMarkdown(markdown),
                      QTextDocument::MarkdownFeatures(QTextDocument::MarkdownNoHTML) |
                          QTextDocument::MarkdownDialectGitHub);
     formatDocument(doc, markdown.contains("[[") || markdown.contains("=="));
