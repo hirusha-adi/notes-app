@@ -151,6 +151,16 @@ void formatDocument(QTextDocument *doc, bool extensions) {
     QTextCursor cursor(doc);
     cursor.beginEditBlock();
     for (auto block = doc->begin(); block.isValid(); block = block.next()) {
+        // A batched ordered list must keep the original marker in the UI.
+        if (auto *list = block.textList(); list && list->item(0) == block) {
+            const auto *previous = block.previous().isValid() ? block.previous().textList() : nullptr;
+            auto style = list->format();
+            if (previous && previous->count() == 128 && style.style() == QTextListFormat::ListDecimal &&
+                previous->format().style() == style.style()) {
+                style.setNumberSuffix(previous->format().numberSuffix());
+                list->setFormat(style);
+            }
+        }
         auto paragraph = block.blockFormat();
         const int level = paragraph.headingLevel();
         const bool code = paragraph.hasProperty(QTextFormat::BlockCodeFence);
@@ -177,7 +187,8 @@ void formatDocument(QTextDocument *doc, bool extensions) {
             const auto fragment = it.fragment();
             auto style = fragment.charFormat();
             if (style.isImageFormat()) {
-                const auto alt = style.stringProperty(QTextFormat::ImageAltText);
+                auto alt = style.stringProperty(QTextFormat::ImageAltText);
+                alt.replace("\\", "\\\\").replace("]", "\\]");
                 const auto layout = Images::parse("![" + alt + "](image)");
                 if (layout) {
                     style.setProperty(QTextFormat::ImageAltText, layout->alt);
@@ -251,25 +262,25 @@ class ReaderImages final : public QObject, public QTextObjectInterface {
 
     QSizeF intrinsicSize(QTextDocument *, int, const QTextFormat &format) override {
         const auto image = format.toImageFormat();
-        const int maxWidth = qMax(1, view->viewport()->width() - 1);
-        const auto size = sizes.value(image.name());
+        const int maxWidth = qMax(1, view->viewport()->width());
+        const auto size = sizes.value(keyFor(image));
         if (size.isEmpty())
             return {qreal(qMin(260, maxWidth)), 32};
         const int width = qMin(maxWidth, image.width() > 0 ? int(image.width()) : size.width());
-        return size.scaled(width, qMax(160, view->viewport()->height() - 48), Qt::KeepAspectRatio)
+        return size.scaled(width, qMax(160, view->height() - 62), Qt::KeepAspectRatio)
             .expandedTo({1, 1});
     }
 
     void drawObject(QPainter *painter, const QRectF &rect, QTextDocument *, int,
                     const QTextFormat &format) override {
-        const auto url = format.toImageFormat().name();
-        const auto *image = cache.object(url);
+        const auto key = keyFor(format.toImageFormat());
+        const auto *image = cache.object(key);
         painter->save();
         if (image) {
             painter->setRenderHint(QPainter::SmoothPixmapTransform);
             painter->drawImage(rect, *image);
         } else {
-            const bool missing = sizes.contains(url) && sizes.value(url).isEmpty();
+            const bool missing = sizes.contains(key) && sizes.value(key).isEmpty();
             const auto alt = format.stringProperty(QTextFormat::ImageAltText);
             painter->fillRect(rect, QColor("#29292d"));
             painter->setPen(QColor("#aaa7b1"));
@@ -279,7 +290,7 @@ class ReaderImages final : public QObject, public QTextObjectInterface {
                 rect.adjusted(8, 0, -8, 0), Qt::AlignVCenter,
                 painter->fontMetrics().elidedText(label, Qt::ElideRight, int(rect.width()) - 16));
             if (!missing && !loading)
-                request(url);
+                request(key);
         }
         painter->restore();
     }
@@ -287,40 +298,55 @@ class ReaderImages final : public QObject, public QTextObjectInterface {
     bool hasImages() const { return !sizes.isEmpty(); }
 
   private:
-    void request(const QString &url) {
+    using Key = QPair<QString, int>;
+
+    static Key keyFor(const QTextImageFormat &image) {
+        // Small thumbnails should not drive full-size decodes and evict one
+        // another when many appear together on the same screen.
+        const int width = image.width() > 0 ? qBound(128, 2 * int(image.width()), 1480) : 1480;
+        return {image.name(), width};
+    }
+
+    void request(const Key &key) {
         // Decode only painted images, one at a time. The cache retains the size
         // after eviction so scrolling never collapses an offscreen image.
         loading = true;
         auto *job = new QFutureWatcher<QImage>(this);
-        connect(job, &QFutureWatcher<QImage>::finished, this, [this, job, url, version = generation] {
+        connect(job, &QFutureWatcher<QImage>::finished, this, [this, job, key, version = generation] {
             loading = false;
             job->deleteLater();
             if (version == generation) {
                 const auto image = job->result();
-                const bool changed = !sizes.contains(url) || sizes.value(url) != image.size();
-                sizes.insert(url, image.size());
+                const bool changed = !sizes.contains(key) || sizes.value(key) != image.size();
+                sizes.insert(key, image.size());
                 if (!image.isNull())
-                    cache.insert(url, new QImage(image), 1 + image.sizeInBytes() / 1024);
+                    cache.insert(key, new QImage(image), 1 + image.sizeInBytes() / 1024);
                 if (changed)
                     view->document()->markContentsDirty(0, view->document()->characterCount());
             }
             view->viewport()->update();
         });
-        job->setFuture(QtConcurrent::run([root = root, note = note, url] {
-            return Images::preview(Images::resolve(root, note, url), 1480, 2048);
+        job->setFuture(QtConcurrent::run([root = root, note = note, key] {
+            auto image = Images::preview(Images::resolve(root, note, key.first), key.second, 2048);
+            if (image.depth() > 32)
+                image.convertTo(QImage::Format_ARGB32_Premultiplied);
+            return image;
         }));
     }
 
     Reader *view;
     QString root, note;
-    QCache<QString, QImage> cache{24 * 1024};
-    QHash<QString, QSize> sizes;
+    QCache<Key, QImage> cache{24 * 1024};
+    QHash<Key, QSize> sizes;
     int generation = 0;
     bool loading = false;
 };
 
 Reader::Reader(QWidget *parent) : QTextBrowser(parent), images(new ReaderImages(this)) {
     setFrameStyle(QFrame::NoFrame);
+    setObjectName("paper");
+    setAccessibleName(tr("Reading view"));
+    setBackgroundRole(QPalette::Base);
     setOpenLinks(false);
     setOpenExternalLinks(false);
     setReadOnly(true);
@@ -342,6 +368,11 @@ Reader::Reader(QWidget *parent) : QTextBrowser(parent), images(new ReaderImages(
     document()->setIndentWidth(25);
     connect(this, &QTextBrowser::anchorClicked, this,
             [this](const QUrl &url) { emit linkActivated(url.toString()); });
+}
+
+void Reader::clear() {
+    images->reset({}, {});
+    QTextBrowser::clear();
 }
 
 void Reader::render(const QString &root, const QString &note, const QString &markdown) {
@@ -370,7 +401,8 @@ QVariant Reader::loadResource(int, const QUrl &) { return QByteArray(""); }
 
 void Reader::resizeEvent(QResizeEvent *event) {
     const int side = qMax(24, (width() - 740) / 2);
-    setViewportMargins(side, 24, side, 24);
+    if (viewportMargins().left() != side)
+        setViewportMargins(side, 24, side, 14);
     QTextBrowser::resizeEvent(event);
     if (images->hasImages())
         document()->markContentsDirty(0, document()->characterCount());
