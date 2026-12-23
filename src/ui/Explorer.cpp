@@ -256,6 +256,10 @@ void Explorer::setRoot(const QString &path) {
     if (Vault::isBackupPath({}, path))
         return;
     Diagnostics::log("Workspace", path);
+    // A restore reopens the same folder. Discard any scan of its old
+    // contents so it cannot briefly reopen a note from before recovery.
+    scanRoot.clear();
+    again = false;
     folder = path;
     selectedPath.clear();
     index = {};
