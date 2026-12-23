@@ -20,6 +20,8 @@ struct Hit {
     int column = 0;                // Zero-based UTF-16 column.
     QString snippet;
     int start = 0, span = 0; // UTF-16 range within the snippet.
+    int characters = 0;      // Full match length in UTF-16, independent of snippet clipping.
+    QStringList actualTags;  // Frontmatter tags for file-only results.
     QByteArray digest;       // Raw SHA-256 of the complete original file for content results.
 };
 
