@@ -124,7 +124,7 @@ void Window::initializeWorkspace() {
     if (!config.save({{"git/autoCommit", true},
                       {"backup/enabled", true},
                       {"backup/hours", 1},
-                      {"backup/keep", 24}})) {
+                      {"backup/keepDays", 2}})) {
         notify(config.error());
         return;
     }

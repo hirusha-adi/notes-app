@@ -1,7 +1,10 @@
 #include "backups/Backups.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <filesystem>
@@ -29,6 +32,20 @@ QByteArray read(const QString &path) {
 
 QString folder(const QTemporaryDir &root, const Snapshot &snapshot) {
     return root.filePath("_backups/" + snapshot.id);
+}
+
+// Re-date a fixture and rebuild the matching manifest id. Filesystem timestamps
+// are deliberately left current, as if the archive had been moved to another disk.
+void age(const QTemporaryDir &root, Snapshot &snapshot, int hours) {
+    const auto previous = folder(root, snapshot);
+    auto meta = QJsonDocument::fromJson(read(previous + "/manifest.json")).object();
+    snapshot.created = snapshot.created.addSecs(-3600 * hours);
+    meta.insert("created", snapshot.created.toString(Qt::ISODateWithMs));
+    const auto json = QJsonDocument(meta).toJson(QJsonDocument::Compact);
+    const auto tag = QCryptographicHash::hash(json, QCryptographicHash::Sha256).toHex().left(32);
+    snapshot.id = snapshot.created.toString("yyyyMMdd-HHmmss-zzz-") + QString::fromLatin1(tag);
+    put(previous + "/manifest.json", json);
+    QVERIFY(QDir().rename(previous, folder(root, snapshot)));
 }
 
 bool sameFile(const QString &a, const QString &b) {
@@ -166,13 +183,19 @@ class BackupTest : public QObject {
         QTemporaryDir root;
         put(root.filePath("_backups/personal/file"), "private");
         put(root.filePath("file.md"), "test");
-        const auto manual = create(root.path(), Kind::Manual, 1);
-        const auto safety = create(root.path(), Kind::Safety, 1);
-        const auto old = create(root.path(), Kind::Automatic, 1);
-        const auto recent = create(root.path(), Kind::Automatic, 1);
+        auto manual = create(root.path(), Kind::Manual);
+        auto safety = create(root.path(), Kind::Safety);
+        auto old = create(root.path(), Kind::Automatic);
+        auto recent = create(root.path(), Kind::Automatic);
         QVERIFY2(recent.error.isEmpty(), qPrintable(recent.error));
-        QCOMPARE(list(root.path()).size(), 3);
+        age(root, manual.snapshot, 61);
+        age(root, safety.snapshot, 60);
+        age(root, old.snapshot, 49);
+        age(root, recent.snapshot, 47);
+        QVERIFY(create(root.path(), Kind::Automatic).error.isEmpty());
+        QCOMPARE(list(root.path()).size(), 4);
         QVERIFY(!QFileInfo::exists(folder(root, old.snapshot)));
+        QVERIFY(verify(root.path(), recent.snapshot.id).error.isEmpty());
         QVERIFY(verify(root.path(), manual.snapshot.id).error.isEmpty());
         QVERIFY(verify(root.path(), safety.snapshot.id).error.isEmpty());
         const auto extra = folder(root, recent.snapshot) + "/files/extra";

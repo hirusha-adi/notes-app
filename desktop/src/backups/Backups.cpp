@@ -355,21 +355,25 @@ QList<Snapshot> list(const QString &root, QString *error) {
     return snapshots;
 }
 
-Result create(const QString &root, Kind kind, int keep, const std::function<bool()> &cancelled) {
+Result create(const QString &root, Kind kind, int keepDays, const std::function<bool()> &cancelled) {
     return locked(root, true, [&](const Path &workspace, Result &result) {
         const auto base = workspace / "_backups";
         const auto older = inventory(base);
         capture(workspace, kind, older, cancelled, result);
-        if (kind != Kind::Automatic || keep <= 0)
+        if (kind != Kind::Automatic || keepDays <= 0)
             return;
-        int retained = 1;
+        bool warned = false;
+        const auto cutoff = QDateTime::currentDateTimeUtc().addDays(-keepDays);
         for (const auto &item : older) {
-            if (item.kind != Kind::Automatic || retained++ < keep)
+            if (item.kind != Kind::Automatic || item.created >= cutoff)
                 continue;
             const auto failure = attempt([&] { erase(base, item.id, cancelled); });
             if (!failure.isEmpty()) {
-                warn(result, "Could not prune an older automatic backup. " + failure);
-                break;
+                if (!warned)
+                    warn(result, "Could not prune an older automatic backup. " + failure);
+                warned = true;
+                if (cancelled && cancelled())
+                    break;
             }
         }
     });

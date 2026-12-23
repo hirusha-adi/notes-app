@@ -104,13 +104,16 @@ void SettingsDialog::backupPage(QVBoxLayout *layout) {
         "Back up this workspace while it’s open. Missed runs catch up when you return.", enabled);
     auto *options = line(layout);
     auto *hours = number("backup/hours", 1, 8760, 1, " h");
-    auto *keep = number("backup/keep", 1, 1000, 24);
+    auto *keep = number("backup/keepDays", 1, 3650, 2, " days");
+    const auto suffix = [keep](int days) { keep->setSuffix(days == 1 ? " day" : " days"); };
+    connect(keep, &QSpinBox::valueChanged, this, suffix);
+    suffix(keep->value());
     hours->setAccessibleName("Hours between backups");
-    keep->setAccessibleName("Number of scheduled backups to keep");
+    keep->setAccessibleName("Days to keep scheduled backups");
     options->addWidget(new QLabel("Every"));
     options->addWidget(hours);
     options->addSpacing(12);
-    options->addWidget(new QLabel("Keep last"));
+    options->addWidget(new QLabel("Keep for"));
     options->addWidget(keep);
     options->addStretch();
     for (auto *spin : {hours, keep}) {
@@ -137,8 +140,9 @@ void SettingsDialog::backupPage(QVBoxLayout *layout) {
     bottom->addWidget(verify);
     bottom->addStretch();
     bottom->addWidget(remove);
-    layout->addWidget(hint("Retention applies to scheduled backups. Manual and pre-restore copies stay "
-                           "until you delete them."));
+    layout->addWidget(
+        hint("Each scheduled backup removes expired copies. Manual and pre-restore backups stay "
+             "until you delete them."));
     connect(copies, &QTreeWidget::itemSelectionChanged, this, &SettingsDialog::updateActions);
     connect(backupNow, &QPushButton::clicked, this, [this] { run(History::Backup); });
     connect(browse, &QPushButton::clicked, this, [this] {

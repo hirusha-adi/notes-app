@@ -90,7 +90,7 @@ class HistoryTest : public QObject {
         const auto note = root.filePath("note.md");
         put(note, "original");
         History worker;
-        worker.configure(root.path(), {{"backup/keep", 1}});
+        worker.configure(root.path(), {{"backup/keepDays", 1}});
         const auto scheduled = worker.next(History::ScheduledBackup);
         run(worker, History::Backup);
         QCOMPARE(worker.next(History::ScheduledBackup), scheduled);
@@ -102,7 +102,7 @@ class HistoryTest : public QObject {
         run(worker, History::ScheduledBackup);
         run(worker, History::ScheduledBackup);
         run(worker, History::ListBackups);
-        QCOMPARE(outcome.copies.size(), 2);
+        QCOMPARE(outcome.copies.size(), 3);
         QCOMPARE(outcome.copies.first().kind, Backups::Kind::Automatic);
         QCOMPARE(outcome.copies.last().id, manual.id);
         run(worker, History::Verify, manual.id);
@@ -111,11 +111,11 @@ class HistoryTest : public QObject {
         QVERIFY(outcome.reload);
         QCOMPARE(read(note), "original");
         run(worker, History::ListBackups);
-        QCOMPARE(outcome.copies.size(), 3);
+        QCOMPARE(outcome.copies.size(), 4);
         QCOMPARE(outcome.copies.first().kind, Backups::Kind::Safety);
         run(worker, History::Delete, manual.id);
         run(worker, History::ListBackups);
-        QCOMPARE(outcome.copies.size(), 2);
+        QCOMPARE(outcome.copies.size(), 3);
     }
 
     void failedBackupRetriesAndClearsOnlyItsOwnError() {

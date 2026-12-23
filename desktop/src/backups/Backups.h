@@ -25,7 +25,8 @@ struct Result {
 
 // Blocking operations. Listing reads only the small manifests, newest first.
 QList<Snapshot> list(const QString &root, QString *error = nullptr);
-Result create(const QString &root, Kind kind, int keep, const std::function<bool()> &cancelled = {});
+Result create(const QString &root, Kind kind, int keepDays = 2,
+              const std::function<bool()> &cancelled = {});
 Result verify(const QString &root, const QString &id);
 Result remove(const QString &root, const QString &id);
 // A successful restore returns the pre-restore safety snapshot.

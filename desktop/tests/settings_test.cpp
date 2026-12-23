@@ -119,12 +119,14 @@ class SettingsTest : public QObject {
         QCOMPARE(editor->viewport()->x(), EditorPreferences::sideMargin(editor->width(), 0));
         width->setCurrentText("740 px");
         auto *interval = dialog.findChild<QSpinBox *>("backup/hours");
-        auto *keep = dialog.findChild<QSpinBox *>("backup/keep");
+        auto *keep = dialog.findChild<QSpinBox *>("backup/keepDays");
         auto *push = dialog.findChild<QSpinBox *>("git/pushHours");
         auto *apply = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Apply);
         QVERIFY(extensions && interval && keep && push && apply);
         QVERIFY(extensions->isChecked());
         QCOMPARE(interval->minimum(), 1);
+        QCOMPARE(keep->value(), 2);
+        QCOMPARE(keep->minimum(), 1);
         QCOMPARE(push->minimum(), 1);
         interval->setValue(4);
         keep->setValue(6);
@@ -135,7 +137,7 @@ class SettingsTest : public QObject {
         QVERIFY(prefs.load(root.path()));
         QCOMPARE(prefs.value("editor/textWidth").toInt(), 740);
         QCOMPARE(prefs.value("backup/hours").toInt(), 4);
-        QCOMPARE(prefs.value("backup/keep").toInt(), 6);
+        QCOMPARE(prefs.value("backup/keepDays").toInt(), 6);
         QVERIFY(!prefs.value("showExtensions", true).toBool());
         extensions->click();
         width->setCurrentText("Full width");

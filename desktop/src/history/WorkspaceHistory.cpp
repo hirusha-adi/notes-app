@@ -15,15 +15,15 @@ QString commitMessage() {
 
 // All blocking operations for a window share one worker slot. No widgets or
 // live configuration are accessed by the worker.
-History::Outcome execute(History::Action action, const QString &root, const QString &argument, int keep,
-                         const std::function<bool()> &cancelled) {
+History::Outcome execute(History::Action action, const QString &root, const QString &argument,
+                         int keepDays, const std::function<bool()> &cancelled) {
     History::Outcome out;
     Backups::Result copy;
     if (action == History::ListBackups) {
         out.copies = Backups::list(root, &out.error);
     } else if (action == History::Backup || action == History::ScheduledBackup) {
         copy = Backups::create(
-            root, action == History::Backup ? Backups::Kind::Manual : Backups::Kind::Automatic, keep,
+            root, action == History::Backup ? Backups::Kind::Manual : Backups::Kind::Automatic, keepDays,
             cancelled);
         out.message = "Backup completed.";
     } else if (action == History::Verify) {
@@ -50,7 +50,7 @@ History::Outcome execute(History::Action action, const QString &root, const QStr
     } else if (action == History::Commit) {
         out.git = Git::commit(root, argument.isEmpty() ? commitMessage() : argument);
     } else if (action == History::RestoreCommit) {
-        copy = Backups::create(root, Backups::Kind::Safety, keep);
+        copy = Backups::create(root, Backups::Kind::Safety, keepDays);
         if (copy.error.isEmpty())
             out.git = Git::restore(root, argument);
     } else if (action == History::SetOrigin) {
@@ -215,9 +215,10 @@ void WorkspaceHistory::start(Action action, const QString &argument) {
     current = action;
     const auto arg =
         action == ScheduledPush ? QSettings().value(key + "approvedOrigin").toString() : argument;
-    const int keep = qBound(1, settings.value("backup/keep", 24).toInt(), 1000);
+    const int keepDays = qBound(1, settings.value("backup/keepDays", 2).toInt(), 3650);
     emit started(action);
-    watcher.setFuture(QtConcurrent::run([action, root = directory, arg, keep](QPromise<Outcome> &task) {
-        task.addResult(execute(action, root, arg, keep, [&task] { return task.isCanceled(); }));
-    }));
+    watcher.setFuture(
+        QtConcurrent::run([action, root = directory, arg, keepDays](QPromise<Outcome> &task) {
+            task.addResult(execute(action, root, arg, keepDays, [&task] { return task.isCanceled(); }));
+        }));
 }
