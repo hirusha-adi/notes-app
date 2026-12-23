@@ -13,4 +13,3 @@ This is your first note. Everything you write lives in **plain Markdown files** 
 Open [[Markdown guide]] for formatting examples. Use `Ctrl+O` to jump to another note, or `Ctrl+P` to find a command.
 
 > Click the folder name in the bottom left to open your own collection of notes.
-

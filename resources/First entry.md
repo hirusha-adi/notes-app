@@ -5,4 +5,3 @@
 - [ ] Write down one thing worth remembering.
 
 ## Ideas
-
