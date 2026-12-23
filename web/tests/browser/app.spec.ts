@@ -186,3 +186,32 @@ test('scheduled backup preferences, integrity check and safe restore', async ({p
   await expect(editor(page)).not.toContainText('Extra draft')
   expect(await read(join(workspace.web, 'Welcome.md'))).toBe('# Welcome\n\nTry test here.\n')
 })
+
+test('search jumps to a later section and edits preserve surrounding pages', async ({page, workspace}) => {
+  const path = join(workspace.web, 'Journal.md')
+  const row = 'x'.repeat(126) + '\r\n'
+  const prefix = row.repeat(4096) // 512 KiB, exactly one full section
+  const tail = row.repeat(256)
+  const source = prefix + 'Tomorrow\r\nCoffee ☕ at the Bridge\r\n' + tail
+  await writeFile(path, source)
+  await page.keyboard.press('F5')
+  await page.locator('[data-path="Journal.md"]').click()
+  await button(page, 'Markdown only').click()
+  await expect(button(page, 'Next section')).toBeEnabled()
+  const gutter = page.locator('.cm-activeLineGutter:visible')
+  await expect(gutter).toHaveText('1')
+  await button(page, 'Search workspace').click()
+  await page.getByLabel('Search Markdown').fill('Bridge')
+  await page.locator('.vresults mark').click()
+  await expect(gutter).toHaveText('4098')
+  await page.keyboard.press('Escape')
+  await page.keyboard.insertText('Library')
+  await page.keyboard.press('Control+s')
+  const edited = source.replace('Bridge', 'Library')
+  await expect.poll(async () => (await read(path)) === edited).toBe(true)
+  await page.keyboard.press('Control+Alt+ArrowLeft')
+  await expect(gutter).toHaveText('1')
+  await button(page, 'Next section').click()
+  await expect(gutter).toHaveText('4097')
+  await expect(editor(page)).toContainText('Coffee ☕ at the Library')
+})
