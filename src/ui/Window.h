@@ -27,7 +27,6 @@ class Window final : public QMainWindow {
 
   private:
     void layoutWindow();
-    QWidget *ribbon();
     QWidget *centerPane();
     QWidget *detailsPane();
     QWidget *emptyView();
@@ -89,7 +88,8 @@ class Window final : public QMainWindow {
     QTabBar *tabs;
     QLineEdit *findText;
     QListWidget *toc;
-    QToolButton *readButton, *markdownButton, *back, *forward, *modeButton;
+    QToolButton *liveButton, *sourceButton, *readButton, *markdownButton, *back, *forward, *modeButton;
+    QToolButton *saveIndicator;
     QLabel *breadcrumb, *stats, *state, *findStatus;
     QString root, settingsKey;
     QStringList history, access;

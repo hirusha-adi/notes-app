@@ -90,6 +90,7 @@ void Window::registerCommands() {
             active()->checkExternal();
     });
     command("Toggle full screen", "F11", [this] { isFullScreen() ? showNormal() : showFullScreen(); });
+    command("Appearance and color scheme", {}, [this] { showSettings(4); });
     command("Settings", "Ctrl+,", [this] { settings(); });
     command("Keyboard shortcuts", "F1", [this] { help(); });
     new QShortcut(QKeySequence("Ctrl+P"), this, [this] { choose(true); });
@@ -183,7 +184,7 @@ void Window::choose(bool actions) {
                 actions ? label + "       " + commands[i]->shortcut().toString(QKeySequence::NativeText)
                         : label;
             auto *item = new QListWidgetItem(
-                Ui::icon(actions ? "square-terminal" : "file-text", "#af9acf", 16), text, list);
+                Ui::icon(actions ? "square-terminal" : "file-text", "@accent", 16), text, list);
             item->setData(Qt::UserRole, i);
         }
         list->setCurrentRow(0);

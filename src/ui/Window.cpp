@@ -73,20 +73,22 @@ Window::Window(const QString &path, bool fresh) {
 }
 
 void Window::layoutWindow() {
-    auto *base = new QWidget;
-    auto *row = makeLayout<QHBoxLayout>(base);
-    row->addWidget(ribbon());
     splitter = new QSplitter;
     splitter->setHandleWidth(1);
     splitter->setChildrenCollapsible(false);
-    row->addWidget(splitter, 1);
     files = new Explorer;
     splitter->addWidget(files);
     splitter->addWidget(centerPane());
     splitter->addWidget(detailsPane());
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({238, 880, 232});
-    setCentralWidget(base);
+    splitter->setSizes({256, 880, 230});
+    setCentralWidget(splitter);
+    historyButton = files->findChild<QToolButton *>("historyButton");
+    connect(files, &Explorer::newWorkspaceRequested, this, &Window::newWorkspace);
+    connect(files, &Explorer::todayRequested, this, &Window::daily);
+    connect(files, &Explorer::historyRequested, this, [this] { showSettings(2); });
+    connect(files, &Explorer::gitRequested, this, [this] { showSettings(3); });
+    connect(files, &Explorer::appearanceRequested, this, [this] { showSettings(4); });
     connect(files, &Explorer::openRequested, this, &Window::openNote);
     connect(files, &Explorer::workspaceRequested, this, &Window::switchWorkspace);
     connect(files, &Explorer::settingsRequested, this, &Window::settings);
@@ -106,28 +108,6 @@ void Window::layoutWindow() {
     });
 }
 
-QWidget *Window::ribbon() {
-    auto *rail = new QFrame;
-    rail->setObjectName("ribbon");
-    rail->setFixedWidth(45);
-    auto *bar = makeLayout<QVBoxLayout>(rail, 6, 3);
-    bar->setAlignment(Qt::AlignHCenter);
-    tool(bar, "panel-left", "Toggle left sidebar  Ctrl+\\", [this] { toggleLeft(); }, 19);
-    bar->addSpacing(7);
-    tool(bar, "file-search", "Quick switcher  Ctrl+O", [this] { choose(false); }, 20);
-    tool(bar, "calendar-days", "Open today's note  Ctrl+Alt+D", [this] { daily(); }, 20);
-    tool(bar, "square-terminal", "Command palette  Ctrl+P", [this] { choose(true); }, 20);
-    tool(bar, "square-pen", "New note  Ctrl+N", [this] { newNote(); }, 20);
-    tool(bar, "folder-plus", "New workspace", [this] { newWorkspace(); }, 20);
-    tool(bar, "folder-open", "Open workspace  Ctrl+Shift+O", [this] { switchWorkspace(); }, 20);
-    historyButton = tool(bar, "history", "Backups and Git history", [this] { showSettings(2); }, 20);
-    bar->addStretch();
-    tool(
-        bar, "maximize-2", "Toggle full screen  F11",
-        [this] { isFullScreen() ? showNormal() : showFullScreen(); }, 19);
-    return rail;
-}
-
 QWidget *Window::centerPane() {
     auto *pane = new QFrame;
     pane->setMinimumWidth(295);
@@ -136,9 +116,12 @@ QWidget *Window::centerPane() {
     auto *strip = new QFrame;
     strip->setObjectName("strip");
     auto *tabsRow = makeLayout<QHBoxLayout>(strip, 0, 3);
-    tabsRow->setContentsMargins(5, 5, 7, 0);
-    strip->setFixedHeight(40);
+    tabsRow->setContentsMargins(8, 5, 9, 5);
+    strip->setFixedHeight(49);
+    tool(tabsRow, "panel-left", "Toggle left sidebar  Ctrl+\\", [this] { toggleLeft(); }, 17);
+    tabsRow->addSpacing(3);
     tabs = new QTabBar;
+    tabs->setIconSize({15, 15});
     tabs->setMovable(true);
     tabs->setExpanding(false);
     tabs->setDrawBase(false);
@@ -164,6 +147,8 @@ QWidget *Window::centerPane() {
     tabsRow->addWidget(tabs);
     tool(tabsRow, "plus", "New note  Ctrl+N", [this] { newNote(); });
     tabsRow->addStretch();
+    tool(tabsRow, "file-search", "Find a note  Ctrl+O", [this] { choose(false); }, 17);
+    tool(tabsRow, "square-terminal", "Command palette  Ctrl+P", [this] { choose(true); }, 17);
     tool(tabsRow, "chevron-down", "Open tabs", [this] {
         QMenu menu;
         for (int i = 0; i < tabs->count(); ++i) {
@@ -179,22 +164,41 @@ QWidget *Window::centerPane() {
     tool(tabsRow, "panel-right", "Toggle right sidebar  Ctrl+Shift+\\", [this] { toggleRight(); }, 19);
     col->addWidget(strip);
 
-    header = new QWidget;
+    header = new QFrame;
+    header->setObjectName("header");
+    header->setFixedHeight(47);
     auto *nav = makeLayout<QHBoxLayout>(header, 0, 1);
-    nav->setContentsMargins(9, 6, 10, 4);
+    nav->setContentsMargins(9, 5, 10, 5);
     back = tool(nav, "arrow-left", "Back  Alt+Left", [this] { historyStep(-1); }, 17);
     forward = tool(nav, "arrow-right", "Forward  Alt+Right", [this] { historyStep(1); }, 17);
     breadcrumb = new QLabel;
     breadcrumb->setTextFormat(Qt::PlainText);
     breadcrumb->setObjectName("path");
-    breadcrumb->setAlignment(Qt::AlignCenter);
+    nav->addSpacing(10);
+    breadcrumb->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     breadcrumb->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     nav->addWidget(breadcrumb, 1);
+    auto *views = new QFrame;
+    views->setObjectName("segments");
+    auto *options = makeLayout<QHBoxLayout>(views, 2, 1);
+    liveButton = tool(options, "pencil-line", "Live Preview", [this] { cycleMode(NotePane::Live); }, 16);
+    sourceButton = tool(
+        options, "file-text", "Source mode  Ctrl+Shift+E",
+        [this] {
+            cycleMode(active() && active()->mode() == NotePane::Source ? NotePane::Live
+                                                                       : NotePane::Source);
+        },
+        16);
     markdownButton =
-        tool(nav, "code-xml", "Markdown only  Ctrl+Shift+M", [this] { toggleMarkdownOnly(); });
+        tool(options, "code-xml", "Markdown only  Ctrl+Shift+M", [this] { toggleMarkdownOnly(); }, 16);
     markdownButton->setObjectName("markdownOnly");
-    markdownButton->setCheckable(true);
-    readButton = tool(nav, "book-open", "Toggle reading view  Ctrl+E", [this] { toggleReading(); });
+    readButton = tool(options, "book-open", "Reading view  Ctrl+E", [this] { toggleReading(); }, 16);
+    for (auto *b : {liveButton, sourceButton, markdownButton, readButton}) {
+        b->setFixedSize(34, 26);
+        b->setCheckable(true);
+    }
+    nav->addWidget(views);
+    nav->addSpacing(5);
     tool(nav, "ellipsis", "More options", [this] { actionsMenu(); });
     col->addWidget(header);
     col->addWidget(findBar());
@@ -204,15 +208,32 @@ QWidget *Window::centerPane() {
     documents->addWidget(empty);
     col->addWidget(documents, 1);
 
-    footer = new QWidget;
-    auto *bottom = makeLayout<QHBoxLayout>(footer);
-    bottom->addStretch();
-    auto *status = new QFrame;
-    status->setObjectName("status");
-    auto *bar = makeLayout<QHBoxLayout>(status, 0, 9);
-    bar->setContentsMargins(9, 0, 12, 0);
+    footer = new QFrame;
+    footer->setObjectName("status");
+    footer->setFixedHeight(32);
+    auto *bar = makeLayout<QHBoxLayout>(footer, 0, 6);
+    bar->setContentsMargins(9, 1, 8, 1);
+    saveIndicator = tool(
+        bar, "check", "Save now  Ctrl+S",
+        [this] {
+            if (active())
+                active()->flush();
+        },
+        14);
+    saveIndicator->setFixedSize(22, 22);
     state = new QLabel;
+    state->setTextFormat(Qt::PlainText);
     bar->addWidget(state);
+    bar->addStretch();
+    stats = new QLabel;
+    stats->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    stats->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    bar->addWidget(stats, 5);
+    bar->addSpacing(6);
+    auto *divider = new QFrame;
+    divider->setObjectName("separator");
+    divider->setFixedSize(1, 14);
+    bar->addWidget(divider);
     modeButton = tool(
         bar, "pencil-line", "Change view",
         [this] {
@@ -220,10 +241,15 @@ QWidget *Window::centerPane() {
             addViewOptions(menu);
             menu.exec(QCursor::pos());
         },
-        15);
-    stats = new QLabel;
-    bar->addWidget(stats);
-    bottom->addWidget(status);
+        14);
+    modeButton->setFixedHeight(24);
+    modeButton->setMinimumWidth(0);
+    modeButton->setMaximumWidth(QWIDGETSIZE_MAX);
+    modeButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    auto *focus = tool(
+        bar, "maximize-2", "Toggle full screen  F11",
+        [this] { isFullScreen() ? showNormal() : showFullScreen(); }, 14);
+    focus->setFixedSize(22, 22);
     col->addWidget(footer);
     return pane;
 }
@@ -291,12 +317,13 @@ QWidget *Window::findBar() {
 
 QWidget *Window::detailsPane() {
     details = new QFrame;
-    details->setMinimumWidth(165);
+    details->setObjectName("details");
+    details->setMinimumWidth(185);
     details->setMaximumWidth(490);
     auto *col = makeLayout<QVBoxLayout>(details);
     auto *top = new QFrame;
     top->setObjectName("nav");
-    top->setFixedHeight(40);
+    top->setFixedHeight(49);
     auto *row = makeLayout<QHBoxLayout>(top, 5, 3);
     auto *headings = tool(row, "list", "Outline", [this] {
         outline = true;
@@ -306,17 +333,25 @@ QWidget *Window::detailsPane() {
         outline = false;
         updateDetails();
     });
+    headings->setText("Outline");
+    links->setText("Links");
     auto *group = new QButtonGroup(this);
     for (auto *button : {headings, links}) {
+        button->setObjectName("viewTab");
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setMinimumWidth(0);
+        button->setMaximumWidth(QWIDGETSIZE_MAX);
+        button->setIconSize({16, 16});
+        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         group->addButton(button);
         button->setCheckable(true);
     }
     headings->setChecked(true);
-    row->addStretch();
     col->addWidget(top);
     toc = new QListWidget;
     toc->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    toc->setContentsMargins(6, 6, 6, 6);
+    col->setSpacing(8);
+    toc->setObjectName("outline");
     col->addWidget(toc);
     connect(toc, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
         if (!active() || !item->data(Qt::UserRole).isValid())
@@ -364,7 +399,7 @@ void Window::updateDetails() {
             while (matches.hasNext()) {
                 auto match = matches.next();
                 const auto value = match.captured(match.captured(1).isEmpty() ? 2 : 1);
-                auto *item = new QListWidgetItem(Ui::icon("link-2", "#aaa", 14), value, toc);
+                auto *item = new QListWidgetItem(Ui::icon("link-2", {}, 14), value, toc);
                 item->setData(Qt::UserRole, value);
             }
         }

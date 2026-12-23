@@ -37,7 +37,7 @@ int Window::indexOf(const QString &path) const {
 
 void Window::addTab(const QString &path) {
     QSignalBlocker block(tabs);
-    int index = tabs->addTab(Vault::title(path));
+    int index = tabs->addTab(Ui::icon("file-text", {}, 15), Vault::title(path));
     tabs->setTabData(index, path);
     tabs->setTabToolTip(index, Vault::relative(root, path));
     auto *x = Ui::button("x", "Close tab  Ctrl+W", 14);
@@ -290,8 +290,12 @@ void Window::closeEvent(QCloseEvent *event) {
 }
 
 void Window::updateStatus() {
-    if (active())
-        state->setText(active()->status());
+    if (!active())
+        return;
+    const QString message = active()->status();
+    state->setText(message.isEmpty() ? tr("Saved") : message);
+    saveIndicator->setIcon(message.isEmpty() ? Ui::icon("check", "@green", 14)
+                                             : Ui::icon("pencil-line", "@orange", 14));
 }
 
 void Window::updateHeader() {
@@ -304,20 +308,22 @@ void Window::updateHeader() {
         return;
     auto rel = Vault::relative(root, pane->path());
     breadcrumb->setToolTip(rel);
-    breadcrumb->setText(rel.left(rel.lastIndexOf('.')).replace("/", "   /   "));
+    breadcrumb->setText(vault + "   /   " + rel.left(rel.lastIndexOf('.')).replace("/", "   /   "));
     back->setEnabled(location > 0);
     forward->setEnabled(location + 1 < history.size());
     const bool reading = pane->mode() == NotePane::Read;
-    readButton->setIcon(Ui::icon(reading ? "pencil-line" : "book-open"));
+    liveButton->setChecked(pane->mode() == NotePane::Live);
+    sourceButton->setChecked(pane->mode() == NotePane::Source);
+    readButton->setChecked(reading);
     readButton->setToolTip(reading ? "Return to editing  Ctrl+E" : "Reading view  Ctrl+E");
     const bool markdownOnly = pane->mode() == NotePane::MarkdownOnly;
     markdownButton->setChecked(markdownOnly);
-    markdownButton->setIcon(Ui::icon("code-xml", markdownOnly ? "#c1a9ff" : "#bcbcbc"));
     markdownButton->setToolTip(markdownOnly ? "Return to Live Preview  Ctrl+Shift+M"
                                             : "Markdown only  Ctrl+Shift+M");
     for (const auto &option : viewOptions) {
         if (option.mode == pane->mode()) {
-            modeButton->setIcon(Ui::icon(option.icon, "#bcbcbc", 15));
+            modeButton->setIcon(Ui::icon(option.icon, {}, 14));
+            modeButton->setText(option.label);
             modeButton->setToolTip(option.label);
             break;
         }

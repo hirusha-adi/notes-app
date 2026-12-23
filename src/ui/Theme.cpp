@@ -7,8 +7,9 @@
 #include <QPainter>
 #include <QSvgRenderer>
 #ifdef Q_OS_WIN
-#include <dwmapi.h>
 #include <qt_windows.h>
+
+#include <dwmapi.h>
 #endif
 
 namespace {

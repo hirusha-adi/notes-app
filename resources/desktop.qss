@@ -83,3 +83,6 @@ QScrollBar::handle { background: @border@; border-radius: 4px; min-height: 24px;
 QScrollBar::handle:hover { background: @faint@; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QListWidget#outline { padding: 0 8px; }
+QToolButton#historyButton { font-size: 13px; font-weight: 500; }
+QTabBar QToolButton[accessibleName="Close tab"] { background: transparent; }
