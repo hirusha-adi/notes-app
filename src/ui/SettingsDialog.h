@@ -52,8 +52,8 @@ class SettingsDialog final : public QDialog {
     Window *window;
     History &timeline;
     QStackedWidget *pages;
-    QBoxLayout *footer;
-    QFrame *rail;
+    QBoxLayout *footer = nullptr;
+    QFrame *rail = nullptr;
     QButtonGroup *schemes;
     QString savedScheme;
     QDialogButtonBox *buttons;

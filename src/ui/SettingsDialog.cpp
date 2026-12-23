@@ -301,7 +301,6 @@ SettingsDialog::SettingsDialog(Window *owner, int page)
     : QDialog(owner), window(owner), timeline(owner->timeline) {
     setWindowTitle("Settings");
     setObjectName("workspaceSettings");
-    Ui::darkTitleBar(this);
     resize(QSize(848, 624).boundedTo(screen()->availableGeometry().size() - QSize(36, 48)));
     setMinimumSize(570, 390);
     refreshTheme();
@@ -386,12 +385,16 @@ SettingsDialog::SettingsDialog(Window *owner, int page)
     connect(&timeline, &History::started, this, [this] { updateActions(); });
     connect(&timeline, &History::finished, this, &SettingsDialog::complete);
     sections->setCurrentRow(page);
+    // Creating a native window on Windows can dispatch a synchronous resize.
+    Ui::darkTitleBar(this);
     if (!owner->config.error().isEmpty())
         showMessage(owner->config.error(), true);
 }
 
 void SettingsDialog::resizeEvent(QResizeEvent *event) {
     QDialog::resizeEvent(event);
+    if (!rail || !footer)
+        return;
     const bool compact = event->size().width() < 700;
     rail->setFixedWidth(compact ? 158 : 178);
     footer->setDirection(compact ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
