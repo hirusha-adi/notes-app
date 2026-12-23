@@ -1,3 +1,4 @@
+#include "Colors.h"
 #include "Explorer.h"
 #include "Theme.h"
 #include "Window.h"
@@ -18,7 +19,22 @@ int Window::defaultMode() const {
     return config.value("mode", QSettings().value("mode", 0)).toInt();
 }
 
+void Window::previewScheme(const QString &id) {
+    if (Ui::scheme() == id)
+        return;
+    Ui::applyTheme(id);
+    Ui::darkTitleBar(this);
+    for (auto *pane : std::as_const(opened))
+        pane->applyPreferences(config.values());
+    update();
+}
+
 void Window::applyPreferences() {
+    const auto id = config.value("appearance/scheme", "iris").toString();
+    if (Ui::scheme() != id) {
+        Ui::applyTheme(id);
+        Ui::darkTitleBar(this);
+    }
     // An arbitrary .md file can make its entire parent the workspace. Do
     // not schedule folder backups until it has workspace preferences.
     auto options = config.values();
@@ -122,7 +138,7 @@ void Window::updateHistoryButton() {
         if (!error.isEmpty())
             break;
     }
-    historyButton->setIcon(Ui::icon("history", error.isEmpty() ? "#bcbcbc" : "#ffaf7d"));
+    historyButton->setIcon(Ui::icon("history", error.isEmpty() ? "" : "@orange"));
     historyButton->setToolTip(error.isEmpty() ? "Backups and Git history"
                                               : "History needs attention\n" + error);
 }

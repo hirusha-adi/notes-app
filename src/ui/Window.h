@@ -43,6 +43,7 @@ class Window final : public QMainWindow {
     void initializeWorkspace();
     void configureHistory();
     void applyPreferences();
+    void previewScheme(const QString &id);
     void runScheduled();
     bool startHistory(WorkspaceHistory::Action action, const QString &argument = {});
     bool readyToSwitch();
