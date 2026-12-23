@@ -52,7 +52,9 @@ class NotePane final : public QWidget {
 
   private:
     bool find(const QString &term, bool backward = false, bool wrap = true);
-    void apply(const NoteFile &next);
+    void apply(const NoteFile &next, qint64 firstLine = 0);
+    void updateFirstLine();
+    void cancelLineCount();
     void updateNavigation();
     void schedule();
     void save();
@@ -68,6 +70,8 @@ class NotePane final : public QWidget {
     QSlider *position;
     QToolButton *prev, *next;
     QTimer debounce;
+    qint64 sectionLine = 0;
+    QFutureWatcher<qint64> *lineCounter = nullptr;
     QFutureWatcher<NoteFile> *searcher = nullptr;
     QFutureWatcher<NoteFile> *writer = nullptr;
     bool modified = false, loading = false, valid = false;

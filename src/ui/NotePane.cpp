@@ -87,6 +87,7 @@ NotePane::NotePane(QString workspace, QString path, QWidget *parent)
 }
 
 NotePane::~NotePane() {
+    cancelLineCount();
     if (searcher)
         searcher->cancel();
 }
@@ -127,22 +128,58 @@ bool NotePane::load(qint64 offset) {
     return true;
 }
 
-void NotePane::apply(const NoteFile &fresh) {
+void NotePane::apply(const NoteFile &fresh, qint64 firstLine) {
     cancelSearch();
     loading = true;
     file = fresh;
+    sectionLine = file.start ? firstLine : 1;
     Diagnostics::log("Loaded note", file.path, "offset", file.start, "bytes", file.end - file.start,
                      "total", file.size);
     edit->setPlainText(file.text);
     edit->setReadOnly(false);
     modified = false;
     valid = true;
+    updateFirstLine();
     loading = false;
     if (mode() == Read)
         read->render(root, file.path, file.text);
     updateNavigation();
     showError({});
     emit contentSettled();
+}
+
+void NotePane::cancelLineCount() {
+    if (!lineCounter)
+        return;
+    lineCounter->disconnect(this);
+    lineCounter->cancel();
+    lineCounter->deleteLater();
+    lineCounter = nullptr;
+}
+
+void NotePane::updateFirstLine() {
+    cancelLineCount();
+    if (!valid || mode() != MarkdownOnly)
+        return;
+    edit->setFirstLineNumber(sectionLine);
+    if (sectionLine || writer)
+        return;
+
+    // A jump into a later section has no known line offset. Keep the gutter
+    // blank while the worker reads the prefix of this exact file snapshot.
+    lineCounter = new QFutureWatcher<qint64>(this);
+    connect(lineCounter, &QFutureWatcherBase::finished, this, [this] {
+        const auto number = lineCounter->result();
+        lineCounter->deleteLater();
+        lineCounter = nullptr;
+        if (number && !file.changedOnDisk()) {
+            sectionLine = number;
+            edit->setFirstLineNumber(number);
+        }
+    });
+    lineCounter->setFuture(QtConcurrent::run([snapshot = file](QPromise<qint64> &result) {
+        result.addResult(snapshot.firstLineNumber([&result] { return result.isCanceled(); }));
+    }));
 }
 
 void NotePane::updateNavigation() {
@@ -183,6 +220,9 @@ void NotePane::checkExternal() {
 void NotePane::save() {
     if (writer || !modified || !failure.isEmpty() || !valid)
         return;
+    // A save replaces the file. Stop any outstanding read of the old
+    // snapshot, keeping known offsets since edits only affect this section.
+    cancelLineCount();
     written = revision;
     writer = new QFutureWatcher<NoteFile>(this);
     connect(writer, &QFutureWatcherBase::finished, this, &NotePane::saved);
@@ -198,11 +238,13 @@ void NotePane::saved() {
     writer = nullptr;
     if (!result.error.isEmpty()) {
         showError(result.error + tr("  Press Ctrl+S to resolve."));
+        updateFirstLine();
         return;
     }
     file = result;
     Diagnostics::log("Saved note", file.path, file.size, "bytes");
     updateNavigation();
+    updateFirstLine();
     modified = written != revision;
     if (modified && !debounce.isActive())
         debounce.start(300);
@@ -288,7 +330,13 @@ void NotePane::navigate(bool forward) {
         showError(target.error);
         return;
     }
-    apply(target);
+    // Count delimiters, not blocks. The last visual block can be empty
+    // after a newline or continue on another page for an extremely long line.
+    qint64 firstLine = 0;
+    if (mode() == MarkdownOnly && sectionLine)
+        firstLine =
+            forward ? sectionLine + file.text.count('\n') : sectionLine - target.text.count('\n');
+    apply(target, firstLine);
     focusText();
 }
 
@@ -319,6 +367,7 @@ void NotePane::setMode(Mode mode) {
         pages->setCurrentWidget(edit);
         read->clear();
     }
+    updateFirstLine();
     focusText();
     emit modeChanged();
 }
