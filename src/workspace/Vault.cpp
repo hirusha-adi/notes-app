@@ -1,0 +1,118 @@
+#include "Vault.h"
+#include <QDir>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QStandardPaths>
+
+namespace Vault {
+QString relative(const QString &root, const QString &path) { return QDir(root).relativeFilePath(path); }
+
+QString title(const QString &path) { return QFileInfo(path).completeBaseName(); }
+
+bool isMarkdown(const QString &path) {
+    const auto ext = QFileInfo(path).suffix().toLower();
+    return ext == "md" || ext == "markdown";
+}
+
+bool validName(const QString &name) {
+    static const QRegularExpression invalid(
+        R"([\\/:*?"<>|\x00-\x1f]|^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$))",
+        QRegularExpression::CaseInsensitiveOption);
+    return !name.isEmpty() && !name.startsWith('.') && !name.endsWith('.') &&
+           !invalid.match(name).hasMatch() && name.compare("_images", Qt::CaseInsensitive) != 0 &&
+           name.trimmed() == name && name.toUtf8().size() <= 250;
+}
+
+Index scan(const QString &root) {
+    Index index;
+    QStringList pending{""};
+    while (!pending.isEmpty()) {
+        const QString prefix = pending.takeLast();
+        QDir dir(QDir(root).filePath(prefix));
+        const auto entries =
+            dir.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoSymLinks | QDir::NoDotAndDotDot,
+                              QDir::Name | QDir::IgnoreCase);
+        for (const auto &entry : entries) {
+            const auto name = entry.fileName();
+            if (name.startsWith('.') || name.compare("_images", Qt::CaseInsensitive) == 0)
+                continue;
+            if (entry.isDir()) {
+                index.folders << prefix + name;
+                pending << prefix + name + '/';
+            } else if (isMarkdown(name)) {
+                index.notes << prefix + name;
+            }
+        }
+    }
+    return index;
+}
+
+// Only retain one bounded buffer per search. Recheck overlap to catch both
+// UTF-8 characters and complete matches split across a read boundary.
+void search(QPromise<Hit> &promise, const QString &root, const QStringList &notes, const QString &term) {
+    if (term.isEmpty())
+        return;
+    int count = 0;
+    for (const auto &path : notes) {
+        if (promise.isCanceled() || count >= 200)
+            return;
+        if (path.contains(term, Qt::CaseInsensitive)) {
+            promise.addResult(Hit{path, {}, 0});
+            ++count;
+        }
+    }
+    const auto overlap = qMax<qsizetype>(32, term.size() * 4 + 4);
+    for (const auto &path : notes) {
+        if (promise.isCanceled() || count >= 200)
+            return;
+        QFile file(QDir(root).filePath(path));
+        if (QFileInfo(file).isSymLink() || !file.open(QIODevice::ReadOnly))
+            continue;
+        QByteArray tail;
+        while (!file.atEnd() && !promise.isCanceled()) {
+            auto base = file.pos() - tail.size();
+            const auto bytes = file.read(128 * 1024);
+            if (bytes.isEmpty())
+                break;
+            const auto data = tail + bytes;
+            const QString chunk = QString::fromUtf8(data.constData(), data.size());
+            const auto pos = chunk.indexOf(term, 0, Qt::CaseInsensitive);
+            if (pos >= 0) {
+                const auto offset = base + chunk.left(pos).toUtf8().size();
+                const auto snippet = chunk.mid(qMax<qsizetype>(0, pos - 20), 85).simplified();
+                promise.addResult(Hit{path, snippet, offset});
+                ++count;
+                break;
+            }
+            const auto cut = qMax<qsizetype>(0, data.size() - overlap);
+            auto start = cut;
+            while (start > 0 && (data[start] & 0xc0) == 0x80)
+                --start;
+            tail = data.mid(start);
+        }
+    }
+}
+
+QString firstRunFolder() {
+    const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (documents.isEmpty())
+        return {};
+    QDir home(documents);
+    const auto root = home.filePath("Vesper Notes");
+    if (QFileInfo::exists(root))
+        return QFileInfo(root).isDir() ? root : QString();
+    if (!home.mkpath("Vesper Notes"))
+        return {};
+    for (const auto &name : {"Welcome", "Markdown guide", "Daily notes/First entry"}) {
+        QFile source(":/" + QString(name).section('/', -1) + ".md");
+        const auto target = QDir(root).filePath(QString(name) + ".md");
+        if (!source.open(QIODevice::ReadOnly))
+            continue;
+        QDir().mkpath(QFileInfo(target).absolutePath());
+        QFile out(target);
+        if (out.open(QIODevice::NewOnly | QIODevice::WriteOnly))
+            out.write(source.readAll());
+    }
+    return root;
+}
+} // namespace Vault

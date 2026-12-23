@@ -1,0 +1,23 @@
+#pragma once
+
+#include <QPromise>
+#include <QStringList>
+
+namespace Vault {
+struct Index {
+    QStringList folders;
+    QStringList notes;
+};
+struct Hit {
+    QString relative;
+    QString snippet;
+    qint64 offset = 0;
+};
+Index scan(const QString &root);
+void search(QPromise<Hit> &promise, const QString &root, const QStringList &notes, const QString &term);
+bool validName(const QString &name);
+bool isMarkdown(const QString &path);
+QString relative(const QString &root, const QString &path);
+QString title(const QString &path);
+QString firstRunFolder();
+} // namespace Vault
