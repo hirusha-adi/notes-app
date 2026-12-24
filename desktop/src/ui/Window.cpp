@@ -133,6 +133,7 @@ void Window::layoutWindow() {
     connect(files, &Explorer::gitRequested, this, [this] { showSettings(3); });
     connect(files, &Explorer::appearanceRequested, this, [this] { showSettings(4); });
     connect(files, &Explorer::openRequested, this, &Window::openNote);
+    connect(files, &Explorer::localHistoryRequested, this, &Window::showLocalHistory);
     connect(files, &Explorer::tagsRequested, this, &Window::editTags);
     connect(files, &Explorer::advancedRequested, this, [this] { search->open(true, false); });
     connect(files, &Explorer::workspaceRequested, this, &Window::switchWorkspace);

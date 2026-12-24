@@ -35,6 +35,7 @@ class Explorer : public QFrame {
     void createRequested(QString selection, bool subfolder);
     void renameRequested(QString path);
     void terminalRequested(QString directory);
+    void localHistoryRequested(QString path);
     void tagsRequested(QString path);
     void advancedRequested();
     void trashRequested(QString path);

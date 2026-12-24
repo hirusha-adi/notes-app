@@ -58,6 +58,7 @@ class Window final : public QMainWindow {
     void toggleReading();
     void toggleMarkdownOnly();
     void showFind();
+    void showLocalHistory(const QString &path);
     void editTags(const QString &path);
     void updateDetails();
     void updateHeader();

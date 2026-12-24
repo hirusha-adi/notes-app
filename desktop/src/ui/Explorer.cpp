@@ -496,6 +496,9 @@ void Explorer::contextMenu(QPoint pos) {
     if (item) {
         menu.addSeparator();
         if (!dir)
+            menu.addAction(Ui::icon("history"), "Local history…", this,
+                           [this, path] { emit localHistoryRequested(path); });
+        if (!dir)
             menu.addAction(Ui::icon("tag"), "Edit tags…", this,
                            [this, path] { emit tagsRequested(path); });
         if (!dir)
