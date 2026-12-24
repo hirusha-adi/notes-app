@@ -22,6 +22,9 @@ let browser
 try {
   const dir = join(temp,'data'), env = join(temp,'login'), caddy = join(temp,'Caddyfile')
   mkdirSync(dir,{mode:0o700})
+  const gh = join(temp,'gh')
+  mkdirSync(gh,{mode:0o700})
+  writeFileSync(join(gh,'marker'),'synthetic test file')
   const docs = readFileSync(new URL('../../README.md',import.meta.url),'utf8')
   const example = docs.split('```caddy\n')[1].split('```')[0]
   assert.match(example, /^notes\.example\.org \{/)
@@ -47,7 +50,7 @@ try {
     '--network-alias','hirusha-notes-app','--user',rootless ? '0:0' : '1000:1000',
     '--memory=512m','--init','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges=true',
     '--tmpfs','/tmp:rw,nosuid,nodev,noexec,mode=1777,size=128m',
-    '-v',dir+':/data','-v',env+':/run/secrets/vesper_login:ro',
+    '-v',dir+':/data','-v',gh+':/run/gh:ro','-v',env+':/run/secrets/vesper_login:ro',
     '--add-host','discord.com:127.0.0.1','-v',stub+':/fixture.mjs:ro','vesper-web:local',
     'node','--import=file:///fixture.mjs','web/server/index.mjs')
   cleanup.push(() => docker('rm','--force',service))
@@ -60,7 +63,11 @@ try {
   // The private CA exists only for the lifetime of this test.
   const context = await browser.newContext({ignoreHTTPSErrors:true, viewport:{width:390,height:700}})
   context.setDefaultTimeout(10000)
-  context.on('requestfailed', r => console.log(new URL(r.url()).pathname, r.failure().errorText))
+  context.on('requestfailed', r => {
+    const path = new URL(r.url()).pathname, failure = r.failure().errorText
+    // Cross-tab sign-out aborts the long-lived response by design.
+    if (path !== '/api/terminal/open' || failure !== 'net::ERR_ABORTED') console.log(path, failure)
+  })
   const page = await context.newPage()
   const result = await page.goto(origin)
   assert.ok(result.ok())
@@ -84,13 +91,44 @@ try {
   await other.setViewportSize({width:1400,height:840})
   await other.goto(origin)
   await other.locator('.cm-content:visible').waitFor()
+  await other.locator('[data-path="Welcome.md"]').click({button:'right'})
+  const opened = context.waitForEvent('page')
+  await other.getByRole('button',{name:'Open in terminal',exact:true}).click()
+  const shell = await opened
+  await shell.setViewportSize({width:1100,height:620})
+  await shell.locator('#password').fill(pass)
+  const connected = shell.waitForResponse('**/api/terminal/open')
+  await shell.locator('#submit').click()
+  assert.equal((await connected).status(),200)
+  const output = shell.locator('.xterm-rows > div')
+  await shell.locator('.xterm-helper-textarea').focus()
+  async function command(text, line) {
+    await shell.keyboard.insertText(text)
+    await shell.keyboard.press('Enter')
+    await expect.poll(async () => (await output.allTextContents()).map(row => row.trim())).toContain(line)
+  }
+  await command('pwd','/data/Vesper Notes')
+  await command('ls Welcome.md','Welcome.md')
+  await command('sleep 60 & echo running','running')
+  const processes = () => docker('top',service,'-eo','pid,comm').split('\n').map(line => line.trim().split(/\s+/)[1])
+  await expect.poll(processes).toEqual(expect.arrayContaining(['vesper-terminal','sleep']))
+  // Only disposable files are mounted. Check read permission with redirection
+  // so a failed sandbox never dumps even fixture credentials into test logs.
+  for (const path of ['/run/secrets/vesper_login','/run/gh/marker','/tmp/fixture-code'])
+    await command('if true < '+path+'; then echo UNEXPECTED; else echo blocked-'+path+'; fi','blocked-'+path)
+  console.log('Container PTY, initial folder, file access and denial of all three private mounts OK')
+  await other.bringToFront()
   await other.getByRole('button',{name:'Vesper Notes',exact:true}).click()
   await other.getByRole('button',{name:'Sign out',exact:true}).click()
   await page.locator('#login').waitFor()
   await other.locator('#username').waitFor()
   assert.equal((await context.cookies()).length,0)
   await expect(page.locator('.cm-content')).toHaveCount(0)
-  console.log('HTTPS reload, cross-tab lock, editor disposal and cookie removal OK')
+  await expect(shell.locator('#title')).toHaveText('Terminal closed')
+  await expect(shell.locator('.xterm')).toHaveCount(0)
+  await expect.poll(processes).not.toContain('vesper-terminal')
+  await expect.poll(processes).not.toContain('sleep')
+  console.log('HTTPS reload, cross-tab lock, cookie removal and shell process cleanup OK')
 } finally {
   try { await browser?.close() } finally {
     for (const remove of cleanup.reverse()) {
