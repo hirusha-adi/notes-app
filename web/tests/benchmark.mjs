@@ -62,7 +62,11 @@ try {
   await page.keyboard.press('Control+s')
   await save
   if((await stat(note)).size!==size+100) throw Error('Unexpected number of saved bytes')
-  console.log('Ctrl+S through atomic save response (ms)',Math.round(performance.now()-beforeSave))
+  console.log('Ctrl+S including local history and atomic save (ms)',Math.round(performance.now()-beforeSave))
+  const history = await store.dispatch('localHistory',{workspace:'Field notes',path:'Welcome.md'})
+  if(history.versions.length!==1 || history.versions[0].bytes!==size)
+    throw Error('Missing full-note checkpoint')
+  if(execFileSync('git',['ls-files'],{cwd:root}).length) throw Error('Unexpected staging during save')
   const navigate = page.waitForResponse(r=>r.url().endsWith('/api/read') && r.ok() && r.request().postDataJSON().direction===1)
   const beforeJump = performance.now()
   await page.keyboard.press('Control+Alt+ArrowRight')

@@ -133,11 +133,16 @@ with tempfile.TemporaryDirectory() as temp:
         sign_in(password)
         workspace = request('workspaces')[0]
         request('action', 400, workspace=workspace, action='setOrigin', argument='https://github.com/example/other')
-        assert request('open', name=workspace)['hostDirectory'] == str(data / workspace)
+        opened = request('open', name=workspace)
+        assert opened['hostDirectory'] == str(data / workspace)
+        assert not opened['settings']['git/autoCommit'] and not opened['settings']['git/pushEnabled']
         note = dict(workspace=workspace, path='Test.md')
         request('create', **note)
         rev = request('read', **note)['revision']
-        request('save', **note, text='From Docker', revision=rev)
+        rev = request('save', **note, text='First draft', revision=rev)['revision']
+        request('save', **note, text='From Docker', revision=rev, checkpoint=True)
+        version = request('localHistory', **note)['versions'][0]['id']
+        assert not request('history', workspace=workspace)['commits']
         png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
         headers = {'Origin': ORIGIN, 'Cookie': cookie, 'X-Vesper': token, 'Content-Type': 'application/octet-stream'}
         endpoint = url + '/api/image?'
@@ -160,7 +165,10 @@ with tempfile.TemporaryDirectory() as temp:
         request('login', 401, username='demo', password=password)
         sign_in(replacement)
         assert request('read', **note)['text'] == 'From Docker'
-        assert request('history', workspace=workspace)['copies']
+        assert request('localPreview', **note, id=version)['text'] == 'First draft'
+        history = request('history', workspace=workspace)
+        assert history['copies'] and len(history['commits']) == 1
+        print('Per-file history survived container recreation and Git remained manual')
         print('Credential rotation, Discord verification, repository policy, session invalidation and persistent data OK')
     except Exception:
         print(compose('logs', '--tail', '30', SERVICE))
