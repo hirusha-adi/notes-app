@@ -42,6 +42,7 @@ class WorkspaceHistory final : public QObject {
     bool managed() const;
     bool needsReview() const { return reviewChanges; }
     bool automaticCommitsEnabled() const;
+    void approveCommits(bool enabled);
     bool pushApproved(const QString &origin) const;
     void approvePush(const QString &origin);
     QDateTime lastPush() const;
@@ -67,5 +68,5 @@ class WorkspaceHistory final : public QObject {
     QVariantMap settings;
     Action current = Idle;
     QFutureWatcher<Outcome> watcher;
-    QDateTime retryBackup, retryPush, nextCommit;
+    QDateTime retryBackup, retryPush, retryCommit;
 };

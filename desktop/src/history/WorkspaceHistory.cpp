@@ -7,7 +7,11 @@
 
 namespace {
 using History = WorkspaceHistory;
-QString stamp(History::Action action) { return action == History::ScheduledBackup ? "backup" : "push"; }
+QString stamp(History::Action action) {
+    if (action == History::ScheduledBackup)
+        return "backup";
+    return action == History::AutoCommit ? "commit" : "push";
+}
 
 QString commitMessage() {
     return "Workspace update " + QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
@@ -104,11 +108,15 @@ WorkspaceHistory::WorkspaceHistory(QObject *parent) : QObject(parent) {
             local.setValue(key + "commitError", outcome.error);
         }
         if ((action == Initialize || action == Commit || action == AutoCommit ||
-             action == RestoreCommit || action == Push) &&
+             action == RestoreCommit || action == Push || action == ScheduledPush) &&
             outcome.error.isEmpty()) {
-            // A successful workspace operation enables periodic checks. Merely
-            // browsing a clone must never stage changes made by other tools.
             reviewChanges = false;
+            // A push includes the commit step. Don't rescan this workspace
+            // immediately when both schedules are due together.
+            if (action != Initialize) {
+                local.setValue(key + "commitAt", now);
+                retryCommit = {};
+            }
             local.setValue(key + "managed", true);
             local.remove(key + "commitError");
         }
@@ -128,10 +136,10 @@ WorkspaceHistory::WorkspaceHistory(QObject *parent) : QObject(parent) {
                 retry = {};
             }
         }
-        if (action == Commit || action == AutoCommit || action == Initialize) {
-            nextCommit = now.addSecs(60);
-            if (!outcome.error.isEmpty())
-                local.setValue(key + "commitError", outcome.error);
+        if ((action == Commit || action == AutoCommit || action == Initialize) &&
+            !outcome.error.isEmpty()) {
+            local.setValue(key + "commitError", outcome.error);
+            retryCommit = now.addSecs(300);
         }
         Diagnostics::log("Workspace history finished", action,
                          outcome.error.isEmpty() ? "ok" : "failed");
@@ -154,8 +162,7 @@ void WorkspaceHistory::configure(const QString &root, const QVariantMap &options
               "/";
         recognized = reviewChanges = false;
         const auto now = QDateTime::currentDateTimeUtc();
-        nextCommit = now.addSecs(60);
-        retryBackup = retryPush = {};
+        retryBackup = retryPush = retryCommit = {};
         QSettings local;
         if (!local.contains(key + "backupAt"))
             local.setValue(key + "backupAt", now);
@@ -171,7 +178,16 @@ bool WorkspaceHistory::managed() const {
 }
 
 bool WorkspaceHistory::automaticCommitsEnabled() const {
-    return !reviewChanges && settings.value("git/autoCommit", true).toBool() && managed();
+    return !reviewChanges && next(AutoCommit).isValid();
+}
+
+void WorkspaceHistory::approveCommits(bool enabled) {
+    QSettings local;
+    if (enabled)
+        local.setValue(key + "commitApprovedAt", QDateTime::currentDateTimeUtc());
+    else
+        local.remove(key + "commitApprovedAt");
+    retryCommit = {};
 }
 
 bool WorkspaceHistory::pushApproved(const QString &origin) const {
@@ -191,44 +207,60 @@ QDateTime WorkspaceHistory::lastPush() const {
 }
 
 QDateTime WorkspaceHistory::next(Action action) const {
-    const bool backup = action == ScheduledBackup;
-    if (!settings.value(backup ? "backup/enabled" : "git/pushEnabled", backup).toBool())
-        return {};
     QSettings local;
-    if (!backup && (!managed() || local.value(key + "approvedOrigin").toString().isEmpty()))
+    auto last = local.value(key + stamp(action) + "At").toDateTime();
+    int hours;
+    if (action == ScheduledBackup) {
+        if (!settings.value("backup/enabled", true).toBool())
+            return {};
+        hours = settings.value("backup/hours", 1).toInt();
+    } else if (action == ScheduledPush) {
+        if (!settings.value("git/pushEnabled").toBool() || !managed() ||
+            local.value(key + "approvedOrigin").toString().isEmpty())
+            return {};
+        hours = settings.value("git/pushHours", 1).toInt();
+    } else if (action == AutoCommit) {
+        // Older versions wrote autoCommit=true by default. Even a complete
+        // schedule pulled from another device needs explicit local approval.
+        const auto enabled = local.value(key + "commitApprovedAt").toDateTime();
+        hours = settings.value("git/commitHours").toInt();
+        if (!settings.value("git/autoCommit").toBool() || !enabled.isValid() || hours < 1 ||
+            !managed())
+            return {};
+        if (!last.isValid() || last < enabled)
+            last = enabled;
+    } else {
         return {};
-    const int hours =
-        qBound(1, settings.value(backup ? "backup/hours" : "git/pushHours", 1).toInt(), 8760);
-    const auto last = local.value(key + stamp(action) + "At").toDateTime();
-    return last.addSecs(hours * 3600);
+    }
+    return last.addSecs(qBound(1, hours, 8760) * 3600);
 }
 
 QString WorkspaceHistory::lastError(Action action) const {
-    if (action == AutoCommit && reviewChanges && settings.value("git/autoCommit", true).toBool())
-        return "Automatic commits paused. Review existing changes and choose Commit changes to resume.";
-    const auto name = action == AutoCommit ? QString("commit") : stamp(action);
-    return QSettings().value(key + name + "Error").toString();
+    if (action == AutoCommit && reviewChanges && next(action).isValid())
+        return "Scheduled commits paused. Review existing changes and choose Commit changes or Push.";
+    return QSettings().value(key + stamp(action) + "Error").toString();
 }
 
 WorkspaceHistory::Action WorkspaceHistory::due(QDateTime now) const {
     if (busy() || directory.isEmpty())
         return Idle;
-    for (auto action : {ScheduledBackup, ScheduledPush}) {
-        const auto time = next(action);
-        const auto retry = action == ScheduledBackup ? retryBackup : retryPush;
-        if (action == ScheduledPush && reviewChanges)
+    for (auto action : {ScheduledBackup, ScheduledPush, AutoCommit}) {
+        if (action != ScheduledBackup && reviewChanges)
             continue;
+        const auto time = next(action);
+        const auto retry = action == ScheduledBackup ? retryBackup
+                           : action == ScheduledPush ? retryPush
+                                                     : retryCommit;
         if (time.isValid() && time <= now && (!retry.isValid() || retry <= now))
             return action;
     }
-    if (nextCommit <= now && automaticCommitsEnabled() && QSettings().value(key + "managed").toBool())
-        return AutoCommit;
     return Idle;
 }
 
 void WorkspaceHistory::start(Action action, const QString &argument) {
     if (busy() || directory.isEmpty() || action == Idle ||
-        (reviewChanges && (action == AutoCommit || action == ScheduledPush)))
+        (action == AutoCommit && !automaticCommitsEnabled()) ||
+        (action == ScheduledPush && (reviewChanges || !next(action).isValid())))
         return;
     current = action;
     auto arg = argument;
