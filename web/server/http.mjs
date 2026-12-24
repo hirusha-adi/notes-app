@@ -64,7 +64,7 @@ async function asset(req, res, pathname) {
 }
 
 export function server(workspaces, options) {
-  const sessions = new Sessions(options)
+  const sessions = new Sessions(options, workspaces.private)
   return createServer({ requestTimeout: 90000, headersTimeout: 15000 }, async (req,res) => {
     try {
       for (const [key,value] of Object.entries(headers)) res.setHeader(key,value)
@@ -72,6 +72,8 @@ export function server(workspaces, options) {
       if (url.pathname === '/healthz') return send(res,200,{ok:true})
       if (!url.pathname.startsWith('/api/')) return await asset(req,res,url.pathname)
       sessions.sameOrigin(req)
+      if (req.method === 'GET' && url.pathname === '/api/auth-options')
+        return send(res,200,{ totp: !!sessions.authenticator })
       const image = url.pathname === '/api/image'
       if (req.method === 'GET' && url.pathname === '/api/backup') {
         sessions.require(req,res,'backupDownload')
@@ -88,10 +90,12 @@ export function server(workspaces, options) {
       expect(download || (req.method === 'POST' && op !== 'getImage' && op !== 'backupDownload'), 'Unsupported operation.',405)
       if (op === 'login') return send(res,200,await sessions.login(req,res,await read(req,8192)))
       const session = sessions.require(req,res,op)
-      if (op === 'session' || op === 'logout') return send(res,200,session)
+      if (op === 'session' || op === 'activity' || op === 'logout') return send(res,200,session)
       const body = image ? Object.fromEntries(url.searchParams) :
         await read(req,op === 'save' ? 50 * 1024 * 1024 : 1024 * 1024)
       const upload = image && !download ? await read(req,32 * 1024 * 1024,true) : undefined
+      // A long upload may have outlived the session or a concurrent sign-out.
+      if (!download) sessions.require(req,res,op)
       const result = await workspaces.dispatch(op,body,upload)
       if (download) {
         res.writeHead(200,{ 'Content-Type':result.type, 'Content-Length':result.bytes.length })
