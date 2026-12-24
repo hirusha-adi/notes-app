@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#191919">
+  <title>Terminal · Vesper</title>
+  <link rel="icon" href="/vesper.svg">
+  <link rel="preload" href="/fonts/Inter.ttf" as="font" type="font/ttf" crossorigin>
+</head>
+<body data-private>
+  <main id="gate">
+    <section class="card" aria-labelledby="title">
+      <div class="brand"><img src="/vesper.svg" width="42" height="42" alt="">Vesper<span>Terminal</span></div>
+      <h1 id="title">Confirm your password</h1>
+      <p id="description">Enter your Vesper password to open a shell inside the notes container.</p>
+      <form id="credentials" method="post">
+        <code id="folder" dir="ltr"></code>
+        <label for="password">Password</label>
+        <input type="password" name="password" id="password" required maxlength="1024" autocomplete="current-password" aria-describedby="notice">
+        <p id="notice" role="alert"></p>
+        <button id="submit" disabled>Open terminal</button>
+      </form>
+      <a href="/" id="return" hidden>Return to notes</a>
+    </section>
+  </main>
+  <section id="shell" aria-label="Container terminal" hidden>
+    <header>
+      <img src="/vesper.svg" alt="Vesper" width="29" height="29">
+      <strong>Terminal</strong>
+      <code id="location" dir="ltr"></code>
+      <span class="live">Connected</span>
+      <button id="disconnect" type="button">Disconnect</button>
+    </header>
+    <div id="terminal"></div>
+  </section>
+  <script type="module" src="/client/terminal.ts"></script>
+</body>
+</html>
