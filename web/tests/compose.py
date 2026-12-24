@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 SERVICE = 'hirusha-notes-app'
 ORIGIN = 'https://notes.example.org'
+WEBHOOK = 'https://discord.com/api/webhooks/123456789012345678/' + 'a' * 68
 
 options = subprocess.check_output(['docker', 'info', '--format', '{{json .SecurityOptions}}'], text=True)
 rootless = 'name=rootless' in (json.loads(options) or [])
@@ -37,7 +38,17 @@ with tempfile.TemporaryDirectory() as temp:
     # service. Only the fixture publishes a random host port on loopback.
     override = root / 'test.json'
     override.write_text(json.dumps({
-        'services': {SERVICE: {'ports': ['127.0.0.1:0:8080']}},
+        'services': {SERVICE: {
+            'ports': ['127.0.0.1:0:8080'],
+            # Intercept webhook delivery inside the fixture process. Keep the
+            # destination on loopback even if interception stops working.
+            'extra_hosts': {'discord.com': '127.0.0.1'},
+            'command': ['node', '--import=file:///fixture.mjs', 'web/server/index.mjs'],
+            'volumes': [{
+                'type': 'bind', 'source': str(checkout / 'web/tests/discord-stub.mjs'),
+                'target': '/fixture.mjs', 'read_only': True, 'bind': {'create_host_path': False}
+            }]
+        }},
         'networks': {'intranet_1': {'external': False, 'name': network}}
     }))
 
@@ -54,6 +65,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert service['user'] == user
     assert set(service['security_opt']) & {'no-new-privileges:true', 'no-new-privileges=true'}
     assert 'ALL' in service['cap_drop'] and service['read_only']
+    assert '/fixture.mjs' not in json.dumps(service)
     assert not service.get('ports') and list(map(str, service['expose'])) == ['8080']
     assert set(service['networks']) == {'intranet_1'} and base['networks']['intranet_1']['external']
     fixture = json.loads(compose('config', '--format', 'json'))['networks']['intranet_1']
@@ -66,10 +78,9 @@ with tempfile.TemporaryDirectory() as temp:
     launch_env = dict(env, COMPOSE_PROJECT_NAME=project, COMPOSE_FILE='compose.yaml:test.json')
     del launch_env['NOTES_CONTAINER_USER']
 
-    def launch(password, with_otp=False):
-        secret = 'A' * 32 if with_otp else ''  # Dummy fixture only
+    def launch(password):
         config.write_text(f"NOTES_USERNAME=demo\nNOTES_PASSWORD='{password}'\n"
-                          f"NOTES_TOTP_SECRET={secret}\nNOTES_GITHUB_REPOSITORIES=example/notes\n"
+                          f"NOTES_DISCORD_WEBHOOK_URL={WEBHOOK}\nNOTES_GITHUB_REPOSITORIES=example/notes\n"
                           f"NOTES_PUBLIC_ORIGIN={ORIGIN}\nNOTES_COOKIE_SECURE=true\n")
         config.chmod(0o600)
         subprocess.run(['sh', './deploy.sh', '--no-build'], cwd=root, env=launch_env, check=True)
@@ -89,6 +100,9 @@ with tempfile.TemporaryDirectory() as temp:
                 result = json.load(response)
                 assert response.status == status
                 if op == 'login':
+                    assert 'Set-Cookie' not in response.headers and 'token' not in result
+                    assert result['challenge'] and result['expiresInMs'] > 0
+                if op == 'verify':
                     cookie, *attributes = response.headers['Set-Cookie'].split('; ')
                     assert cookie.startswith('__Host-vesper=')
                     assert {'Secure', 'HttpOnly', 'Path=/', 'SameSite=Strict'} <= set(attributes)
@@ -96,6 +110,13 @@ with tempfile.TemporaryDirectory() as temp:
                 return result
         except urllib.error.HTTPError as error:
             assert error.code == status, (op, error.code, error.read())
+
+    def sign_in(password):
+        challenge = request('login', 202, username='demo', password=password)['challenge']
+        request('workspaces', 401)
+        code = compose('exec', '-T', SERVICE, 'cat', '/tmp/fixture-code')
+        request('verify', challenge=challenge, code=code)
+        request('verify', 401, challenge=challenge, code=code)
 
     try:
         password = 'fixture $ # ' + secrets.token_hex(10)
@@ -109,7 +130,7 @@ with tempfile.TemporaryDirectory() as temp:
                 f"fetch('http://{SERVICE}:8080/healthz').then(r=>process.exit(r.ok?0:1))")
         assert 'Sign in' in urllib.request.urlopen(url).read().decode()
         request('workspaces', 401)
-        request('login', username='demo', password=password)
+        sign_in(password)
         workspace = request('workspaces')[0]
         request('action', 400, workspace=workspace, action='setOrigin', argument='https://github.com/example/other')
         assert request('open', name=workspace)['hostDirectory'] == str(data / workspace)
@@ -134,17 +155,13 @@ with tempfile.TemporaryDirectory() as temp:
         assert (data / workspace / '.git').is_dir()
         print(f'Container {user}, host UID {os.getuid()}, mounted checkout, image, commit and backup OK')
         replacement = 'rotated fixture ' + secrets.token_hex(10)
-        url = launch(replacement, with_otp=True)
+        url = launch(replacement)
         request('workspaces', 401)
         request('login', 401, username='demo', password=password)
-        request('login', 401, username='demo', password=replacement)
-        code = compose('exec', '-T', '-w', '/opt/vesper/web', SERVICE, 'node', '--input-type=module', '-e',
-                       "import { TOTP } from 'otpauth'; console.log(new TOTP({secret:'A'.repeat(32)}).generate())")
-        request('login', username='demo', password=replacement, otp=code)
-        request('login', 401, username='demo', password=replacement, otp=code)
+        sign_in(replacement)
         assert request('read', **note)['text'] == 'From Docker'
         assert request('history', workspace=workspace)['copies']
-        print('Credential rotation, TOTP enforcement, repository policy, session invalidation and persistent data OK')
+        print('Credential rotation, Discord verification, repository policy, session invalidation and persistent data OK')
     except Exception:
         print(compose('logs', '--tail', '30', SERVICE))
         raise
