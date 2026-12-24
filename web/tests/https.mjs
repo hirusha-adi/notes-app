@@ -16,6 +16,10 @@ if (!rootless && process.getuid() !== 1000)
 const temp = mkdtempSync(join(tmpdir(),'vesper-https-'))
 const network = 'vesper-https-' + randomBytes(6).toString('hex')
 const proxy = network + '-caddy', service = network + '-app'
+// An explicit subnet lets the test reuse Caddy's original IP for a different
+// container and assign its alias to a new IP without relying on allocation order.
+const prefix = '10.' + randomBytes(2).join('.') + '.'
+const oldIP = prefix + '2', newIP = prefix + '4'
 const cleanup = []
 let browser
 
@@ -30,24 +34,23 @@ try {
   assert.match(example, /^notes\.example\.org \{/)
   writeFileSync(caddy, '{\n  auto_https disable_redirects\n  admin off\n}\n' +
     example.replace('notes.example.org {','https://localhost:8443 {\n    tls internal'))
-  docker('network','create',network)
+  docker('network','create','--subnet',prefix+'0/29',network)
   cleanup.push(() => docker('network','rm',network))
   docker('run','--rm','--detach','--name',proxy,'--network',network,'--memory=144m',
+    '--network-alias','caddy','--ip',oldIP,
     '-p','127.0.0.1:0:8443','-v',caddy+':/etc/caddy/Caddyfile:ro','caddy:2-alpine')
   cleanup.push(() => docker('rm','--force',proxy))
 
-  const ip = docker('inspect','--format','{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',proxy)
-  assert.ok(ip)
   const port = docker('port',proxy,'8443/tcp').split(':')[1]
   const origin = 'https://localhost:' + port
   const pass = randomBytes(30).toString('hex')
   const stub = fileURLToPath(new URL('./discord-stub.mjs', import.meta.url))
   const webhook = 'https://discord.com/api/webhooks/123456789012345678/' + 'a'.repeat(68)
   writeFileSync(env, ['NOTES_USERNAME=qa','NOTES_PASSWORD='+pass,'NOTES_DISCORD_WEBHOOK_URL='+webhook,
-    'NOTES_PUBLIC_ORIGIN='+origin,'NOTES_TRUSTED_PROXIES='+ip,'NOTES_IDLE_MINUTES=2',
+    'NOTES_PUBLIC_ORIGIN='+origin,'NOTES_TRUSTED_PROXIES=docker:caddy','NOTES_IDLE_MINUTES=2',
     'NOTES_GITHUB_REPOSITORIES=example/notes'].join('\n')+'\n',{mode:0o600})
   docker('run','--rm','--detach','--pull=never','--name',service,'--network',network,
-    '--network-alias','hirusha-notes-app','--user',rootless ? '0:0' : '1000:1000',
+    '--network-alias','hirusha-notes-app','--ip',prefix+'3','--user',rootless ? '0:0' : '1000:1000',
     '--memory=512m','--init','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges=true',
     '--tmpfs','/tmp:rw,nosuid,nodev,noexec,mode=1777,size=128m',
     '-v',dir+':/data','-v',gh+':/run/gh:ro','-v',env+':/run/secrets/vesper_login:ro',
@@ -129,6 +132,25 @@ try {
   await expect.poll(processes).not.toContain('vesper-terminal')
   await expect.poll(processes).not.toContain('sleep')
   console.log('HTTPS reload, cross-tab lock, cookie removal and shell process cleanup OK')
+
+  await context.close()
+  docker('network','disconnect',network,proxy)
+  // Only the alias moves. Leave the app running and use the existing image
+  // for two disposable, unprivileged peers with no mounts or credentials.
+  const replacement = network + '-replacement'
+  const peer = ['run','--rm','--pull=never','--network',network,'--no-healthcheck',
+    '--read-only','--cap-drop=ALL','--memory=96m']
+  docker(...peer,'--detach','--name',replacement,'--ip',newIP,'--network-alias','caddy',
+    'vesper-web:local','sleep','60')
+  cleanup.push(() => docker('rm','--force',replacement))
+  const probe = ['node','--input-type=module','-e',`
+    const response = await fetch('http://hirusha-notes-app:8080/api/auth-options',
+      {signal:AbortSignal.timeout(5000),redirect:'error'})
+    console.log(response.status)
+  `]
+  assert.equal(docker(...peer,'--ip',oldIP,'vesper-web:local',...probe),'403')
+  assert.equal(docker('exec',replacement,...probe),'200')
+  console.log('Caddy alias moved, replacement accepted and former address denied without app restart OK')
 } finally {
   try { await browser?.close() } finally {
     for (const remove of cleanup.reverse()) {
