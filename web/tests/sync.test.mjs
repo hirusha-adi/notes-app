@@ -164,3 +164,21 @@ test('a new checkout at a reused path receives no old push approval',async t=>{
   assert.equal(replacement.nextPush,'')
   assert.equal(replacement.canPull,true)
 })
+
+test('server repository policy applies to GitHub URLs, manual actions and scheduled pushes',async () => {
+  const options = {githubRepositories:'user/Notes, other/Private.git'}
+  const store = new Workspaces('/unused', options)
+  for (const url of ['git@github.com:User/notes.git','https://github.com/USER/Notes',
+                     'ssh://git@github.com/other/private.git']) store.validateRemote(url)
+  const denied = 'https://github.com/user/Other.git'
+  for (const value of [denied,'https://github.com/other/notes','git@github.com:user/Notes-2',
+                       'https://github.com/user/notes.git.git', 'user/notes', 'https://github.com/user/../Notes'])
+    assert.equal(store.supportsRemote(value),false)
+  for (const value of ['*','user/*','user/..','user/name,','https://github.com/user/name'])
+    assert.throws(()=>new Workspaces('/unused',{githubRepositories:value}), /NOTES_GITHUB_REPOSITORIES/)
+  const ctx = {settings:{'git/pushEnabled':true}, state:{approvedOrigin:denied,since:1}}
+  assert.equal(store.schedule(ctx).nextPush,'')
+  for (const action of ['setOrigin','push','pull'])
+    await assert.rejects(store.action(ctx,action,denied), /permitted/)
+  await assert.rejects(store.action(ctx,'push',denied,true), /permitted/)
+})

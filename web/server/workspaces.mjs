@@ -16,6 +16,19 @@ const bounded = (n, fallback, limit = 8760) => Number.isInteger(n) ? Math.max(1,
 const message = () => 'Workspace update ' + iso(Date.now())
 const writes = new Set(['save', 'create', 'trash', 'image', 'rename', 'replace', 'undo', 'settings'])
 
+function repository(value) {
+  const name = value.replace(/\.git$/i, '')
+  return /^[a-zA-Z0-9][a-zA-Z0-9-]*\/[\w.-]+$/.test(name) && !/\/\.{1,2}$/.test(name)
+    ? name.toLowerCase() : ''
+}
+
+function allowedRepositories(value) {
+  if (!value) return null
+  const names = value.split(',').map(part => repository(part.trim()))
+  if (names.includes('')) throw new Error('Set NOTES_GITHUB_REPOSITORIES to comma-separated owner/repository names.')
+  return new Set(names)
+}
+
 async function jsonFile(path) {
   const bytes = await stat(path) ? await readBytes(path, 1024 * 1024) : Buffer.alloc(0)
   try {
@@ -50,6 +63,7 @@ export class Workspaces {
     this.reviewed = new Map()
     this.nextCheck = new Map()
     this.localRemotes = options.localRemotes // only when explicitly configured for integration tests
+    this.repositories = allowedRepositories(options.githubRepositories)
   }
 
   async init() {
@@ -130,7 +144,7 @@ export class Workspaces {
 
   schedule({ state:s, settings:c }) {
     const auto = c['backup/enabled'] !== false
-    const push = !!(c['git/pushEnabled'] && s.approvedOrigin)
+    const push = c['git/pushEnabled'] && this.supportsRemote(s.approvedOrigin)
     return {
       lastPush: iso(s.lastPush),
       nextBackup: auto ? iso((s.lastBackup || s.since) + bounded(c['backup/hours'],1)*hour) : '',
@@ -142,7 +156,8 @@ export class Workspaces {
     const { name, root, settings, revision, state } = ctx
     const { origin } = await core(root,'inspect').catch(() => ({}))
     return { name, hostDirectory: join(this.hostDirectory, name), canPull: this.supportsRemote(origin),
-      settings: { ...settings, 'git/pushEnabled': !!(settings['git/pushEnabled'] && origin && state.approvedOrigin === origin) },
+      settings: { ...settings, 'git/pushEnabled': !!(settings['git/pushEnabled'] &&
+        this.supportsRemote(origin) && state.approvedOrigin === origin) },
       revision, ...this.schedule(ctx), ...await core(root,'scan') }
   }
 
@@ -176,14 +191,15 @@ export class Workspaces {
   supportsRemote(origin) {
     if (!origin) return false
     // The deployed service never turns arbitrary browser input into a server-side URL.
-    const github = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)[a-zA-Z0-9][a-zA-Z0-9-]*\/[\w.-]+$/
-    const local = this.localRemotes && resolve(origin).startsWith(this.localRemotes + '/')
-    return local || (github.test(origin) && !origin.split(/[/:]/).some(s => s === '.' || s === '..'))
+    if (this.localRemotes && resolve(origin).startsWith(this.localRemotes + '/')) return true
+    const github = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)(.+)$/.exec(origin)
+    const name = github && repository(github[1])
+    return !!name && (!this.repositories || this.repositories.has(name))
   }
 
   validateRemote(origin) {
     expect(this.supportsRemote(origin),
-      'Use a GitHub HTTPS or SSH repository URL without credentials.')
+      'Use a GitHub HTTPS or SSH repository URL permitted by this server, without credentials.')
   }
 
   async action(ctx, operation, arg, scheduled = false) {
