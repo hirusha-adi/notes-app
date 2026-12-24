@@ -36,7 +36,7 @@ Open a new shell after the first install. Run `notes-app "/path/to/Personal"` to
 
 ## Web deployment on plzhackme
 
-Use a Linux Docker host with Docker Compose, Git and the GitHub CLI. The supplied Compose service runs as UID/GID 1000 with a read-only root filesystem, 1 GiB memory limit and a writable workspace mount. The web app serves local assets and a same-origin API. No third-party login, CDN or database is needed.
+Use a Linux Docker host with Docker Compose, Git and the GitHub CLI. The deployment script selects the container user based on the active Docker daemon. With [rootless Docker](https://docs.docker.com/engine/security/rootless/uid-gid-mapping/), container UID/GID 0 maps to the unprivileged user running the daemon. With a standard rootful daemon, the service uses 1000:1000. Keep the bind mounts and login file owned by `userx`. The service drops all capabilities, enables [no-new-privileges](https://docs.docker.com/reference/cli/docker/container/run/#optional-security-options---security-opt), uses a read-only root filesystem and requests a 1 GiB memory limit. The web app serves local assets and a same-origin API. No third-party login, CDN or database is needed.
 
 ### Prepare the workspaces
 
@@ -52,24 +52,27 @@ Each **immediate, non-hidden subdirectory** is a separate workspace. Mount the p
 
 ### Configure and start
 
-From the application checkout on the server, run
+Run as `userx` in the application checkout. Use the same Docker daemon as your reverse proxy. Check that the external network `intranet_1` exists on that daemon. If setting up a new host, create the network with `docker network create intranet_1` and attach the proxy to it.
 
 ```sh
+docker network inspect intranet_1 --format '{{.Name}}'
 cp -n .env.example .env
 chmod 600 .env
 ${EDITOR:-vi} .env
 ./deploy.sh
 ```
 
-Set `NOTES_USERNAME` and `NOTES_PASSWORD` to your own credentials. Empty values prevent startup. Use single quotes for literal special characters. Set `NOTES_PUBLIC_ORIGIN` to the exact external HTTPS origin, such as `https://notes.example.org`. Keep `NOTES_COOKIE_SECURE=true` for HTTPS. The default listener is `127.0.0.1:8080`. Serve it at the root of a dedicated domain via your HTTPS reverse proxy, forward the original Host and allow long Git requests and image uploads. For example, with Caddy on the same host, replace the hostname in
+If `vesper-web:local` has already built successfully and only Compose or login settings have changed, use `./deploy.sh --no-build`. Add `--keyring` when needed. Both commands detect rootless Docker. If running Compose directly **on a rootless daemon**, use `NOTES_CONTAINER_USER=0:0 docker compose up -d --no-build --wait`. The script handles that option for you.
+
+Set `NOTES_USERNAME` and `NOTES_PASSWORD` to your own credentials. Empty values prevent startup. Use single quotes for literal special characters. Set `NOTES_PUBLIC_ORIGIN` to the exact external HTTPS origin, such as `https://notes.example.org`. Keep `NOTES_COOKIE_SECURE=true` for HTTPS. The service exposes port 8080 only on `intranet_1`. No host port is published. Point the HTTPS reverse proxy on this network to `http://notes:8080`, forward the original Host and allow long Git requests and image uploads. For example, with Caddy attached to this network, replace the hostname in
 
 ```caddy
 notes.example.org {
-    reverse_proxy 127.0.0.1:8080
+    reverse_proxy notes:8080
 }
 ```
 
-Compose mounts the login file as a [file secret](https://docs.docker.com/compose/how-tos/use-secrets/). Credentials stay outside the build context and the notes volume. To rotate them, edit `.env` and run the same deployment command again. Recreating the container invalidates existing sessions. Sessions expire after 12 hours. Sign out via the workspace menu. For a loopback-only HTTP test, use `NOTES_COOKIE_SECURE=false` and leave the public origin blank. Never expose plain HTTP directly to the Internet.
+Compose mounts the login file as a [file secret](https://docs.docker.com/compose/how-tos/use-secrets/). Credentials stay outside the build context and the notes volume. To rotate them, edit `.env` and run the same deployment command again. Recreating the container invalidates existing sessions. Sessions expire after 12 hours. Sign out via the workspace menu. For a local HTTP test using the Node development server below, use `NOTES_COOKIE_SECURE=false` and leave the public origin blank. Never expose plain HTTP directly to the Internet.
 
 ### GitHub credentials
 
@@ -79,7 +82,7 @@ The default deployment mounts `/home/userx/.config/gh` read-only. If your GitHub
 
 The web service accepts github.com HTTPS and standard GitHub SSH origins. For SSH-style GitHub origins it transfers over authenticated HTTPS while keeping the original URL in Git. Desktop also supports its local Git credentials, SSH agents and local bare repositories. Linked worktrees, nested repositories and advanced Git settings may require the Git CLI. To run locally without GitHub, point `NOTES_GH_DIR` at an empty readable directory and leave push disabled.
 
-Inspect the deployment with `docker compose ps`, `docker compose logs --tail=100 notes` and `curl -fsS http://127.0.0.1:8080/healthz`. Stop it with `docker compose down`. The bind-mounted repositories and backups remain on the host.
+Inspect the deployment with `docker compose ps`, `docker compose logs --tail=100 notes` and `docker compose exec -T notes node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>console.log(r.status))"`. Stop it with `docker compose down`. The bind-mounted repositories and backups remain on the host.
 
 ## Editing, settings and recovery
 
@@ -112,7 +115,7 @@ npm run test:browser
 node tests/benchmark.mjs
 # After building the Docker image
 python3 tests/credentials.py vesper-web:local
-python3 tests/compose.py  # UID 1000, temporary mounts and credentials
+python3 tests/compose.py  # Temporary mounts, network and credentials
 ```
 
 The test suites use disposable workspaces and local bare Git remotes. The benchmark creates a roughly 128 MiB active note and 5,000 smaller notes and drives Chromium. Allow space for the input and its atomic replacement. See the [native benchmark](desktop/README.md#observed-linux-performance) for the desktop workload.
