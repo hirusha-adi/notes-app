@@ -17,12 +17,11 @@
 
 namespace {
 using Rights = std::uint64_t;
-// ABI 3 introduced TRUNCATE. Keep the kernel check even when building with
-// older UAPI headers that do not yet name this bit.
+// ABI 3 introduced TRUNCATE. ABI 2 needs extra syscall filtering instead.
 constexpr Rights truncateFile = 1ULL << 14;
 constexpr Rights readTree = LANDLOCK_ACCESS_FS_READ_DIR | LANDLOCK_ACCESS_FS_READ_FILE;
 constexpr Rights runtime = readTree | LANDLOCK_ACCESS_FS_EXECUTE;
-constexpr Rights editable = readTree | LANDLOCK_ACCESS_FS_WRITE_FILE | truncateFile |
+constexpr Rights editable = readTree | LANDLOCK_ACCESS_FS_WRITE_FILE |
                             LANDLOCK_ACCESS_FS_MAKE_REG | LANDLOCK_ACCESS_FS_MAKE_DIR |
                             LANDLOCK_ACCESS_FS_REMOVE_FILE | LANDLOCK_ACCESS_FS_REMOVE_DIR |
                             LANDLOCK_ACCESS_FS_REFER;
@@ -43,15 +42,12 @@ bool grantPath(int rules, const char *name, Rights rights, bool optional = false
     return ok;
 }
 
-bool restrictFiles(int workspaceFd) {
-    const long abi = syscall(SYS_landlock_create_ruleset, nullptr, 0, LANDLOCK_CREATE_RULESET_VERSION);
-    if (abi < 3)
-        return false;
-
+bool restrictFiles(int workspaceFd, long abi) {
     landlock_ruleset_attr policy{};
-    // Mediate all filesystem rights through ABI 3, including every MAKE_*
+    // Mediate all filesystem rights through ABI 2, including every MAKE_*
     // right. Only regular files and directories may be created in the vault.
-    policy.handled_access_fs = (truncateFile << 1) - 1;
+    const Rights truncateRight = abi >= 3 ? truncateFile : 0;
+    policy.handled_access_fs = (truncateFile - 1) | truncateRight;
 #ifdef LANDLOCK_ACCESS_FS_IOCTL_DEV
     if (abi >= 5)
         policy.handled_access_fs |= LANDLOCK_ACCESS_FS_IOCTL_DEV;
@@ -66,7 +62,7 @@ bool restrictFiles(int workspaceFd) {
 
     // Use the caller's pinned workspace inode. All other grants refer only to
     // fixed runtime paths. The PTY itself is already open on descriptors 0–2.
-    const bool ok = grant(rules, workspaceFd, editable) &&
+    const bool ok = grant(rules, workspaceFd, editable | truncateRight) &&
                     grantPath(rules, "/usr/bin", runtime) &&
                     grantPath(rules, "/usr/lib", runtime) &&
                     grantPath(rules, "/lib", runtime, true) &&
@@ -75,7 +71,7 @@ bool restrictFiles(int workspaceFd) {
                     grantPath(rules, "/usr/share/zoneinfo", readTree, true) &&
                     grantPath(rules, "/etc/ld.so.cache", LANDLOCK_ACCESS_FS_READ_FILE, true) &&
                     grantPath(rules, "/dev/null", LANDLOCK_ACCESS_FS_READ_FILE |
-                                                  LANDLOCK_ACCESS_FS_WRITE_FILE | truncateFile) &&
+                                                  LANDLOCK_ACCESS_FS_WRITE_FILE | truncateRight) &&
                     syscall(SYS_landlock_restrict_self, rules, 0) == 0;
     close(rules);
     return ok;
@@ -85,7 +81,27 @@ scmp_arg_cmp equals(unsigned argument, std::uint64_t value) {
     return {argument, SCMP_CMP_EQ, value, 0};
 }
 
-bool addRules(scmp_filter_ctx filter) {
+bool allowOpen(scmp_filter_ctx filter, int nr, unsigned flags, long abi) {
+    if (nr < 0)
+        return true; // No legacy open syscall on some architectures.
+    if (abi >= 3)
+        return seccomp_rule_add(filter, SCMP_ACT_ALLOW, nr, 0) == 0;
+
+    // ABI 2 does not check truncation as a separate right. Only permit
+    // O_TRUNC with a normal write mode so Landlock must approve WRITE_FILE.
+    // This retains shell redirection while excluding read-only truncation.
+    const scmp_arg_cmp allowed[] = {
+        {flags, SCMP_CMP_MASKED_EQ, O_TRUNC, 0},
+        {flags, SCMP_CMP_MASKED_EQ, O_TRUNC | O_ACCMODE, O_TRUNC | O_WRONLY},
+        {flags, SCMP_CMP_MASKED_EQ, O_TRUNC | O_ACCMODE, O_TRUNC | O_RDWR},
+    };
+    for (const auto &rule : allowed)
+        if (seccomp_rule_add(filter, SCMP_ACT_ALLOW, nr, 1, rule) < 0)
+            return false;
+    return true;
+}
+
+bool addRules(scmp_filter_ctx filter, long abi) {
     // libseccomp installs rules for the native architecture only. Optional
     // legacy syscall names have negative pseudo-numbers on newer architectures.
     const int allowed[] = {
@@ -106,17 +122,25 @@ bool addRules(scmp_filter_ctx filter) {
         SCMP_SYS(pwrite64), SCMP_SYS(copy_file_range), SCMP_SYS(sendfile), SCMP_SYS(lseek),
         SCMP_SYS(close), SCMP_SYS(close_range), SCMP_SYS(dup), SCMP_SYS(dup2), SCMP_SYS(dup3),
         SCMP_SYS(pipe), SCMP_SYS(pipe2), SCMP_SYS(poll), SCMP_SYS(ppoll), SCMP_SYS(select),
-        SCMP_SYS(pselect6), SCMP_SYS(open), SCMP_SYS(openat), SCMP_SYS(creat),
+        SCMP_SYS(pselect6), SCMP_SYS(creat),
         SCMP_SYS(getcwd), SCMP_SYS(chdir), SCMP_SYS(fchdir), SCMP_SYS(getdents), SCMP_SYS(getdents64),
         SCMP_SYS(stat), SCMP_SYS(fstat), SCMP_SYS(lstat), SCMP_SYS(newfstatat), SCMP_SYS(statx),
         SCMP_SYS(access), SCMP_SYS(faccessat), SCMP_SYS(faccessat2), SCMP_SYS(fstatfs), SCMP_SYS(statfs),
         SCMP_SYS(mkdir), SCMP_SYS(mkdirat), SCMP_SYS(rmdir), SCMP_SYS(unlink), SCMP_SYS(unlinkat),
-        SCMP_SYS(rename), SCMP_SYS(renameat), SCMP_SYS(renameat2), SCMP_SYS(truncate),
+        SCMP_SYS(rename), SCMP_SYS(renameat), SCMP_SYS(renameat2),
         SCMP_SYS(ftruncate), SCMP_SYS(fsync), SCMP_SYS(fdatasync)
     };
     for (int nr : allowed)
         if (nr >= 0 && seccomp_rule_add(filter, SCMP_ACT_ALLOW, nr, 0) < 0)
             return false;
+
+    // creat implies O_WRONLY. ftruncate requires an already writable file
+    // descriptor, and only the PTY survives exec. Path-based truncate has
+    // neither guarantee and must stay denied until Landlock mediates it.
+    if (!allowOpen(filter, SCMP_SYS(open), 1, abi) ||
+        !allowOpen(filter, SCMP_SYS(openat), 2, abi) ||
+        (abi >= 3 && seccomp_rule_add(filter, SCMP_ACT_ALLOW, SCMP_SYS(truncate), 0) < 0))
+        return false;
 
     // Allow fork, posix_spawn and libc threads, keeping every descendant in
     // the same namespaces and process group. clone3's pointer argument cannot
@@ -158,11 +182,11 @@ bool addRules(scmp_filter_ctx filter) {
     return true;
 }
 
-bool restrictSyscalls() {
+bool restrictSyscalls(long abi) {
     scmp_filter_ctx filter = seccomp_init(SCMP_ACT_ERRNO(EPERM));
     if (!filter)
         return false;
-    const bool ok = addRules(filter) && seccomp_load(filter) == 0;
+    const bool ok = addRules(filter, abi) && seccomp_load(filter) == 0;
     seccomp_release(filter);
     return ok;
 }
@@ -179,11 +203,14 @@ bool limit(int resource, rlim_t maximum) {
 } // namespace
 
 bool sandbox(int workspaceFd) {
+    const long abi = syscall(SYS_landlock_create_ruleset, nullptr, 0, LANDLOCK_CREATE_RULESET_VERSION);
+    if (abi < 2)
+        return false;
     constexpr rlim_t mib = 1024 * 1024;
     struct stat workspace{};
     return fstat(workspaceFd, &workspace) == 0 && S_ISDIR(workspace.st_mode) &&
            prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 &&
            limit(RLIMIT_CORE, 0) && limit(RLIMIT_NOFILE, 128) && limit(RLIMIT_CPU, 60) &&
            limit(RLIMIT_AS, 256 * mib) && limit(RLIMIT_FSIZE, 128 * mib) &&
-           restrictFiles(workspaceFd) && restrictSyscalls();
+           restrictFiles(workspaceFd, abi) && restrictSyscalls(abi);
 }
