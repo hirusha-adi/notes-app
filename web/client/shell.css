@@ -125,6 +125,7 @@ select.vf{cursor:pointer}
  .vheader .modes{margin-left:auto}
 }
 @container (max-width:335px){
+ .vstatus{gap:4px;padding-inline:4px}
  .vstrip>.vt,.vstrip>.sync{width:28px}
  .vheader .vt{width:26px}
  .vheader{padding-inline:2px}

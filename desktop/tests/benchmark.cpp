@@ -103,7 +103,8 @@ int main(int argc, char **argv) {
     t.restart();
     if (!pane->flush())
         return 1;
-    QTextStream(stdout) << "Flush changed first page, atomic replacement (ms)  " << ms(t) << Qt::endl;
+    QTextStream(stdout) << "Flush first page with local history and atomic replacement (ms)  " << ms(t)
+                        << Qt::endl;
     t.restart();
     pane->navigate(true);
     app.processEvents();

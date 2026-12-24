@@ -292,7 +292,9 @@ void Window::updateStatus() {
     if (!active())
         return;
     const QString message = active()->status();
-    state->setText(message.isEmpty() ? tr("Saved") : message);
+    state->setText(message.isEmpty() ? tr("Saved locally") : message);
+    state->setToolTip(message.isEmpty() ? tr("Use Push to send workspace changes to your Git remote.")
+                                       : message);
     saveIndicator->setIcon(message.isEmpty() ? Ui::icon("check", "@green", 14)
                                              : Ui::icon("pencil-line", "@orange", 14));
 }

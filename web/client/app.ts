@@ -406,10 +406,10 @@ export class Shell {
     }
     private saveStatus(){
         const s=this.tabs.current?.loaded
-        const state=s?.failure?'Save failed':s?.pending?'Saving…':s?.dirty?'Unsaved':'Saved'
+        const state=s?.failure?'Save failed':s?.pending?'Saving…':s?.dirty?'Unsaved':'Saved on server'
         const label=button(state,()=>s?.failure?this.conflict(label):this.tabs.saveNow(),'flat '+(s?.failure?'problem':s?.dirty?'changed':'saved'),
             s?.failure?'circle-help':s?.dirty?'rotate-ccw':'check')
-        label.title=s?.failure??'Save now  Ctrl+S'
+        label.title=s?.failure??'Save to this workspace  Ctrl+S\nUse Push to send changes to your Git remote.'
         this.status.replaceChildren(label,box('grow'),this.counts,this.modeName,tool('maximize-2','Full screen  F11',()=>this.fullscreen()))
         this.tabs.list.forEach((tab,i)=>{
             const name=this.strip.children[i]?.querySelector('span')
