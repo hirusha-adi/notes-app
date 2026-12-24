@@ -8,6 +8,7 @@ import {Tabs,validMode,type Tab} from './tabs'
 import {Explorer,attachSplitter} from './explorer'
 import {SearchPanel} from './search'
 import {settings,sync} from './settings'
+import {localHistory} from './local-history'
 import {editTags,follow,structure} from './note-tools'
 import {ask,basename,box,button,dir,el,fail,icon,input,join,menu,modal,notify,palette,pressed,run,tip,title,tool,views,type Entry} from './ui'
 
@@ -298,8 +299,10 @@ export class Shell {
     }
     private async relocate(path:string,to:string){
         await this.exclusive(async()=>{
-            if(to)await api.rename(path,to)
-            else await api.trash(path)
+            if(to){
+                const response=await api.rename(path,to)
+                if(response?.warning)notify(response.warning,true)
+            }else await api.trash(path)
             this.tabs.remove(path,to)
             for(const pin of [...this.explorer.bookmarks])if(pin===path||pin.startsWith(path+'/')){
                 this.explorer.bookmarks.delete(pin)
@@ -319,6 +322,7 @@ export class Shell {
         if(path&&await ask('Move to trash?',path,'Move to trash',undefined,true))await this.relocate(path,'')
     }
     tags(path=this.tabs.path){return editTags(this,path)}
+    fileHistory(path=this.tabs.path){return localHistory(this,path)}
     settings(page='General'){return settings(this,page)}
     private showTabs(){
         const before=this.strip.scrollLeft
@@ -459,6 +463,7 @@ export class Shell {
         choices.push(['Insert image…','image',()=>this.insertImage()],['Edit tags…','tag',()=>this.tags()],
             ['Find in note','search',()=>this.search.show(false,false)],['Replace in note…','text-search',()=>this.search.show(false,true)],
             [pin?'Remove bookmark':'Bookmark','bookmark',()=>this.explorer.bookmark()],
+            ['File history','history',()=>this.fileHistory()],
             ['Rename…','pencil-line',()=>this.rename()],['Copy file path','copy',()=>navigator.clipboard.writeText(this.tabs.path)],
             ['Reload from disk…','rotate-ccw',()=>this.tabs.discard()],['Move to trash…','trash-2',()=>this.trash()])
         menu(anchor,choices)
@@ -501,6 +506,7 @@ export class Shell {
             ['Quick switcher','file-search',()=>this.switcher(),'Ctrl+O'],
             ['Command palette','square-terminal',()=>this.commands(),'Ctrl+P'],
             ['Manage backups','history',()=>this.settings('Backups')],
+            ['File history','history',()=>this.fileHistory()],
             ['Git history and push','git',()=>this.settings('Git history')],
             ['Pull from origin','arrow-down-to-line',()=>sync(this,'pull')],
             ['Push to origin','arrow-up-to-line',()=>sync(this,'push')],

@@ -295,6 +295,7 @@ export class Explorer {
             ['Copy terminal command','copy',()=>this.terminal(parent)])
         if(path&&!folder)choices.push(
             ['Edit tags…','tag',()=>s.tags(path)],
+            ['File history','history',()=>s.fileHistory(path)],
             [this.bookmarks.has(path)?'Remove bookmark':'Bookmark','bookmark',()=>this.bookmark(path)])
         if(path)choices.push(
             ['Rename…','pencil-line',()=>s.rename(path)],
