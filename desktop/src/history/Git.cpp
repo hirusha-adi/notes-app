@@ -282,7 +282,7 @@ class Repository {
         }
     }
 
-    void protectBackups() const {
+    void ensureBackupIgnore() const {
         const QString path = root + "/.gitignore";
         const QFileInfo info(path);
         if (linked(info) || (info.exists() && !info.isFile()))
@@ -306,6 +306,10 @@ class Repository {
                 !file.commit())
                 throw Failure{"Could not add /_backups/ to .gitignore."};
         }
+    }
+
+    void protectBackups() const {
+        ensureBackupIgnore();
         run({"add", "--force", "--", ".gitignore"});
         run({"rm", "--cached", "--quiet", "--ignore-unmatch", "-r", "-f", "--",
              ":(icase,top,literal)_backups"});
@@ -396,11 +400,12 @@ Result initialize(const QString &root) {
         if (!repo.initialized) {
             repo.run({"init", "--quiet", "--initial-branch=main", "--template=" + repo.hooks.path()});
             repo.initialized = true;
+            // Protect local recovery data from the outset. Staging the user's
+            // files is a separate, explicit commit or push operation.
+            repo.ensureBackupIgnore();
         }
-        result.branch = repo.branch();
-        result.initialized = true;
-        result.message =
-            repo.snapshot("Initial workspace snapshot") ? "Workspace committed." : "Git is ready.";
+        repo.describe(result);
+        result.message = "Git is ready.";
     });
 }
 

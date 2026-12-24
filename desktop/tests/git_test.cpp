@@ -61,6 +61,7 @@ class GitTest : public QObject {
         write(seed + "/note.md", "initial");
         git(seed, {"init", "--initial-branch=notes/team", "--template="});
         okay(Git::initialize(seed));
+        okay(Git::commit(seed, "Initial notes"));
         okay(Git::setOrigin(seed, remote));
         okay(Git::push(seed, remote));
         git(dir.path(), {"clone", "--template=", remote, root});
@@ -127,6 +128,7 @@ class GitTest : public QObject {
         const auto root = dir.filePath("clone");
         write(seed + "/note.md", "original");
         okay(Git::initialize(seed));
+        okay(Git::commit(seed, "Initial notes"));
         git(dir.path(), {"clone", "--bare", "--template=", seed, remote});
         git(dir.path(), {"clone", "--template=", remote, root});
         write(root + "/_backups/personal", "untouched");
@@ -148,6 +150,7 @@ class GitTest : public QObject {
         QVERIFY(dir.isValid() && bin.isValid());
         const auto root = dir.path();
         okay(Git::initialize(root));
+        okay(Git::commit(root, "Initial notes"));
         // Record the arguments and stop before any transport could start.
         const auto shim = bin.filePath("git");
         write(shim, R"(#!/bin/sh
@@ -325,6 +328,10 @@ exec git "$@"
         write(root + "/Read me.md", "hello");
         QVERIFY(!Git::inspect(root).initialized);
         okay(Git::initialize(root));
+        QVERIFY(Git::inspect(root).commits.isEmpty());
+        QVERIFY(git(root, {"ls-files"}).isEmpty());
+        QCOMPARE(read(root + "/.gitignore"), "*.tmp\r\nsecret\r\n/_backups/\r\n");
+        okay(Git::commit(root, "Initial notes"));
         const auto initial = Git::inspect(root);
         okay(initial);
         QVERIFY(initial.initialized);
@@ -357,6 +364,7 @@ exec git "$@"
         const auto root = parent.filePath("child");
         write(root + "/note.md", "child version");
         okay(Git::initialize(parent.path()));
+        okay(Git::commit(parent.path(), "Initial notes"));
         const auto ancestor = git(parent.path(), {"rev-parse", "HEAD"});
         write(root + "/note.md", "child update");
         QVERIFY(!Git::inspect(root).initialized);
@@ -370,6 +378,7 @@ exec git "$@"
         okay(plain);
         QVERIFY(!plain.initialized);
         okay(initialized);
+        okay(Git::commit(root, "Initial child notes"));
         QCOMPARE(git(parent.path(), {"rev-parse", "HEAD"}), ancestor);
         QCOMPARE(git(root, {"show", "HEAD:note.md"}), "child update");
         QVERIFY(!Git::commit(parent.path(), "avoid embedded repo").error.isEmpty());
@@ -384,6 +393,7 @@ exec git "$@"
         QVERIFY(dir.isValid());
         const auto root = dir.path();
         okay(Git::initialize(root));
+        okay(Git::commit(root, "Initial notes"));
         const auto file = root + "/_backups/legacy.md";
         write(file, "historical copy");
         git(root, {"add", "-f", "--", "_backups/legacy.md"});
@@ -412,6 +422,7 @@ exec git "$@"
         write(root + "/note.md", "older");
         write(root + "/folder/gone.md", "deleted later");
         okay(Git::initialize(root));
+        okay(Git::commit(root, "Initial notes"));
         const auto older = Git::inspect(root).commits.first().id;
         write(root + "/note.md", "newer");
         QVERIFY(QFile::remove(root + "/folder/gone.md"));
@@ -446,6 +457,7 @@ exec git "$@"
         const auto root = dir.path();
         write(root + "/local.md", "older");
         okay(Git::initialize(root));
+        okay(Git::commit(root, "Initial notes"));
         const auto older = Git::inspect(root).commits.first().id;
         QVERIFY(QFile::remove(root + "/local.md"));
         write(root + "/.gitignore", "local.md\n");
@@ -462,6 +474,7 @@ exec git "$@"
         QVERIFY(dir.isValid());
         const auto root = dir.path();
         okay(Git::initialize(root));
+        okay(Git::commit(root, "Initial notes"));
         const auto hook = root + "/.git/hooks/pre-commit";
         write(hook, "#!/bin/sh\necho ran > hook.marker\nexit 1\n");
         QVERIFY(QFile::setPermissions(hook, QFile::ReadOwner | QFile::ExeOwner | QFile::WriteOwner));
@@ -485,6 +498,7 @@ exec git "$@"
         const auto root = dir.filePath("first");
         write(root + "/note.md", "first");
         okay(Git::initialize(root));
+        okay(Git::commit(root, "Initial notes"));
         for (const auto *url : {"-f", "ext::false", "https://token@localhost/private",
                                 "ssh://name:pass@localhost/path", "relative/repo", "x\nx"})
             QVERIFY(!Git::setOrigin(root, url).error.isEmpty());
@@ -507,6 +521,7 @@ exec git "$@"
         const auto other = dir.filePath("second");
         write(other + "/note.md", "unrelated");
         okay(Git::initialize(other));
+        okay(Git::commit(other, "Initial notes"));
         okay(Git::setOrigin(other, remote));
         QVERIFY(!Git::push(other, remote).error.isEmpty());
         QCOMPARE(git(remote, {"show", "main:note.md"}), "next");
