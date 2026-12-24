@@ -12,6 +12,7 @@ import urllib.request
 from urllib.parse import urlencode
 
 SERVICE = 'hirusha-notes-app'
+ORIGIN = 'https://notes.example.org'
 
 options = subprocess.check_output(['docker', 'info', '--format', '{{json .SecurityOptions}}'], text=True)
 rootless = 'name=rootless' in (json.loads(options) or [])
@@ -66,7 +67,8 @@ with tempfile.TemporaryDirectory() as temp:
     del launch_env['NOTES_CONTAINER_USER']
 
     def launch(password):
-        config.write_text(f"NOTES_USERNAME=demo\nNOTES_PASSWORD='{password}'\nNOTES_COOKIE_SECURE=false\n")
+        config.write_text(f"NOTES_USERNAME=demo\nNOTES_PASSWORD='{password}'\n"
+                          f"NOTES_PUBLIC_ORIGIN={ORIGIN}\nNOTES_COOKIE_SECURE=true\n")
         config.chmod(0o600)
         subprocess.run(['sh', './deploy.sh', '--no-build'], cwd=root, env=launch_env, check=True)
         address = compose('port', SERVICE, '8080')
@@ -77,14 +79,17 @@ with tempfile.TemporaryDirectory() as temp:
 
     def request(op, status=200, **payload):
         global cookie, token
+        # Simulate the proxy's private HTTP hop, preserving the browser's HTTPS origin.
         req = urllib.request.Request(url + '/api/' + op, json.dumps(payload).encode(),
-            {'Content-Type': 'application/json', 'Origin': url, 'Cookie': cookie, 'X-Vesper': token})
+            {'Content-Type': 'application/json', 'Origin': ORIGIN, 'Cookie': cookie, 'X-Vesper': token})
         try:
             with urllib.request.urlopen(req, timeout=15) as response:
                 result = json.load(response)
                 assert response.status == status
                 if op == 'login':
-                    cookie = response.headers['Set-Cookie'].split(';')[0]
+                    cookie, *attributes = response.headers['Set-Cookie'].split('; ')
+                    assert cookie.startswith('__Host-vesper=')
+                    assert {'Secure', 'HttpOnly', 'Path=/', 'SameSite=Strict'} <= set(attributes)
                     token = result['token']
                 return result
         except urllib.error.HTTPError as error:
@@ -110,7 +115,7 @@ with tempfile.TemporaryDirectory() as temp:
         rev = request('read', **note)['revision']
         request('save', **note, text='From Docker', revision=rev)
         png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
-        headers = {'Origin': url, 'Cookie': cookie, 'X-Vesper': token, 'Content-Type': 'application/octet-stream'}
+        headers = {'Origin': ORIGIN, 'Cookie': cookie, 'X-Vesper': token, 'Content-Type': 'application/octet-stream'}
         endpoint = url + '/api/image?'
         upload = urllib.request.Request(endpoint + urlencode(dict(note, name='map.png')), png, headers)
         with urllib.request.urlopen(upload, timeout=15) as response:
@@ -125,10 +130,11 @@ with tempfile.TemporaryDirectory() as temp:
         assert (data / workspace / 'Test.md').stat().st_uid == os.getuid()
         assert (data / workspace / '.git').is_dir()
         print(f'Container {user}, host UID {os.getuid()}, mounted checkout, image, commit and backup OK')
-        url = launch('new fixture')
+        replacement = 'rotated fixture ' + secrets.token_hex(10)
+        url = launch(replacement)
         request('workspaces', 401)
         request('login', 401, username='demo', password=password)
-        request('login', username='demo', password='new fixture')
+        request('login', username='demo', password=replacement)
         assert request('read', **note)['text'] == 'From Docker'
         assert request('history', workspace=workspace)['copies']
         print('Credential rotation, session invalidation and persistent data OK')
