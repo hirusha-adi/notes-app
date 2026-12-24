@@ -25,6 +25,7 @@ export class Sessions {
     this.idle = idleMinutes * minute
     this.limit = new LoginLimit(trustedProxies)
     this.codes = discordWebhook ? new DiscordCodes(deliverCode ?? discordDelivery(discordWebhook)) : null
+    this.username = username
     this.salt = randomBytes(16)
     this.identity = scryptSync(JSON.stringify([username, password]),this.salt,32)
     this.origin = origin && new URL(origin).origin
@@ -52,14 +53,24 @@ export class Sessions {
     return cookie?.slice(prefix.length)
   }
 
-  async login(req, res, body) {
+  async checkPassword(req, res, { username, password }, status = 401) {
     await this.limit.check(req, res, async () => {
-      const { username, password } = body
       expect(typeof username === 'string' && typeof password === 'string' &&
-        username.length <= 256 && password.length <= 1024, invalid, 401)
+        username.length <= 256 && password.length <= 1024, invalid, status)
       const actual = await derive(JSON.stringify([username,password]),this.salt,32)
-      expect(timingSafeEqual(actual,this.identity), invalid, 401)
+      expect(timingSafeEqual(actual,this.identity), invalid, status)
     })
+  }
+
+  async confirmPassword(req, res, password) {
+    await this.checkPassword(req, res, {username:this.username, password}, 403)
+    // A logout during password verification must cancel the launch.
+    this.require(req,res,'terminal/open')
+    return this.active.get(this.sessionId(req)).controller.signal
+  }
+
+  async login(req, res, body) {
+    await this.checkPassword(req, res, body)
     return this.codes ? this.codes.issue(res) : this.start(req, res)
   }
 
@@ -69,14 +80,30 @@ export class Sessions {
     return this.start(req, res)
   }
 
+  revoke(id) {
+    const session = this.active.get(id)
+    if (!session) return
+    this.active.delete(id)
+    clearTimeout(session.timer)
+    session.controller.abort()
+  }
+
+  schedule(id, session, now) {
+    clearTimeout(session.timer)
+    session.until = Math.min(session.absolute, now + this.idle)
+    session.timer = setTimeout(() => this.revoke(id), session.until - now)
+    session.timer.unref()
+  }
+
   start(req, res) {
     const now = Date.now()
-    this.active.delete(this.sessionId(req))
-    for (const [id,s] of this.active) if (s.until <= now) this.active.delete(id)
+    this.revoke(this.sessionId(req))
+    for (const [id,s] of this.active) if (s.until <= now) this.revoke(id)
     const id = token()
-    const session = { token: token(), until: now + this.idle, absolute: now + lifetime * 1000 }
-    if (this.active.size >= 32) this.active.delete(this.active.keys().next().value)
+    const session = { token: token(), controller: new AbortController(), absolute: now + lifetime * 1000 }
+    if (this.active.size >= 32) this.revoke(this.active.keys().next().value)
     this.active.set(id,session)
+    this.schedule(id,session,now)
     res.setHeader('Set-Cookie', this.cookie + '=' + id + '; Max-Age=' + lifetime + this.attributes)
     return { token: session.token, expiresInMs: this.idle }
   }
@@ -85,18 +112,18 @@ export class Sessions {
     const now = Date.now()
     const id = this.sessionId(req)
     const session = this.active.get(id)
-    if (session && session.until <= now) this.active.delete(id)
+    if (session && session.until <= now) this.revoke(id)
     expect(session && session.until > now, expired, 401)
     if (!['session','getImage','backupDownload'].includes(op))
       expect(valid(session.token, req.headers['x-vesper']), 'Reload this page and sign in again.',401)
     if (op === 'logout') {
-      this.active.delete(id)
+      this.revoke(id)
       res.setHeader('Set-Cookie', this.cookie + '=; Max-Age=0' + this.attributes)
       return null
     }
     // Background polling, image requests and session probes cannot keep
     // an unattended browser signed in. Only the client's activity signal can.
-    if (op === 'activity') session.until = Math.min(session.absolute, now + this.idle)
+    if (op === 'activity') this.schedule(id,session,now)
     return { token: session.token, expiresInMs: session.until - now }
   }
 }
