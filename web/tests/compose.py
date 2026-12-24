@@ -10,22 +10,49 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlencode
 
-if os.getuid() != 1000:
-    raise SystemExit("Run this fixture as UID 1000 to match the production Compose service.")
+options = subprocess.check_output(['docker', 'info', '--format', '{{json .SecurityOptions}}'], text=True)
+rootless = 'name=rootless' in (json.loads(options) or [])
+if not rootless and os.getuid() != 1000:
+    raise SystemExit("Run this fixture as UID 1000 when using a rootful Docker daemon.")
+user = '0:0' if rootless else '1000:1000'
 
 checkout = Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     data, gh, config = root / 'workspaces', root / 'gh', root / '.env'
-    data.mkdir()
-    gh.mkdir()
+    data.mkdir(mode=0o700)
+    gh.mkdir(mode=0o700)
+    dummy = gh / 'vesper-keyring-token'
+    dummy.write_text('fake-keyring-session\n')
+    dummy.chmod(0o600)
     env = dict(os.environ, NOTES_ENV_FILE=str(config), NOTES_DATA_DIR=str(data), NOTES_GH_DIR=str(gh),
-               NOTES_PORT='0', NOTES_LISTEN='127.0.0.1')
+               NOTES_CONTAINER_USER=user)
     project = 'vesper-test-' + secrets.token_hex(5)
+    network = project + '_private'
+    # Keep the reverse proxy's real network separate from this disposable
+    # service. Only the fixture publishes a random host port on loopback.
+    override = root / 'test.json'
+    override.write_text(json.dumps({
+        'services': {'notes': {'ports': ['127.0.0.1:0:8080']}},
+        'networks': {'intranet_1': {'external': False, 'name': network}}
+    }))
 
-    def compose(*args):
-        cmd = ['docker', 'compose', '--project-name', project, '--env-file', str(config), *args]
-        return subprocess.check_output(cmd, cwd=checkout, env=env, text=True).strip()
+    def compose(*args, production=False):
+        cmd = ['docker', 'compose', '--project-name', project, '--env-file', str(config), '-f', 'compose.yaml']
+        if not production:
+            cmd.extend(['-f', str(override)])
+        return subprocess.check_output([*cmd, *args], cwd=checkout, env=env, text=True).strip()
+
+    config.touch(mode=0o600)
+    base = json.loads(compose('config', '--format', 'json', production=True))
+    service = base['services']['notes']
+    assert service['user'] == user
+    assert set(service['security_opt']) & {'no-new-privileges:true', 'no-new-privileges=true'}
+    assert 'ALL' in service['cap_drop'] and service['read_only']
+    assert not service.get('ports') and list(map(str, service['expose'])) == ['8080']
+    assert set(service['networks']) == {'intranet_1'} and base['networks']['intranet_1']['external']
+    fixture = json.loads(compose('config', '--format', 'json'))['networks']['intranet_1']
+    assert not fixture.get('external') and fixture['name'] == network
 
     def launch(password):
         config.write_text(f"NOTES_USERNAME=demo\nNOTES_PASSWORD='{password}'\nNOTES_COOKIE_SECURE=false\n")
@@ -55,6 +82,8 @@ with tempfile.TemporaryDirectory() as temp:
     try:
         password = 'fixture $ # ' + secrets.token_hex(10)
         url = launch(password)
+        assert compose('exec', '-T', 'notes', 'node', '-p', 'process.getuid()+":"+process.getgid()') == user
+        compose('exec', '-T', 'notes', 'test', '-r', '/run/gh/vesper-keyring-token')
         assert 'Sign in' in urllib.request.urlopen(url).read().decode()
         request('workspaces', 401)
         request('login', username='demo', password=password)
@@ -77,8 +106,9 @@ with tempfile.TemporaryDirectory() as temp:
         request('action', workspace=workspace, action='backup')
         assert request('history', workspace=workspace)['copies']
         assert (data / workspace / 'Test.md').read_text() == 'From Docker'
+        assert (data / workspace / 'Test.md').stat().st_uid == os.getuid()
         assert (data / workspace / '.git').is_dir()
-        print('UID 1000 container, mounted checkout, image, commit and backup OK')
+        print(f'Container {user}, host UID {os.getuid()}, mounted checkout, image, commit and backup OK')
         url = launch('new fixture')
         request('workspaces', 401)
         request('login', 401, username='demo', password=password)
