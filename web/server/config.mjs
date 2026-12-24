@@ -30,6 +30,8 @@ export function config(login, { bind = '127.0.0.1', production = false } = {}) {
   const password = login.NOTES_PASSWORD
   if (!local && (!password || password.length > 1024 || [...password.trim()].length < 15))
     throw new Error('Set NOTES_PASSWORD to at least 15 characters excluding outer whitespace, up to 1024 characters.')
+  if (!local && !login.NOTES_DISCORD_WEBHOOK_URL?.trim())
+    throw new Error('Set NOTES_DISCORD_WEBHOOK_URL for public two-factor sign-in.')
 
   const proxies = login.NOTES_TRUSTED_PROXIES?.trim()
   return {
@@ -37,7 +39,7 @@ export function config(login, { bind = '127.0.0.1', production = false } = {}) {
     password,
     origin: url?.origin,
     secure: cookies === 'true',
-    totpSecret: login.NOTES_TOTP_SECRET,
+    discordWebhook: login.NOTES_DISCORD_WEBHOOK_URL,
     trustedProxies: proxies ? proxies.split(',').map(ip => ip.trim()) : [],
     idleMinutes: Number(login.NOTES_IDLE_MINUTES || 15)
   }

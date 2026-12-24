@@ -22,7 +22,7 @@ function createService() {
 }
 const { workspaces, http } = createService()
 delete process.env.NOTES_PASSWORD
-delete process.env.NOTES_TOTP_SECRET
+delete process.env.NOTES_DISCORD_WEBHOOK_URL
 await workspaces.init()
 http.listen(Number(process.env.PORT || 8080), bind, () =>
   console.log('Vesper listening on port', http.address().port))
