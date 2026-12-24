@@ -68,23 +68,28 @@ let workspace = ''
 let csrf = ''
 export function setWorkspace(name: string) { workspace = name }
 export function setToken(token: string) { csrf = token }
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(message: string, readonly status = 0) { super(message) }
+}
 export class Unauthorized extends ApiError {}
 export interface Session { token: string; expiresAt: number }
+export interface Challenge { challenge: string; expiresAt: number }
 const invalid = 'Unexpected server response. Check your connection and try again.'
+const validId = (value: unknown) => typeof value === 'string' && /^[\w-]{43}$/.test(value)
 
-async function json(response: Response) {
+async function json(response: Response, expectedStatus = 200) {
   if (response.headers.get('content-type')?.split(';')[0] !== 'application/json') throw new Error(invalid)
   const data = await response.json().catch(() => { throw new Error(invalid) })
   if (!response.ok) {
     const message = typeof data?.error === 'string' ? data.error : 'The server could not complete the request.'
-    if (response.status === 401) throw new Unauthorized(message)
-    throw new ApiError(message)
+    if (response.status === 401) throw new Unauthorized(message, 401)
+    throw new ApiError(message, response.status)
   }
+  if (response.status !== expectedStatus) throw new Error(invalid)
   return data
 }
-async function post<T>(route: string, values: Record<string, unknown> = {}, file?: File, token = csrf): Promise<T> {
-  const auth = ['login', 'session', 'logout', 'activity'].includes(route)
+async function post<T>(route: string, values: Record<string, unknown> = {}, file?: File, token = csrf, expectedStatus = 200): Promise<T> {
+  const auth = ['login', 'verify', 'session', 'logout', 'activity'].includes(route)
   if (!auth && !token) throw new Unauthorized('Sign in to continue.')
   const body = auth ? values : { ...values, workspace }
   const suffix = file ? '?' + new URLSearchParams(body as Record<string, string>) : ''
@@ -96,30 +101,39 @@ async function post<T>(route: string, values: Record<string, unknown> = {}, file
   })
   if (!auth && token === csrf && response.status === 401)
     window.dispatchEvent(new Event('vesper-locked'))
-  const data = await json(response)
+  const data = await json(response, expectedStatus)
   if (!auth && token !== csrf) throw new Unauthorized('Your session changed. Try again.')
   return data
 }
-async function session(route: 'session' | 'login' | 'activity', values?: Record<string, string>): Promise<Session> {
+async function session(route: 'session' | 'login' | 'verify' | 'activity', values?: Record<string, string>): Promise<Session> {
   // Start the clock before the request, so network delays cannot extend the lock deadline.
   const start = Date.now()
   const data = await post<{token: string; expiresInMs: number}>(route, values)
-  if (typeof data?.token !== 'string' || !/^[\w-]{43}$/.test(data.token) ||
+  if (!validId(data?.token) || 'challenge' in data ||
       !Number.isSafeInteger(data.expiresInMs) || data.expiresInMs <= 0) throw new Error(invalid)
   return {token: data.token, expiresAt: start + data.expiresInMs}
 }
 export const api = {
-  async authOptions(): Promise<{totp: boolean}> {
+  async authOptions(): Promise<{totp: boolean; discord: boolean}> {
     const data = await json(await fetch('/api/auth-options', {
       credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000)
     }))
-    if (typeof data?.totp !== 'boolean') throw new Error(invalid)
+    if (typeof data?.totp !== 'boolean' || typeof data.discord !== 'boolean' || (data.totp && data.discord))
+      throw new Error(invalid)
     return data
   },
   session: () => session('session'),
   activity: () => session('activity'),
   login: (username: string, password: string, otp?: string) =>
     session('login', otp === undefined ? { username, password } : { username, password, otp }),
+  async challenge(username: string, password: string): Promise<Challenge> {
+    const start = Date.now()
+    const data = await post<{challenge: string; expiresInMs: number}>('login', { username, password }, undefined, '', 202)
+    if (!validId(data?.challenge) || 'token' in data || !Number.isSafeInteger(data.expiresInMs) ||
+        data.expiresInMs <= 0 || data.expiresInMs > 180000) throw new Error(invalid)
+    return {challenge: data.challenge, expiresAt: start + data.expiresInMs}
+  },
+  verify: (challenge: string, code: string) => session('verify', { challenge, code }),
   async logout(token = csrf) {
     if (await post('logout', {}, undefined, token) !== null) throw new Error(invalid)
   },
