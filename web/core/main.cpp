@@ -2,6 +2,7 @@
 // serializes mutations, and passes only the command's specific arguments here.
 #include "backups/Backups.h"
 #include "history/Git.h"
+#include "history/LocalHistory.h"
 #include "images/Images.h"
 #include "search/Replace.h"
 #include "search/Tags.h"
@@ -178,7 +179,7 @@ Object section(const Object &in) {
         const auto text = in["text"].toString();
         if (text.toUtf8().size() > maxEdit)
             throw QString("A single edited section can contain at most 8 MiB. Split the paste.");
-        note = note.save(text);
+        note = note.save(text, false, in["root"].toString(), in["checkpoint"].toBool());
     } else if (direction) {
         const auto near = in["boundary"].toInteger(-1);
         if (near < 0) {
@@ -224,6 +225,28 @@ QJsonValue run(const Object &in) {
         throw QString("Workspace unavailable.");
     if (op == "section")
         return section(in);
+    if (op == "localHistory") {
+        const auto history = LocalHistory::list(root, in["note"].toString());
+        check(history.error);
+        Array versions;
+        for (const auto &v : history.versions)
+            versions.append(Object{{"id", v.id}, {"created", stamp(v.created)}, {"bytes", v.bytes}});
+        return Object{{"revision", QString::fromLatin1(history.revision)}, {"versions", versions}};
+    }
+    if (op == "localPreview") {
+        const auto preview = LocalHistory::preview(root, in["note"].toString(), arg);
+        check(preview.error);
+        return Object{{"text", preview.text}, {"truncated", preview.truncated}};
+    }
+    if (op == "localRestore") {
+        check(LocalHistory::restore(root, in["note"].toString(), arg,
+                                    in["revision"].toString().toLatin1()).error);
+        return QJsonValue::Null;
+    }
+    if (op == "moveHistory") {
+        const auto error = LocalHistory::move(root, in["note"].toString(), arg);
+        return error.isEmpty() ? Object{} : Object{{"warning", "Renamed, but local history could not move. " + error}};
+    }
     if (op == "scan") {
         const auto index = Vault::scan(root);
         return Object{{"notes", Array::fromStringList(index.notes)},

@@ -115,11 +115,11 @@ export function checkRevision(actual, expected) {
   expect(actual === expected, 'Changed on disk. Your edits were not written. Copy them before reloading.', 409)
 }
 
-export async function saveNote(root, { path, text, revision }) {
+export async function saveNote(root, { path, text, revision, checkpoint }) {
   const note = await locate(root, path)
   string(text, 8 * 1024 * 1024)
   expect(Buffer.byteLength(text) <= 8 * 1024 * 1024, 'A single edited section can contain at most 8 MiB.', 413)
-  return current(await core(root, 'section', { note, text, ...snapshot(revision) }))
+  return current(await core(root, 'section', { note, text, checkpoint: checkpoint === true, ...snapshot(revision) }))
 }
 
 export async function createEntry(root, path, folder) {
@@ -136,6 +136,8 @@ export async function moveEntry(root, path, to) {
   const target = await locate(root, to, 'new')
   if ((await lstat(file)).isFile()) markdown(to)
   await rename(file, target)
+  const { warning } = await core(root, 'moveHistory', { note:file, arg:target })
+  return warning ? { warning } : null
 }
 
 export async function trashEntry(root, path, trash) {
@@ -157,7 +159,7 @@ export async function tags(root, body) {
   }
   const result = await core(root, 'tags', { text: note.text, tags: body.tags })
   if (write) {
-    const saved = await saveNote(root, { path: body.path, revision: body.revision, text: result.text })
+    const saved = await saveNote(root, { path: body.path, revision: body.revision, text: result.text, checkpoint:true })
     // Reopening at offset zero could select a different page boundary. Return
     // the exact changed section so undo cannot duplicate or drop its tail.
     if (body.returnNote === true) return saved

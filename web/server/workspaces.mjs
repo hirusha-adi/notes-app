@@ -266,9 +266,20 @@ export class Workspaces {
         case 'backupDownload': return backupDownload(root,body)
         case 'read': return (await readNote(root, body.path, body)).note
         case 'save': result = await saveNote(root,body); break
+        case 'localHistory':
+        case 'localPreview':
+        case 'localRestore': {
+          const note = await locate(root,body.path)
+          if (op === 'localHistory') return core(root,op,{ note })
+          const arg = string(body.id,100)
+          if (op === 'localPreview') return core(root,op,{ note,arg })
+          const revision = string(body.revision,64)
+          expect(/^[a-f0-9]{64}$/.test(revision), 'Reopen local history before restoring.',409)
+          return core(root,op,{ note,arg,revision })
+        }
         case 'create': await createEntry(root,body.path,body.folder === true); break
         case 'trash': await trashEntry(root, body.path, this.trash); break
-        case 'rename': await moveEntry(root, body.path, body.to); break
+        case 'rename': return moveEntry(root, body.path, body.to)
         case 'image': result = await importImage(root,body,upload); break
         case 'getImage': return getImage(root,body)
         case 'tags': result = await tags(root,body); break

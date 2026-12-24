@@ -7,7 +7,7 @@ set(src "${CMAKE_CURRENT_LIST_DIR}/../../desktop/src")
 add_executable(vesper-core main.cpp
     ${src}/storage/NoteFile.cpp
     ${src}/backups/Backups.cpp ${src}/backups/SnapshotTree.cpp
-    ${src}/history/Git.cpp ${src}/images/Images.cpp
+    ${src}/history/Git.cpp ${src}/history/LocalHistory.cpp ${src}/images/Images.cpp
     ${src}/search/Search.cpp ${src}/search/Replace.cpp ${src}/search/Tags.cpp
     ${src}/workspace/Vault.cpp ${src}/workspace/Config.cpp)
 target_include_directories(vesper-core PRIVATE ${src})
