@@ -1,4 +1,5 @@
 import { api, setToken } from './api'
+import { forgetNavigation } from './navigation'
 import './login.css'
 
 const host = document.querySelector<HTMLElement>('#app')!
@@ -40,6 +41,8 @@ function showPassword(show: boolean) {
 }
 
 function lock(message = '') {
+  document.body.setAttribute('data-private', '')
+  forgetNavigation()
   setToken('')
   password.value = otp.value = ''
   showPassword(false)
@@ -54,12 +57,15 @@ async function unlock({token}: {token: string}) {
   setToken(token)
   password.value = otp.value = ''
   showPassword(false)
+  document.body.removeAttribute('data-private')
   dialog.close()
   document.title = 'Vesper'
   if (!loaded) {
     const { start } = await import('./app')
     await start(host, async () => {
-      try { await api.logout() }
+      const request = api.logout()
+      lock()
+      try { await request }
       finally { location.reload() }
     })
     loaded = true

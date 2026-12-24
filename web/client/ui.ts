@@ -57,6 +57,7 @@ export function run(action:Action) {
 }
 export function fail(error:unknown){notify(error instanceof Error ? error.message : String(error),true)}
 export function notify(message:string,error=false){
+    if(document.body.hasAttribute('data-private'))return
     const host=document.querySelector('dialog[open]:last-of-type')??document.body
     document.querySelectorAll('.vnotice').forEach(n=>n.remove())
     const n=el('div','vnotice'+(error?' error':''),icon(error?'circle-help':'check'),message)

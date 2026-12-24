@@ -3,6 +3,7 @@ import './shell.css'
 import './panels.css'
 import {api,setWorkspace,type Workspace,type Hit} from './api'
 import {applyTheme} from './colors'
+import {stored,remember} from './navigation'
 import {Tabs,validMode,type Tab} from './tabs'
 import {Explorer,attachSplitter} from './explorer'
 import {SearchPanel} from './search'
@@ -15,13 +16,6 @@ export async function start(host:HTMLElement,logout:()=>void){
     await app.init()
 }
 const narrow=()=>innerWidth<=760
-const storageKey='vesper:'
-function stored(key:string){
-    try{return JSON.parse(localStorage.getItem(storageKey+key)??'null')}catch{return null}
-}
-function remember(key:string,value:unknown){
-    try{localStorage.setItem(storageKey+key,JSON.stringify(value))}catch{/* Storage is optional. */}
-}
 
 export class Shell {
     workspace!:Workspace
@@ -135,7 +129,7 @@ export class Shell {
         }
     }
     persist(){
-        if(!this.workspace)return
+        if(!this.workspace||!this.node.isConnected)return
         const tabs=this.tabs.list.map(({path,mode,editing})=>({path,mode,editing}))
         remember('workspace:'+this.workspace.name,{
             tabs,path:this.tabs.path,pins:[...this.explorer.bookmarks],
@@ -199,7 +193,6 @@ export class Shell {
     }
     private async signOut(){
         await this.tabs.flush()
-        this.persist()
         this.logout()
     }
     async refresh(reloadAll=false){
@@ -368,7 +361,8 @@ export class Shell {
         this.showTabs();this.pullStatus()
         this.starter.hidden=!!current
         this.header.hidden=this.status.hidden=!current
-        document.title=(path?title(path)+'  —  ':'')+ws.name+'  —  Vesper'
+        if(this.node.isConnected&&!document.body.hasAttribute('data-private'))
+            document.title=(path?title(path)+'  —  ':'')+ws.name+'  —  Vesper'
         if(current){
             const back=tool('arrow-left','Back  Alt+Left',()=>this.tabs.step(-1))
             const forward=tool('arrow-right','Forward  Alt+Right',()=>this.tabs.step(1))
