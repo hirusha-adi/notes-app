@@ -27,6 +27,12 @@ export class LoginLimit {
     this.pending = 0
   }
 
+  // When the operator has designated a proxy, traffic from other services
+  // on the same Docker network must not bypass its access controls.
+  allowPeer(req) {
+    return !this.proxies.size || this.proxies.has(address(req.socket.remoteAddress))
+  }
+
   client(req) {
     const peer = address(req.socket.remoteAddress)
     expect(peer, 'Missing client address.', 403)
