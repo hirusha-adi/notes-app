@@ -28,6 +28,8 @@ html, body {margin:0; min-height:100%; background:#191919}
     font-size:15px;
 }
 #login input:focus {outline:0; border-color:#a78bfa; box-shadow:0 0 0 3px #a78bfa1f}
+#login [hidden] {display:none!important}
+#otp-field {margin-top:18px}
 #login #username {margin-bottom:18px}
 #login .secret {position:relative}
 #login #password {padding-right:44px}
@@ -37,6 +39,6 @@ html, body {margin:0; min-height:100%; background:#191919}
 #reveal:hover, #reveal[aria-pressed=true] {color:white; background:#353535}
 #login #notice {margin:15px 0 0; color:#ffaaaa; font-size:13px; line-height:1.5}
 #login #notice:empty {display:none}
-#login #submit {gap:8px; background:#a78bfa; color:#181818; height:43px; width:100%; margin-top:25px}
-#login #submit:hover {background:#ba9eff}
-#login #submit:disabled {opacity:.65;cursor:progress}
+#login button:not(#reveal) {gap:8px; background:#a78bfa; color:#181818; height:43px; width:100%; margin-top:25px}
+#login button:not(#reveal):hover {background:#ba9eff}
+#login button:not(#reveal):disabled {opacity:.65;cursor:progress}

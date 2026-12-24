@@ -68,24 +68,60 @@ let workspace = ''
 let csrf = ''
 export function setWorkspace(name: string) { workspace = name }
 export function setToken(token: string) { csrf = token }
-async function post<T>(route: string, values: Record<string, unknown> = {}, file?: File): Promise<T> {
-  const body = { ...values, workspace }
+export class Unauthorized extends Error {}
+export interface Session { token: string; expiresAt: number }
+const invalid = 'Unexpected server response. Check your connection and try again.'
+
+async function json(response: Response) {
+  if (response.headers.get('content-type')?.split(';')[0] !== 'application/json') throw new Error(invalid)
+  const data = await response.json().catch(() => { throw new Error(invalid) })
+  if (!response.ok) {
+    const message = typeof data?.error === 'string' ? data.error : 'The server could not complete the request.'
+    if (response.status === 401) throw new Unauthorized(message)
+    throw new Error(message)
+  }
+  return data
+}
+async function post<T>(route: string, values: Record<string, unknown> = {}, file?: File, token = csrf): Promise<T> {
+  const auth = ['login', 'session', 'logout', 'activity'].includes(route)
+  if (!auth && !token) throw new Unauthorized('Sign in to continue.')
+  const body = auth ? values : { ...values, workspace }
   const suffix = file ? '?' + new URLSearchParams(body as Record<string, string>) : ''
   const response = await fetch('/api/' + route + suffix, {
-    method: 'POST', credentials: 'same-origin',
-    headers: { 'Content-Type': file ? 'application/octet-stream' : 'application/json', 'X-Vesper': csrf },
+    method: 'POST', credentials: 'same-origin', redirect: 'error',
+    signal: auth ? AbortSignal.timeout(15000) : undefined,
+    headers: { 'Content-Type': file ? 'application/octet-stream' : 'application/json', 'X-Vesper': token },
     body: file ?? JSON.stringify(body)
   })
-  if (response.status === 401 && route !== 'login' && route !== 'session')
+  if (!auth && token === csrf && response.status === 401)
     window.dispatchEvent(new Event('vesper-locked'))
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(data.error || 'The server could not complete the request.')
-  return data as T
+  const data = await json(response)
+  if (!auth && token !== csrf) throw new Unauthorized('Your session changed. Try again.')
+  return data
+}
+async function session(route: 'session' | 'login' | 'activity', values?: Record<string, string>): Promise<Session> {
+  // Start the clock before the request, so network delays cannot extend the lock deadline.
+  const start = Date.now()
+  const data = await post<{token: string; expiresInMs: number}>(route, values)
+  if (typeof data?.token !== 'string' || !/^[\w-]{43}$/.test(data.token) ||
+      !Number.isSafeInteger(data.expiresInMs) || data.expiresInMs <= 0) throw new Error(invalid)
+  return {token: data.token, expiresAt: start + data.expiresInMs}
 }
 export const api = {
-  session: () => post<{ token: string }>('session'),
-  login: (username: string, password: string) => post<{ token: string }>('login', { username, password }),
-  logout: () => post<void>('logout'),
+  async authOptions(): Promise<{totp: boolean}> {
+    const data = await json(await fetch('/api/auth-options', {
+      credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000)
+    }))
+    if (typeof data?.totp !== 'boolean') throw new Error(invalid)
+    return data
+  },
+  session: () => session('session'),
+  activity: () => session('activity'),
+  login: (username: string, password: string, otp?: string) =>
+    session('login', otp === undefined ? { username, password } : { username, password, otp }),
+  async logout(token = csrf) {
+    if (await post('logout', {}, undefined, token) !== null) throw new Error(invalid)
+  },
   workspaces: () => post<string[]>('workspaces'),
   createWorkspace: (name: string) => post<string>('new', { name }),
   open: (name: string) => post<Workspace>('open', { name }),

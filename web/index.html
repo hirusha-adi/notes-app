@@ -11,22 +11,29 @@
 <body>
   <div id="app"></div>
   <dialog id="login" aria-labelledby="title">
-    <form id="credentials">
+    <form id="credentials" method="post">
       <div class="identity"><img src="/vesper.svg" width="46" height="46" alt="">Vesper</div>
       <h1 id="title">Sign in to your notes</h1>
-      <label for="username">Username</label>
-      <input id="username" name="username" required autofocus autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="256">
-      <label for="password">Password</label>
-      <div class="secret">
-        <input name="password" id="password" type="password" autocomplete="current-password" maxlength="1024" required>
-        <button id="reveal" type="button" aria-label="Show password" aria-pressed="false">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-            <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.2"/>
-          </svg>
-        </button>
+      <div id="signin-fields">
+        <label for="username">Username</label>
+        <input id="username" name="username" required autofocus autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="256">
+        <label for="password">Password</label>
+        <div class="secret">
+          <input name="password" id="password" type="password" autocomplete="current-password" maxlength="1024" required>
+          <button id="reveal" type="button" aria-label="Show password" aria-pressed="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.2"/>
+            </svg>
+          </button>
+        </div>
+        <div id="otp-field" hidden>
+          <label for="otp">Authenticator code</label>
+          <input name="otp" id="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" disabled>
+        </div>
       </div>
       <p role="alert" id="notice"></p>
-      <button id="submit" type="submit">Sign in <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" aria-hidden="true"><path d="M4 12H20M13 5l7 7-7 7"/></svg></button>
+      <button id="submit" type="submit" disabled>Sign in <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" aria-hidden="true"><path d="M4 12H20M13 5l7 7-7 7"/></svg></button>
+      <button id="retry-options" type="button" hidden>Retry connection</button>
     </form>
   </dialog>
   <noscript>Vesper needs JavaScript to edit your notes.</noscript>

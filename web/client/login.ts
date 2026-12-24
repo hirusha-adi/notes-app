@@ -6,10 +6,32 @@ const dialog = document.querySelector<HTMLDialogElement>('#login')!
 const form = document.querySelector<HTMLFormElement>('#credentials')!
 const username = document.querySelector<HTMLInputElement>('#username')!
 const password = document.querySelector<HTMLInputElement>('#password')!
+const otp = document.querySelector<HTMLInputElement>('#otp')!
+const otpField = document.querySelector<HTMLElement>('#otp-field')!
+const retryOptions = document.querySelector<HTMLButtonElement>('#retry-options')!
 const submit = document.querySelector<HTMLButtonElement>('#submit')!
 const reveal = document.querySelector<HTMLButtonElement>('#reveal')!
 const notice = document.querySelector('#notice')!
 let loaded = false
+
+async function options() {
+  retryOptions.hidden = true
+  submit.disabled = true
+  try {
+    const { totp } = await api.authOptions()
+    otpField.hidden = otp.disabled = !totp
+    otp.required = totp
+    submit.disabled = false
+  } catch {
+    retryOptions.hidden = false
+    notice.textContent = 'Could not load sign-in options. Check your connection and try again.'
+  }
+}
+
+retryOptions.onclick = () => {
+  notice.textContent = ''
+  void options()
+}
 
 function showPassword(show: boolean) {
   password.type = show ? 'text' : 'password'
@@ -19,17 +41,19 @@ function showPassword(show: boolean) {
 
 function lock(message = '') {
   setToken('')
-  password.value = ''
+  password.value = otp.value = ''
   showPassword(false)
   notice.textContent = message
   document.title = 'Sign in · Vesper'
   if (!dialog.open) dialog.showModal()
   if (username.value) password.focus()
+  void options()
 }
 
 async function unlock({token}: {token: string}) {
   setToken(token)
-  password.value = ''
+  password.value = otp.value = ''
+  showPassword(false)
   dialog.close()
   document.title = 'Vesper'
   if (!loaded) {
@@ -48,10 +72,10 @@ window.addEventListener('pageshow', event => { if (event.persisted) location.rel
 reveal.onclick = () => showPassword(password.type === 'password')
 form.onsubmit = async event => {
   event.preventDefault()
+  if (submit.disabled) return
   submit.disabled = true
   notice.textContent = ''
-  try { await unlock(await api.login(username.value, password.value)) }
+  try { await unlock(await api.login(username.value, password.value, otp.disabled ? undefined : otp.value)) }
   catch (err) { lock(err instanceof Error ? err.message : 'Unable to sign in.') }
-  finally { submit.disabled = false }
 }
 api.session().then(unlock).catch(() => lock())
