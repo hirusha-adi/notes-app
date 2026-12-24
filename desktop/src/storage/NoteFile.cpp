@@ -1,4 +1,5 @@
 #include "NoteFile.h"
+#include "history/LocalHistory.h"
 
 #include <QCryptographicHash>
 #include <QFile>
@@ -216,7 +217,7 @@ QString copySpan(QFile &source, QSaveFile &target, qint64 offset, qint64 count) 
 }
 } // namespace
 
-NoteFile NoteFile::save(const QString &updatedText, bool force) const {
+NoteFile NoteFile::save(const QString &updatedText, bool force, const QString &workspace, bool checkpoint) const {
     NoteFile result = *this;
     auto fail = [&](const QString &message) {
         result.error = message;
@@ -271,6 +272,13 @@ NoteFile NoteFile::save(const QString &updatedText, bool force) const {
     source.close(); // Allow Windows to replace the original file.
     if (verify && changedOnDisk())
         return fail(conflict);
+    if (!workspace.isEmpty() && (verify || QFileInfo::exists(path))) {
+        const auto error = LocalHistory::capture(workspace, path, checkpoint || force);
+        if (!error.isEmpty())
+            return fail("Could not save local history. " + error);
+        if (verify && changedOnDisk())
+            return fail(conflict);
+    }
     if (!target.commit())
         return fail(target.errorString());
 

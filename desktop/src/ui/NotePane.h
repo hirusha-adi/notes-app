@@ -23,7 +23,7 @@ class NotePane final : public QWidget {
     ~NotePane() override;
     bool load(qint64 offset = 0);
     void checkExternal();
-    bool flush();
+    bool flush(bool checkpoint = false);
     bool dirty() const;
     bool safeToEvict() const;
     QString path() const { return file.path; }
@@ -62,7 +62,7 @@ class NotePane final : public QWidget {
     void cancelLineCount();
     void updateNavigation();
     void schedule();
-    void save();
+    void save(bool checkpoint = false);
     void saved();
     void showError(const QString &message);
     QString root;

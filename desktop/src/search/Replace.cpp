@@ -1,4 +1,5 @@
 #include "Replace.h"
+#include "history/LocalHistory.h"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -255,8 +256,12 @@ struct Transaction::Data {
     void switchFiles(bool forward) {
         // Preflight every source before publishing anything. Never hold a file
         // descriptor per match or even per note in a large workspace.
-        for (const auto &change : changes)
+        for (const auto &change : changes) {
             checkCurrent(change, forward);
+            const auto error = LocalHistory::capture(root, target(root, change.relative), true);
+            if (!error.isEmpty())
+                throw Failure{"Could not save local history for " + change.relative + ". " + error};
+        }
         qsizetype committed = 0;
         const auto failure = attempt([&] {
             for (const auto &change : changes) {

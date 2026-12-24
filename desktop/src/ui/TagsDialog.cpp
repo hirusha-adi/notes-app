@@ -230,6 +230,8 @@ void TagsDialog::finish(QString search) {
         cursor.setPosition(change.offset + change.length, QTextCursor::KeepAnchor);
         cursor.insertText(change.replacement);
         cursor.endEditBlock();
+        if (!pane->flush(true))
+            return;
     }
     requested = std::move(search);
     QDialog::accept();

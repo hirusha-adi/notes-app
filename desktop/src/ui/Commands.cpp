@@ -62,7 +62,7 @@ void Window::registerCommands() {
     command("Find previous", "Shift+F3", [this] { search->step(true); });
     command("Save current note", "Ctrl+S", [this] {
         if (active())
-            active()->flush();
+            active()->flush(true);
     });
     command("Toggle reading view", "Ctrl+E", [this] { toggleReading(); });
     command("Toggle source mode", "Ctrl+Shift+E", [this] {

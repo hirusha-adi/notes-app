@@ -34,7 +34,10 @@ class NoteFile {
     // Run off the UI thread. Zero means cancelled, unreadable or stale.
     qint64 firstLineNumber(const std::function<bool()> &cancelled = {}) const;
     bool changedOnDisk() const;
-    NoteFile save(const QString &updatedText, bool force = false) const;
+    // Workspace edits retain a local recovery copy before replacing the file.
+    // A checkpoint bypasses time grouping without bypassing conflict checks.
+    NoteFile save(const QString &updatedText, bool force = false,
+                  const QString &workspace = {}, bool checkpoint = false) const;
 
   private:
     void readPage(QFile &file);

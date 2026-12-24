@@ -291,7 +291,7 @@ QWidget *Window::centerPane() {
         bar, "check", "Save now  Ctrl+S",
         [this] {
             if (active())
-                active()->flush();
+                active()->flush(true);
         },
         14);
     saveIndicator->setFixedSize(22, 22);

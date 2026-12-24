@@ -1,6 +1,7 @@
 #include "Explorer.h"
 #include "Window.h"
 #include "editor/Editor.h"
+#include "history/LocalHistory.h"
 #include "workspace/Vault.h"
 #include <QDate>
 #include <QDesktopServices>
@@ -104,6 +105,8 @@ void Window::renameEntry(const QString &path) {
         notify("Rename failed. Check the name and write permission.");
         return;
     }
+    if (const auto error = LocalHistory::move(root, path, target); !error.isEmpty())
+        notify("Renamed, but local history could not move. " + error);
     for (int i = 0; i < tabs->count(); ++i) {
         auto prior = tabs->tabData(i).toString();
         if (!belongsTo(prior, path))

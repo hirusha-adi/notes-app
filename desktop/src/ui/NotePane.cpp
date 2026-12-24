@@ -223,7 +223,7 @@ void NotePane::checkExternal() {
     }
 }
 
-void NotePane::save() {
+void NotePane::save(bool checkpoint) {
     if (writer || !modified || !failure.isEmpty() || !valid)
         return;
     // A save replaces the file. Stop any outstanding read of the old
@@ -232,8 +232,9 @@ void NotePane::save() {
     written = revision;
     writer = new QFutureWatcher<NoteFile>(this);
     connect(writer, &QFutureWatcherBase::finished, this, &NotePane::saved);
-    writer->setFuture(
-        QtConcurrent::run([snapshot = file, text = markdown()] { return snapshot.save(text); }));
+    writer->setFuture(QtConcurrent::run([snapshot = file, text = markdown(), root = root, checkpoint] {
+        return snapshot.save(text, false, root, checkpoint);
+    }));
     emit changed();
 }
 
@@ -258,7 +259,7 @@ void NotePane::saved() {
     emit changed();
 }
 
-bool NotePane::flush() {
+bool NotePane::flush(bool checkpoint) {
     edit->finishImports();
     if (writer)
         saved(); // result() joins an outstanding write.
@@ -266,7 +267,7 @@ bool NotePane::flush() {
         return true;
     debounce.stop();
     if (failure.isEmpty()) {
-        save();
+        save(checkpoint);
         if (writer)
             saved();
     }
@@ -292,7 +293,7 @@ bool NotePane::flush() {
         return true;
     }
     if (overwrite && dialog.clickedButton() == overwrite) {
-        auto result = file.save(markdown(), true);
+        auto result = file.save(markdown(), true, root);
         if (!result.error.isEmpty()) {
             showError(result.error);
             return false;
