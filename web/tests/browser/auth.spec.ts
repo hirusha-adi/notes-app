@@ -256,7 +256,7 @@ test.describe('Discord delivery failure', () => {
     expect(response.status()).toBe(503)
     expect(await response.text()).not.toContain('Private delivery failure detail')
     await expectLocked(page)
-    await expect(page.locator('#notice')).toContainText('Could not confirm delivery of a Discord code')
+    await expect(page.locator('#notice')).toContainText('Could not send a Discord code')
     await expect(page.locator('#otp')).toBeHidden()
     expect(site.codes).toEqual([])
     expect((await session(page, site.url)).status()).toBe(401)
