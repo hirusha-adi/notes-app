@@ -556,7 +556,6 @@ bool SettingsDialog::apply() {
     pushChanged = false;
     window->applyPreferences();
     savedScheme = Ui::scheme();
-    window->commitTimer.start();
     showMessage("Settings saved.");
     showSchedule();
     return true;

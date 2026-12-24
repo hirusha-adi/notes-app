@@ -50,10 +50,6 @@ void Window::applyPreferences() {
     updateHistoryButton();
 }
 
-bool Window::autoCommitEnabled() const {
-    return config.error().isEmpty() && timeline.automaticCommitsEnabled();
-}
-
 bool Window::readyToSwitch() {
     if (!timeline.busy())
         return true;
@@ -67,11 +63,12 @@ bool Window::finishEditing(std::function<void()> resume) {
     const bool detecting = timeline.action() == History::Detect;
     if (leavingWorkspace || timeline.recovering() || (!detecting && !flushAll()))
         return false;
+    // A close flushes Markdown only. Wait for existing Git writes, never
+    // create a new commit because the user closed or changed workspaces.
     if (!detecting && timeline.action() != History::Initialize && timeline.action() != History::Push &&
-        timeline.action() != History::ScheduledPush && (!commitTimer.isActive() || !autoCommitEnabled()))
+        timeline.action() != History::ScheduledPush && timeline.action() != History::Commit &&
+        timeline.action() != History::AutoCommit)
         return true;
-    // A save may occur just before closing, or during a previous snapshot.
-    // Let the worker finish, then recheck for any pending commit before leaving.
     leavingWorkspace = true;
     setEnabled(false);
     connect(
@@ -84,8 +81,6 @@ bool Window::finishEditing(std::function<void()> resume) {
             });
         },
         Qt::SingleShotConnection);
-    if (!timeline.busy())
-        startHistory(History::AutoCommit);
     return false;
 }
 
@@ -123,7 +118,8 @@ void Window::newWorkspace() {
 }
 
 void Window::initializeWorkspace() {
-    if (!config.save({{"git/autoCommit", true},
+    if (!config.save({{"git/autoCommit", false},
+                      {"git/pushEnabled", false},
                       {"backup/enabled", true},
                       {"backup/hours", 1},
                       {"backup/keepDays", 2}})) {
@@ -161,15 +157,6 @@ void Window::configureHistory() {
     connect(&scheduleTimer, &QTimer::timeout, this, &Window::runScheduled);
     scheduleTimer.start();
     QTimer::singleShot(1500, this, &Window::runScheduled);
-    commitTimer.setSingleShot(true);
-    commitTimer.setInterval(5000);
-    connect(&commitTimer, &QTimer::timeout, this, [this] {
-        if (timeline.busy() || QApplication::activeModalWidget() || leavingWorkspace ||
-            search->changingFiles())
-            commitTimer.start();
-        else if (autoCommitEnabled())
-            startHistory(History::AutoCommit);
-    });
     connect(&timeline, &History::started, this, [this](History::Action action) {
         pullButton->setEnabled(false);
         if (action == History::Pull) {
@@ -190,8 +177,6 @@ void Window::configureHistory() {
                     // tabs whose files still exist in the restored tree.
                     setWorkspace(root);
                     openFirst = !active();
-                    if (action != History::Pull)
-                        commitTimer.start();
                 }
                 updateHistoryButton();
                 if (action == History::Pull) {
@@ -240,8 +225,6 @@ bool Window::startHistory(History::Action action, const QString &argument) {
             pane->cancelSearch();
         saveSession();
     }
-    if (action == History::AutoCommit || action == History::Commit)
-        commitTimer.stop();
     timeline.start(action, argument);
     return true;
 }

@@ -51,7 +51,6 @@ class Window final : public QMainWindow {
     bool finishEditing(std::function<void()> resume);
     void enterWorkspace(const QString &path, bool fresh = false);
     void updateHistoryButton();
-    bool autoCommitEnabled() const;
     void help();
     void toggleLeft();
     void toggleRight();
@@ -121,7 +120,7 @@ class Window final : public QMainWindow {
     bool navigating = false, restoring = false, outline = true;
     bool openFirst = false;
     bool leavingWorkspace = false;
-    QTimer check, scan, scheduleTimer, commitTimer;
+    QTimer check, scan, scheduleTimer;
     WorkspaceConfig config;
     WorkspaceHistory timeline;
     QToolButton *historyButton, *pullButton;

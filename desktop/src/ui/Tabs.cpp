@@ -105,7 +105,6 @@ void Window::activate(int index) {
     if (!pane) {
         pane = new NotePane(root, path);
         pane->applyPreferences(config.values());
-        connect(pane, &NotePane::savedToDisk, this, [this] { commitTimer.start(); });
         connect(pane, &NotePane::savedToDisk, search, &SearchPanel::refresh);
         opened.insert(path, pane);
         documents->addWidget(pane);
@@ -215,7 +214,6 @@ void Window::setWorkspace(const QString &directory, const QString &initial) {
         notify("Choose a workspace outside the reserved _backups folder.");
         return;
     }
-    commitTimer.stop();
     if (!flushAll())
         return;
     saveSession();

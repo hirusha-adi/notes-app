@@ -71,7 +71,6 @@ void Window::create(const QString &selection, bool folder) {
         notify("Could not create " + name + ". Check for an existing entry and write permission.");
         return;
     }
-    commitTimer.start();
     files->showFiles();
     files->refresh();
     if (folder)
@@ -122,7 +121,6 @@ void Window::renameEntry(const QString &path) {
     for (auto &entry : history)
         if (belongsTo(entry, path))
             entry = target + entry.mid(path.size());
-    commitTimer.start();
     files->relocate(path, target);
     activate(tabs->currentIndex());
 }
@@ -146,7 +144,6 @@ void Window::trash(const QString &path) {
         if (belongsTo(tabs->tabData(i).toString(), path))
             closeTab(i);
     restoring = false;
-    commitTimer.start();
     files->relocate(path, {});
     activate(tabs->currentIndex());
 }

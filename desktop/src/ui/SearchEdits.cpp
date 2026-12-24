@@ -154,7 +154,6 @@ bool SearchPanel::write(const std::shared_ptr<Search::Transaction> &operation, i
         if (auto *pane = window->opened.value(QDir(root).filePath(path)))
             pane->syncReplacement(direction);
     }
-    window->commitTimer.start();
     if (window->active())
         window->active()->focusText();
     return true;
