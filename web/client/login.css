@@ -43,8 +43,8 @@ body[data-private] :is(#app,.vmodal,.vnotice), #login [hidden] {display:none!imp
 #login #notice {margin:15px 0 0; color:#ffaaaa; font-size:13px; line-height:1.5}
 #login #notice.info {margin-top:-10px; color:#c6c6c6}
 #login #notice:empty {display:none}
-#login button:not(#reveal) {gap:8px; background:#a78bfa; color:#181818; height:43px; width:100%; margin-top:25px}
-#login button:not(#reveal):hover {background:#ba9eff}
-#login button:not(#reveal):disabled {opacity:.65;cursor:progress}
+#login form > button {gap:8px; background:#a78bfa; color:#181818; height:43px; width:100%; margin-top:25px}
+#login form > button:hover {background:#ba9eff}
+#login form > button:disabled {opacity:.65;cursor:progress}
 #login #back-to-login {margin-top:8px; height:36px; color:#c8c8c8; background:transparent}
 #login #back-to-login:hover {background:#323232; color:white}
