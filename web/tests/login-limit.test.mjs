@@ -95,3 +95,52 @@ test('only a verified Caddy request with a single forwarded address sets the cli
     assert.throws(() => limit.client(req), {status:403})
   }
 })
+
+test('a masked Docker gateway slows repeated failures without locking out other browsers', async t => {
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:100})
+  const limit = dockerLimit()
+  const first = viaCaddy('172.18.0.1'), second = viaCaddy('172.18.0.1')
+  assert.ok(await limit.allowPeer(first))
+  assert.ok(await limit.allowPeer(second))
+  const headers = {}
+  const res = { setHeader(name, value) { headers[name] = value } }
+  await assert.rejects(limit.check(first,res,bad), /invalid/)
+  assert.match(headers['Set-Cookie'], /^__Host-vesper-attempt=[\w-]{32}; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=300$/)
+  first.headers.cookie = headers['Set-Cookie'].split(';')[0]
+  for (let i=1; i<10; ++i) await assert.rejects(limit.check(first,res,bad), /invalid/)
+  await assert.rejects(limit.check(first,res,()=>{}), {status:429})
+  assert.equal(headers['Retry-After'],300)
+  let passed = false
+  const success = limit.check(second,res,() => { passed=true })
+  t.mock.timers.tick(4999)
+  await Promise.resolve()
+  assert.equal(passed,false)
+  t.mock.timers.tick(1)
+  await success
+  assert.equal(passed,true)
+  // A cookie-less request still encounters the aggregate delay.
+  const next = assert.rejects(limit.check(second,res,bad), /invalid/)
+  assert.equal(limit.pending,1)
+  t.mock.timers.tick(5000)
+  await next
+  assert.notEqual(headers['Set-Cookie'].split(';')[0],first.headers.cookie)
+  second.headers.cookie = 'other=abc; ' + headers['Set-Cookie'].split(';')[0]
+  const retry = limit.check(second,res,()=>{})
+  t.mock.timers.tick(5000)
+  await retry
+  assert.match(headers['Set-Cookie'], /^__Host-vesper-attempt=; .*Max-Age=0$/)
+  t.mock.timers.tick(300000)
+  await limit.check(first,res,()=>{})
+  assert.equal(limit.failures.size,0)
+})
+
+test('a real visitor IP keeps its own throttle even if the browser drops cookies', async () => {
+  const limit = dockerLimit(), req = viaCaddy(client)
+  assert.ok(await limit.allowPeer(req))
+  const res = {setHeader(name){ assert.notEqual(name,'Set-Cookie') }}
+  for (let i=0; i<10; ++i) await assert.rejects(limit.check(req,res,bad), /invalid/)
+  await assert.rejects(limit.check(req,res,()=>{}), {status:429})
+  const different = viaCaddy(other)
+  assert.ok(await limit.allowPeer(different))
+  await limit.check(different,res,()=>{})
+})
