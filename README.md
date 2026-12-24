@@ -169,7 +169,7 @@ python3 tests/compose.py  # Temporary mounts, network and credentials
 node tests/https.mjs     # Test the Caddy example with a private CA on loopback
 ```
 
-The test suites use disposable workspaces and local bare Git remotes. Discord delivery is simulated locally, including in the Compose and HTTPS tests. No real webhook is needed. The benchmark creates a roughly 128 MiB active note and 5,000 smaller notes and drives Chromium. Allow space for the input and its atomic replacement. See the [native benchmark](desktop/README.md#observed-linux-performance) for the desktop workload.
+The test suites use disposable workspaces and local bare Git remotes. Discord delivery is simulated locally, including in the Compose and HTTPS tests. No real webhook is needed. The benchmark creates a roughly 128 MiB active note and 5,000 smaller notes and drives Chromium. Allow space for the input, its local history checkpoint and its atomic replacement. See the [native benchmark](desktop/README.md#observed-linux-performance) for the desktop workload.
 
 ## Source map
 
