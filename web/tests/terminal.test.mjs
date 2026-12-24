@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -85,6 +85,24 @@ test('a helper launch failure does not blame the folder or kernel', async t => {
   assert.deepEqual(await response.json(), {
     error:'The terminal failed to start. Try opening it again from your workspace.'
   })
+})
+
+test('shell redirection edits notes and cannot truncate a sibling workspace', linux, async t => {
+  const { root, post, login } = await fixture(t)
+  const note = join(root, target.workspace, target.folder, 'Plan.md')
+  const other = join(root,'Other','Private.md')
+  await mkdir(join(root,'Other'))
+  await writeFile(note,'An earlier and longer draft')
+  await writeFile(other,'Leave intact')
+  const owner = await login()
+  const stream = await post('terminal/open',owner,target)
+  assert.equal(stream.status,200)
+  const id = stream.headers.get('x-terminal-id')
+  const data = 'printf new > Plan.md\rprintf draft >> Plan.md\rprintf denied > ../../Other/Private.md\rexit\r'
+  assert.equal((await post('terminal/input',owner,{id,data})).status,200)
+  await stream.text()
+  assert.equal(await readFile(note,'utf8'),'newdraft')
+  assert.equal(await readFile(other,'utf8'),'Leave intact')
 })
 
 test('only the opening session can control a terminal, and session changes end its stream', linux, async t => {
