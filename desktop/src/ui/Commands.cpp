@@ -34,6 +34,8 @@ void Window::registerCommands() {
     command("New workspace", {}, [this] { newWorkspace(); });
     command("Manage backups", {}, [this] { showSettings(2); });
     command("Git history and push", {}, [this] { showSettings(3); });
+    command("Pull from origin", {}, [this] { syncNow(WorkspaceHistory::Pull); });
+    command("Commit and push to origin", {}, [this] { syncNow(WorkspaceHistory::Push); });
     command("Open workspace", "Ctrl+Shift+O", [this] { switchWorkspace(); });
     command("Quick switcher", "Ctrl+O", [this] { choose(false); });
     command("Search workspace", "Ctrl+Shift+F", [this] { search->open(true, false); });
@@ -240,7 +242,7 @@ void Window::help() {
         "Ctrl+click     Follow a link while editing\n\n"
         "Paste or drop an image, then select the preview to change its size or alignment.\n\n"
         "Settings → Backups keeps two days of hourly copies by default.\n"
-        "Use Pull in the toolbar to update a clean branch from origin before editing.");
+        "Use Pull before editing and Push to commit and send your changes.");
 }
 
 void Window::editTags(const QString &path) {

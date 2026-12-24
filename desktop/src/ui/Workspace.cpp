@@ -10,6 +10,7 @@
 #include <QFileDialog>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
 #include <QToolTip>
 
@@ -130,17 +131,43 @@ void Window::initializeWorkspace() {
     startHistory(History::Initialize);
 }
 
+void Window::syncNow(History::Action action) {
+    if (timeline.busy() || search->changingFiles()) {
+        notify("Wait for the workspace operation to finish before syncing.");
+        return;
+    }
+    if (!timeline.canPull()) {
+        showSettings(3);
+        return;
+    }
+    const auto origin = timeline.origin();
+    if (action == History::Push) {
+        QMessageBox confirm(QMessageBox::Question, "Push workspace", {}, QMessageBox::Cancel, this);
+        confirm.setTextFormat(Qt::PlainText);
+        confirm.setText("Commit all workspace changes and push the current branch to " + origin + "?");
+        confirm.setInformativeText("This includes new files, staged changes and the branch’s history. "
+                                   "New ignored files and _backups stay out of this commit.");
+        auto *push = confirm.addButton("Push", QMessageBox::AcceptRole);
+        confirm.setDefaultButton(QMessageBox::Cancel);
+        confirm.exec();
+        if (confirm.clickedButton() != push)
+            return;
+    }
+    toolbarSync = true;
+    if (!startHistory(action, origin))
+        toolbarSync = false;
+}
+
 void Window::updateHistoryButton() {
-    pullButton->setVisible(timeline.canPull());
     pullButton->setEnabled(!timeline.busy());
+    pushButton->setEnabled(!timeline.busy());
     const auto pushed = timeline.lastPush();
-    QString tip = "Pull changes from origin · Fast-forward only";
-    if (timeline.canPull())
-        tip += "\n" + timeline.origin();
+    QString target = timeline.canPull() ? "\n" + timeline.origin() : "\nSet up a remote in Git history";
     if (pushed.isValid())
-        tip +=
+        target +=
             "\nLast successful push · " + QLocale().toString(pushed.toLocalTime(), QLocale::ShortFormat);
-    pullButton->setToolTip(tip);
+    pullButton->setToolTip("Pull changes from origin · Fast-forward only" + target);
+    pushButton->setToolTip("Commit changes and push to origin" + target);
     QString error;
     for (const auto action : {History::ScheduledBackup, History::ScheduledPush, History::AutoCommit}) {
         error = timeline.lastError(action);
@@ -159,18 +186,21 @@ void Window::configureHistory() {
     QTimer::singleShot(1500, this, &Window::runScheduled);
     connect(&timeline, &History::started, this, [this](History::Action action) {
         pullButton->setEnabled(false);
-        if (action == History::Pull) {
-            pullButton->setFixedWidth(97);
-            pullButton->setText("Pulling…");
+        pushButton->setEnabled(false);
+        if (toolbarSync) {
+            if (action == History::Pull)
+                pullButton->setText("Pulling…");
+            else
+                pushButton->setText("Pushing…");
             setEnabled(false);
         }
     });
     connect(&timeline, &History::finished, this,
             [this](History::Action action, const History::Outcome &out) {
-                if (action == History::Pull) {
+                if (toolbarSync) {
                     setEnabled(true);
                     pullButton->setText("Pull");
-                    pullButton->setFixedWidth(64);
+                    pushButton->setText("Push");
                 }
                 if (out.reload) {
                     // Discard clean, stale editors and their undo stacks. Reopen only
@@ -179,13 +209,19 @@ void Window::configureHistory() {
                     openFirst = !active();
                 }
                 updateHistoryButton();
-                if (action == History::Pull) {
+                if (toolbarSync) {
+                    toolbarSync = false;
+                    const bool pulling = action == History::Pull;
+                    auto *button = pulling ? pullButton : pushButton;
                     if (out.error.isEmpty()) {
-                        QToolTip::showText(pullButton->mapToGlobal(pullButton->rect().bottomLeft()),
-                                           out.message, pullButton);
+                        QToolTip::showText(button->mapToGlobal(button->rect().bottomLeft()),
+                                           out.message, button);
                     } else {
-                        auto *warning = new QMessageBox(QMessageBox::Warning, "Could not pull changes",
-                                                        out.error, QMessageBox::Ok, this);
+                        auto *warning = new QMessageBox(
+                            QMessageBox::Warning, pulling ? "Could not pull changes" : "Could not push changes",
+                            {}, QMessageBox::Ok, this);
+                        warning->setTextFormat(Qt::PlainText);
+                        warning->setText(out.error);
                         warning->setAttribute(Qt::WA_DeleteOnClose);
                         warning->open();
                     }

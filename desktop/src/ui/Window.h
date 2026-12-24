@@ -51,6 +51,7 @@ class Window final : public QMainWindow {
     bool finishEditing(std::function<void()> resume);
     void enterWorkspace(const QString &path, bool fresh = false);
     void updateHistoryButton();
+    void syncNow(WorkspaceHistory::Action action);
     void help();
     void toggleLeft();
     void toggleRight();
@@ -123,6 +124,7 @@ class Window final : public QMainWindow {
     QTimer check, scan, scheduleTimer;
     WorkspaceConfig config;
     WorkspaceHistory timeline;
-    QToolButton *historyButton, *pullButton;
+    QToolButton *historyButton, *pullButton, *pushButton;
+    bool toolbarSync = false;
     int defaultMode() const;
 };

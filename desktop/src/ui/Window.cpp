@@ -24,6 +24,22 @@
 #include <QTextBlock>
 
 namespace {
+// Keep the tabs and both sync actions reachable in a narrow split pane.
+class WorkspaceStrip final : public QFrame {
+  public:
+    QList<QToolButton *> sync, shortcuts;
+
+  protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QFrame::resizeEvent(event);
+        for (auto *action : sync)
+            action->setToolButtonStyle(width() < 540 ? Qt::ToolButtonIconOnly
+                                                     : Qt::ToolButtonTextBesideIcon);
+        for (auto *action : shortcuts)
+            action->setVisible(width() >= 430);
+    }
+};
+
 // Keep the full path in the accessible label even on a narrow split pane.
 class ElidedLabel final : public QLabel {
   public:
@@ -147,7 +163,7 @@ QWidget *Window::centerPane() {
     pane->setMinimumWidth(295);
     pane->setObjectName("paper");
     auto *col = makeLayout<QVBoxLayout>(pane);
-    auto *strip = new QFrame;
+    auto *strip = new WorkspaceStrip;
     strip->setObjectName("strip");
     auto *tabsRow = makeLayout<QHBoxLayout>(strip, 0, 3);
     tabsRow->setContentsMargins(8, 0, 9, 0);
@@ -175,17 +191,25 @@ QWidget *Window::centerPane() {
     tool(tabsRow, "plus", "New note  Ctrl+N", [this] { newNote(); });
     tabsRow->addStretch();
     pullButton = tool(
-        tabsRow, "arrow-down-to-line", "Pull changes from origin",
-        [this] { startHistory(WorkspaceHistory::Pull); }, 17);
+        tabsRow, "arrow-down-to-line", "Pull from origin",
+        [this] { syncNow(WorkspaceHistory::Pull); }, 17);
+    pushButton = tool(
+        tabsRow, "arrow-up-to-line", "Commit and push to origin",
+        [this] { syncNow(WorkspaceHistory::Push); }, 17);
     pullButton->setObjectName("pullNow");
-    pullButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     pullButton->setText("Pull");
-    pullButton->setFixedWidth(64);
-    pullButton->hide();
-    tool(
-        tabsRow, "text-search", "Search workspace  Ctrl+Shift+F", [this] { search->open(true, false); },
-        17);
-    tool(tabsRow, "file-search", "Find a note  Ctrl+O", [this] { choose(false); }, 17);
+    pushButton->setObjectName("pushNow");
+    pushButton->setText("Push");
+    strip->sync = {pullButton, pushButton};
+    for (auto *sync : strip->sync) {
+        sync->setMaximumWidth(QWIDGETSIZE_MAX);
+        sync->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        sync->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    }
+    strip->shortcuts = {
+        tool(tabsRow, "text-search", "Search workspace  Ctrl+Shift+F",
+             [this] { search->open(true, false); }, 17),
+        tool(tabsRow, "file-search", "Find a note  Ctrl+O", [this] { choose(false); }, 17)};
     tool(tabsRow, "square-terminal", "Command palette  Ctrl+P", [this] { choose(true); }, 17);
     tool(tabsRow, "chevron-down", "Open tabs", [this] {
         QMenu menu;
