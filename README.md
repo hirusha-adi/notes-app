@@ -36,7 +36,7 @@ Open a new shell after the first install. Run `notes-app "/path/to/Personal"` to
 
 ## Web deployment on plzhackme
 
-Use a Linux Docker host with Docker Compose, Git and the GitHub CLI. The deployment script selects the container user based on the active Docker daemon. With [rootless Docker](https://docs.docker.com/engine/security/rootless/uid-gid-mapping/), container UID/GID 0 maps to the unprivileged user running the daemon. With a standard rootful daemon, the service uses 1000:1000. Keep the bind mounts and login file owned by `userx`. The service drops all capabilities, enables [no-new-privileges](https://docs.docker.com/reference/cli/docker/container/run/#optional-security-options---security-opt), uses a read-only root filesystem and requests a 1 GiB memory limit. The web app serves local assets and a same-origin API. No third-party login, CDN or database is needed.
+Use a Linux Docker host with Docker Compose, Git and the GitHub CLI. The deployment script selects the container user based on the active Docker daemon. With [rootless Docker](https://docs.docker.com/engine/security/rootless/uid-gid-mapping/), container UID/GID 0 maps to the unprivileged user running the daemon. With a standard rootful daemon, the service uses 1000:1000. Keep the bind mounts and login file owned by `userx`. The service drops all capabilities, enables [no-new-privileges](https://docs.docker.com/reference/cli/docker/container/run/#optional-security-options---security-opt), uses a read-only root filesystem and requests a 1 GiB memory limit. The web app serves local assets and a same-origin API. Public web sign-in requires outbound HTTPS to Discord for one-time code delivery. The notes stay on your server and any Git remote you configure.
 
 ### Prepare the workspaces
 
@@ -69,19 +69,21 @@ If `vesper-web:local` has already built successfully and only Compose or login s
 
 ### Before exposing the web app
 
-**Upgrading an existing install** — build a new image with `./deploy.sh` after updating the login file. Docker and non-loopback servers now require an exact HTTPS origin, Secure cookies and a password of at least 15 characters excluding outer whitespace. Keep one instance per data volume. The web login grants full access to every workspace in the volume, including Git operations and backup deletion.
+**Upgrading an existing install** — build a new image with `./deploy.sh` after updating the login file. Docker and non-loopback servers now require a Discord webhook, an exact HTTPS origin, Secure cookies and a password of at least 15 characters excluding outer whitespace. Keep one instance per data volume. The web login grants full access to every workspace in the volume, including Git operations and backup deletion.
 
 1. Set `NOTES_USERNAME`, a unique random `NOTES_PASSWORD` from a password manager, `NOTES_PUBLIC_ORIGIN=https://notes.example.org` using your real hostname and port, and `NOTES_COOKIE_SECURE=true`. Use single quotes around literal values containing `$` or `#`. Keep the origin free of paths, query strings and credentials. Use a dedicated hostname.
-2. **Enable a second factor.** On a private terminal, run the command below once. Enter its output manually as a time-based key in your authenticator app and set `NOTES_TOTP_SECRET` to the same 32 characters in `.env`. Use six digits, a 30-second period and SHA-1. Keep both clocks synchronized. An empty setting leaves password-only login enabled.
-3. Limit the proxy and Git credentials as described below. Test sign-in and sign-out over HTTPS before allowing public traffic. For stronger phishing protection, require a passkey or hardware security key at an access gateway in front of Vesper. See [OWASP's MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html).
+2. Create a **private Discord text channel**. Restrict visibility to yourself and check permissions for administrators and bots. In **Server Settings → Integrations → Webhooks**, create a [Discord webhook](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks) for that channel. Copy the full URL and paste it into `NOTES_DISCORD_WEBHOOK_URL` in `.env`. Use the standard `https://discord.com/api/webhooks/…` URL with no query string.
+3. Limit the proxy and Git credentials as described below. Rebuild with `./deploy.sh` and test sign-in and sign-out over HTTPS before allowing public traffic.
 
-```sh
-python3 -c 'import base64, secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())'
-```
+### Discord sign-in
 
-Keep a recovery copy of the key offline. Never put it in your notes, shell command arguments, online QR generators or logs. The operator can replace the key from the server if a phone is lost. Vesper rejects reused time steps, including after a restart. Wait for the next code to sign in again. The most recent accepted step is stored in `.vesper/login-counter`, outside all repositories.
+Enter your username and password. After checking both, the server sends a random six-digit numeric code to your Discord channel and [waits for delivery confirmation](https://docs.discord.com/developers/resources/webhook#execute-webhook). Enter the code in the same tab, including any leading zeros. Only a successful verification creates a session. The message contains the code and a brief warning. No usernames, passwords, note contents or workspace names are sent to Discord.
 
-Compose mounts the login file as a [file secret](https://docs.docker.com/compose/how-tos/use-secrets/). The file contains the password and optional second-factor key in plaintext. Keep it mode 0600 and outside the data directory. Keep the Git credentials outside it as well. Workspace backups can contain hidden and Git-ignored files. Maintain a separate protected backup the web service cannot change. To rotate credentials, edit `.env` and recreate the container with `./deploy.sh --no-build` (add `--keyring` if appropriate). This invalidates all server sessions.
+- A code expires **three minutes after confirmed delivery** or immediately on successful use. Five incorrect submissions invalidate it. Closing the tab loses access to the pending challenge. Use **Back** to sign in again and request a replacement. A new request invalidates the previous code. Delivery is limited to once per minute for this account.
+- Expiry invalidates the code on the server. Messages may remain in Discord history and notifications. Anyone who can read the channel can see the code. Protect your Discord account and hide notification previews on shared devices. Codes can be phished. See [OWASP’s MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html).
+- If delivery fails, the app stays locked. Check the channel, webhook and outbound HTTPS access. If the URL was exposed or the channel is no longer accessible, delete the old webhook, configure a replacement in `.env` and recreate the container. If you receive an unexpected code, change the Vesper password and recreate the container to invalidate existing sessions.
+
+Compose mounts the login file as a [file secret](https://docs.docker.com/compose/how-tos/use-secrets/). The file contains the password and Discord webhook URL in plaintext. Keep it mode 0600 and outside the data directory. Keep the Git credentials outside it as well. Workspace backups can contain hidden and Git-ignored files. Maintain a separate protected backup the web service cannot change. To rotate credentials, edit `.env` and recreate the container with `./deploy.sh --no-build` (add `--keyring` if appropriate). This invalidates all server sessions.
 
 ### HTTPS reverse proxy
 
@@ -98,7 +100,7 @@ notes.example.org {
 
 Set `NOTES_TRUSTED_PROXIES` in `.env` to the proxy's exact, stable IP on that network. Use a comma-separated list for multiple proxies. Check the address with `docker network inspect intranet_1 --format '{{range .Containers}}{{println .Name .IPv4Address}}{{end}}'` and omit the subnet suffix. If the address changes, update the setting and recreate the service. With this setting, only listed peers can use the API, and the last hop must **overwrite** `X-Real-IP` with a single verified client address. A proxy behind another load balancer needs its own trusted upstream configuration.
 
-If the list is empty, the app ignores forwarded addresses. All visitors through one proxy then share its limit of ten failed sign-ins per five minutes. In either case use request limits at the public edge, especially on `POST /api/login`. Preserve the original Host and Origin. Allow long Git requests and image uploads. Exclude credentials, cookies, request bodies and query strings from proxy logs. Image and backup URLs can contain note paths.
+If the list is empty, the app ignores forwarded addresses. All visitors through one proxy then share its limit of ten failed sign-ins per five minutes. In either case use request limits at the public edge, especially on `POST /api/login` and `POST /api/verify`. Preserve the original Host and Origin. Allow long Git requests and image uploads. Exclude credentials, cookies, request bodies and query strings from proxy logs. Image and backup URLs can contain note paths.
 
 ### Session behavior
 
@@ -130,7 +132,7 @@ Inspect the deployment with `docker compose ps`, `docker compose logs --tail=100
 
 ## Web development and verification
 
-Use Linux with Node.js 24+, npm, Git, CMake 3.22+, a C++20 compiler and Qt 6.5+ Core and Gui development libraries. On Debian 13 install `git cmake make g++ qt6-base-dev qt6-image-formats-plugins` and a suitable Node.js distribution. Create the root `.env` from the example, set the login and point `NOTES_DATA_DIR` at a dedicated, writable absolute directory. For local HTTP, keep the default loopback bind, leave `NOTES_PUBLIC_ORIGIN` and `NOTES_TRUSTED_PROXIES` blank, and set `NOTES_COOKIE_SECURE=false`. Use separate development credentials. From the repository root run
+Use Linux with Node.js 24+, npm, Git, CMake 3.22+, a C++20 compiler and Qt 6.5+ Core and Gui development libraries. On Debian 13 install `git cmake make g++ qt6-base-dev qt6-image-formats-plugins` and a suitable Node.js distribution. Create the root `.env` from the example, set the login and point `NOTES_DATA_DIR` at a dedicated, writable absolute directory. For local HTTP, keep the default loopback bind, leave `NOTES_PUBLIC_ORIGIN` and `NOTES_TRUSTED_PROXIES` blank, and set `NOTES_COOKIE_SECURE=false`. Only loopback development can leave `NOTES_DISCORD_WEBHOOK_URL` empty for password-only sign-in. Use separate development credentials. From the repository root run
 
 ```sh
 cd web
@@ -139,7 +141,7 @@ npm run build
 npm start
 ```
 
-Visit `http://127.0.0.1:8080`. After TypeScript or CSS edits, run `npm run client` and restart the server. After C++ changes, use `npm run core`. The production image includes the locked OTPAuth runtime and its dependency. Development packages stay in the build stage.
+Visit `http://127.0.0.1:8080`. After TypeScript or CSS edits, run `npm run client` and restart the server. After C++ changes, use `npm run core`. The Node server uses only built-in modules. Development packages stay in the build stage.
 
 ```sh
 # From web/, after building
@@ -153,7 +155,7 @@ python3 tests/compose.py  # Temporary mounts, network and credentials
 node tests/https.mjs     # Test the Caddy example with a private CA on loopback
 ```
 
-The test suites use disposable workspaces and local bare Git remotes. The benchmark creates a roughly 128 MiB active note and 5,000 smaller notes and drives Chromium. Allow space for the input and its atomic replacement. See the [native benchmark](desktop/README.md#observed-linux-performance) for the desktop workload.
+The test suites use disposable workspaces and local bare Git remotes. Discord delivery is simulated locally, including in the Compose and HTTPS tests. No real webhook is needed. The benchmark creates a roughly 128 MiB active note and 5,000 smaller notes and drives Chromium. Allow space for the input and its atomic replacement. See the [native benchmark](desktop/README.md#observed-linux-performance) for the desktop workload.
 
 ## Source map
 
