@@ -81,7 +81,7 @@ If `vesper-web:local` has already built successfully and only Compose or login s
 
 Enter your username and password. After checking both, the server sends a random six-digit numeric code to your Discord channel and [waits for delivery confirmation](https://docs.discord.com/developers/resources/webhook#execute-webhook). Enter the code in the same tab, including any leading zeros. Only a successful verification creates a session. The message contains the code and a brief warning. No usernames, passwords, note contents or workspace names are sent to Discord.
 
-- A code expires **three minutes after confirmed delivery** or immediately on successful use. Five incorrect submissions invalidate it. Closing the tab loses access to the pending challenge. Use **Back** to sign in again and request a replacement. A new request invalidates the previous code. Delivery is limited to once per minute for this account.
+- A code expires **three minutes after confirmed delivery** or immediately on successful use. Five incorrect submissions invalidate it. Closing the tab loses access to the pending challenge. Use **Back** to start a new sign-in. Different devices can sign in at the same time. Each request gets its own code and expiry, even from the same IP. To limit webhook traffic, the server allows five delivery requests in a rolling minute after password verification.
 - Expiry invalidates the code on the server. Messages may remain in Discord history and notifications. Anyone who can read the channel can see the code. Protect your Discord account and hide notification previews on shared devices. Codes can be phished. See [OWASP’s MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html).
 - If delivery fails, the app stays locked. Check the channel, webhook and outbound HTTPS access. If the URL was exposed or the channel is no longer accessible, delete the old webhook, configure a replacement in `.env` and recreate the container. If you receive an unexpected code, change the Vesper password and recreate the container to invalidate existing sessions.
 
@@ -94,15 +94,17 @@ Only the proxy should be able to reach the service. Port 8080 is internal to `in
 ```caddy
 notes.example.org {
     header Strict-Transport-Security "max-age=31536000"
-    reverse_proxy hirusha-notes-app:8080 {
-        header_up X-Real-IP {http.request.remote.host}
-    }
+    reverse_proxy hirusha-notes-app:8080
 }
 ```
 
-Set `NOTES_TRUSTED_PROXIES` in `.env` to the proxy's exact, stable IP on that network. Use a comma-separated list for multiple proxies. Check the address with `docker network inspect intranet_1 --format '{{range .Containers}}{{println .Name .IPv4Address}}{{end}}'` and omit the subnet suffix. If the address changes, update the setting and recreate the service. With this setting, only listed peers can use the API, and the last hop must **overwrite** `X-Real-IP` with a single verified client address. A proxy behind another load balancer needs its own trusted upstream configuration.
+For a Caddy service named `caddy` on `intranet_1`, set `NOTES_TRUSTED_PROXIES='docker:caddy'` in `.env`. Substitute its unique Docker service name or network alias if different. The app checks each API connection's peer against [Docker DNS](https://docs.docker.com/engine/network/#dns-services) on every request. Recreating Caddy with a different address requires no app restart. Missing or ambiguous DNS answers block API access. Keep control of that name and network restricted to trusted administrators. A dedicated proxy network is preferable when unrelated services share the host.
 
-If the list is empty, the app ignores forwarded addresses. All visitors through one proxy then share its limit of ten failed sign-ins per five minutes. In either case use request limits at the public edge, especially on `POST /api/login`, `POST /api/verify` and `POST /api/terminal/open`. Allow the last route to stream long-lived responses without buffering. Preserve the original Host and Origin. Allow long Git requests and image uploads. Exclude credentials, cookies, request bodies and query strings from proxy logs. Image and backup URLs can contain note paths.
+In this mode the app accepts one `X-Forwarded-For` address from Caddy and ignores `X-Real-IP`. [Caddy's defaults](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults) handle this for direct HTTPS visitors. An upstream load balancer requires separate proxy configuration. For a fixed-address proxy the older comma-separated exact IP list still works with a single **overwritten** `X-Real-IP` header. Leaving the setting empty ignores all forwarded headers and uses the immediate peer for throttling.
+
+Normally ten failed password checks in five minutes throttle that client IP. [Rootless Docker can mask source addresses](https://docs.docker.com/engine/security/rootless/troubleshoot/#docker-run--p-does-not-propagate-source-ip-addresses). When Caddy reports a Docker subnet or loopback address in `docker:` mode, a five-minute, HttpOnly attempt cookie separates browser failure counts. It grants no access. After ten failures across those browsers in five minutes, password checks take an extra five seconds even if cookies are discarded. Existing sessions remain usable. Prefer preserving real client IPs when configuring the Docker host.
+
+Use request limits at the public edge, especially on `POST /api/login`, `POST /api/verify` and `POST /api/terminal/open`. Allow the last route to stream long-lived responses without buffering. Preserve the original Host and Origin. Allow long Git requests and image uploads. Exclude credentials, cookies, request bodies and query strings from proxy logs. Image and backup URLs can contain note paths.
 
 ### Session behavior
 
