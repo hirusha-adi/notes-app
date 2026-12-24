@@ -17,6 +17,7 @@ interface Session {
     sections:Sections
     timer?:number
     pending?:Promise<void>
+    checkpoint?:boolean
     failure?:string
     dirty:boolean
     used:number
@@ -211,11 +212,14 @@ export class Tabs {
         const position=await this.navigate(hit.offset,undefined,true)
         if(position!==undefined)editor.revealPosition(position,hit.characters)
     }
-    async save(tab=this.current){
+    saveNow(){return this.save(this.current,true)}
+    async save(tab=this.current,checkpoint=false){
         const s=tab?.loaded
         if(!s||!tab)return
         window.clearTimeout(s.timer)
         if(!s.dirty)return
+        // Preserve an explicit save requested during an earlier autosave.
+        if(checkpoint)s.checkpoint=true
         if(s.pending)return s.pending
         const write=async()=>{
             s.failure=undefined
@@ -223,7 +227,9 @@ export class Tabs {
                 const text=s.editor.text()
                 if(text!==s.saved.text){
                     const before=s.saved
-                    s.saved=await api.save(tab.path,text,before.revision)
+                    const force=s.checkpoint
+                    s.checkpoint=undefined
+                    s.saved=await api.save(tab.path,text,before.revision,force)
                     s.saved.firstLine=before.firstLine
                     s.sections.saved(before,s.saved)
                     this.lineNumbers(tab)
@@ -237,6 +243,7 @@ export class Tabs {
             throw error
         }).finally(()=>{
             s.pending=undefined
+            s.checkpoint=undefined
             this.hooks.status()
             this.trim()
         })

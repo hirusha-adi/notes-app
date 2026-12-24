@@ -403,7 +403,7 @@ export class Shell {
     private saveStatus(){
         const s=this.tabs.current?.loaded
         const state=s?.failure?'Save failed':s?.pending?'Saving…':s?.dirty?'Unsaved':'Saved'
-        const label=button(state,()=>s?.failure?this.conflict(label):this.tabs.save(),'flat '+(s?.failure?'problem':s?.dirty?'changed':'saved'),
+        const label=button(state,()=>s?.failure?this.conflict(label):this.tabs.saveNow(),'flat '+(s?.failure?'problem':s?.dirty?'changed':'saved'),
             s?.failure?'circle-help':s?.dirty?'rotate-ccw':'check')
         label.title=s?.failure??'Save now  Ctrl+S'
         this.status.replaceChildren(label,box('grow'),this.counts,this.modeName,tool('maximize-2','Full screen  F11',()=>this.fullscreen()))
@@ -414,7 +414,7 @@ export class Shell {
     }
     private conflict(anchor:HTMLElement){
         menu(anchor,[
-            ['Retry saving','check',()=>this.tabs.save()],
+            ['Retry saving','check',()=>this.tabs.saveNow()],
             ['Save a copy…','copy',async()=>{
                 const path=await this.tabs.copyUnsaved()
                 if(path){await this.refresh();await this.open(path)}
@@ -517,7 +517,7 @@ export class Shell {
             ['Quick search files and tags','search',()=>this.explorer.quick(),'Ctrl+Alt+F'],
             ['Show files','files',()=>{this.left(true);this.explorer.showTree()},'Ctrl+Shift+L'],
             ["Today's note",'calendar-days',()=>this.daily(),'Ctrl+Alt+D'],
-            ['Save current note','check',()=>this.tabs.save(),'Ctrl+S'],
+            ['Save current note','check',()=>this.tabs.saveNow(),'Ctrl+S'],
             ['Live Preview','pencil-line',()=>this.mode(0)],
             ['Toggle reading view','book-open',()=>this.mode(2),'Ctrl+E'],
             ['Toggle source mode','file-text',()=>this.mode(1),'Ctrl+Shift+E'],

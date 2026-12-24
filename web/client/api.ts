@@ -51,6 +51,7 @@ export interface Hit {
   digest: string
 }
 export interface Report { snapshot?: string; hits: Hit[]; truncated: boolean; skipped: number }
+export interface LocalVersion { id: string; created: string; bytes: number }
 export interface History {
   branch: string
   origin: string
@@ -141,7 +142,11 @@ export const api = {
   createWorkspace: (name: string) => post<string>('new', { name }),
   open: (name: string) => post<Workspace>('open', { name }),
   read: (path: string, section: Section = {}) => post<Note>('read', { path, ...section }),
-  save: (path: string, text: string, revision: string) => post<Note>('save', { path, text, revision }),
+  save: (path: string, text: string, revision: string, checkpoint?: boolean) =>
+    post<Note>('save', { path, text, revision, checkpoint }),
+  localHistory: (path: string) => post<{ versions: LocalVersion[]; revision: string }>('localHistory', { path }),
+  localPreview: (path: string, id: string) => post<{ text: string; truncated: boolean }>('localPreview', { path, id }),
+  localRestore: (path: string, id: string, revision: string) => post<null>('localRestore', { path, id, revision }),
   create: (path: string, folder: boolean) => post<void>('create', { path, folder }),
   rename: (path: string, to: string) => post<void>('rename', { path, to }),
   trash: (path: string) => post<void>('trash', { path }),
