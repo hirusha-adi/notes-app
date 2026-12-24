@@ -150,6 +150,7 @@ node tests/benchmark.mjs
 # After building the Docker image
 python3 tests/credentials.py vesper-web:local
 python3 tests/compose.py  # Temporary mounts, network and credentials
+node tests/https.mjs     # Test the Caddy example with a private CA on loopback
 ```
 
 The test suites use disposable workspaces and local bare Git remotes. The benchmark creates a roughly 128 MiB active note and 5,000 smaller notes and drives Chromium. Allow space for the input and its atomic replacement. See the [native benchmark](desktop/README.md#observed-linux-performance) for the desktop workload.
