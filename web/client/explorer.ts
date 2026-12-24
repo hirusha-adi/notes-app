@@ -241,10 +241,16 @@ export class Explorer {
         this.tree.replaceChildren(container)
         if(!this.flat.length)this.tree.append(box('vempty','Create a note to get started.'))
     }
-    // The browser has no access to the user's SSH terminal. Only copy a quoted
-    // command for the operator to paste in an existing server-side session.
     async terminal(parent:string){
-        const {name,hostDirectory}=this.shell.workspace
+        const {name,hostDirectory,containerTerminal}=this.shell.workspace
+        if(containerTerminal){
+            // The new tab consumes this fragment once. It gets neither an
+            // opener nor a copy of this tab's private navigation storage.
+            const target=new URLSearchParams({workspace:name,folder:parent})
+            window.open('/terminal.html#'+target,'_blank','noopener,noreferrer')
+            return
+        }
+        // Outside Docker, keep the existing copy-for-SSH action.
         const root=hostDirectory||'/srv/hirusha-notes-data/'+name
         const path=parent?root+'/'+parent:root
         if(/[\x00-\x1f\x7f]/.test(path))throw Error('This folder name cannot be copied safely.')
@@ -281,9 +287,12 @@ export class Explorer {
         const s=this.shell
         const choices:Entry[]=[
             ['New note','square-pen',()=>s.newItem(false,parent)],
-            ['New folder','folder-plus',()=>s.newItem(true,parent)],
+            ['New folder','folder-plus',()=>s.newItem(true,parent)]]
+        if(s.workspace.containerTerminal)
+            choices.push(['Open in terminal','square-terminal',()=>this.terminal(parent)])
+        else choices.push(
             ['Open in local terminal','square-terminal',()=>this.localTerminal(parent)],
-            ['Copy terminal command','copy',()=>this.terminal(parent)]]
+            ['Copy terminal command','copy',()=>this.terminal(parent)])
         if(path&&!folder)choices.push(
             ['Edit tags…','tag',()=>s.tags(path)],
             [this.bookmarks.has(path)?'Remove bookmark':'Bookmark','bookmark',()=>this.bookmark(path)])

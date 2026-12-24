@@ -183,7 +183,8 @@ export function settings(s:Shell,page:string){
         picker(h.copies.map(c=>({id:c.id,name:date(c.created)+' · '+c.kind,hint:`${c.files} files · ${(c.bytes/1048576).toFixed(1)} MB`})),'No backups yet')
         body.append(box('vrow end',
             tool('folder-open','Browse backup files',browseBackup,'needs-selection'),
-            tool('square-terminal','Copy terminal command for backup folder',()=>s.explorer.terminal(selected?'_backups/'+selected+'/files':'_backups')),
+            tool('square-terminal',s.workspace.containerTerminal?'Open backup folder in terminal':'Copy terminal command for backup folder',
+                ()=>s.explorer.terminal(selected?'_backups/'+selected+'/files':'_backups')),
             box('grow'),
             button('Verify',()=>action('verify',selected),'needs-selection'),
             button('Restore',()=>action('restoreBackup',selected,'Restore backup','Replace workspace files with this backup? A safety copy will be made first.',true),'needs-selection'),
