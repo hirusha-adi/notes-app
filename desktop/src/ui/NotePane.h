@@ -24,6 +24,7 @@ class NotePane final : public QWidget {
     bool load(qint64 offset = 0);
     void checkExternal();
     bool flush(bool checkpoint = false);
+    void requestCheckpoint() { checkpointPending = true; }
     bool dirty() const;
     bool safeToEvict() const;
     QString path() const { return file.path; }
@@ -79,7 +80,7 @@ class NotePane final : public QWidget {
     QFutureWatcher<qint64> *lineCounter = nullptr;
     QFutureWatcher<NoteFile> *searcher = nullptr;
     QFutureWatcher<NoteFile> *writer = nullptr;
-    bool modified = false, loading = false, valid = false;
+    bool modified = false, loading = false, valid = false, checkpointPending = false;
     int revision = 0, written = 0, saveDelay = 650;
     QString failure;
 };

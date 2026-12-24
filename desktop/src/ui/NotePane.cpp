@@ -144,6 +144,7 @@ void NotePane::apply(const NoteFile &fresh, qint64 firstLine) {
     edit->setPlainText(file.text);
     edit->setReadOnly(false);
     modified = false;
+    checkpointPending = false;
     valid = true;
     updateFirstLine();
     loading = false;
@@ -230,6 +231,8 @@ void NotePane::save(bool checkpoint) {
     // snapshot, keeping known offsets since edits only affect this section.
     cancelLineCount();
     written = revision;
+    checkpoint = checkpoint || checkpointPending;
+    checkpointPending = false;
     writer = new QFutureWatcher<NoteFile>(this);
     connect(writer, &QFutureWatcherBase::finished, this, &NotePane::saved);
     writer->setFuture(QtConcurrent::run([snapshot = file, text = markdown(), root = root, checkpoint] {

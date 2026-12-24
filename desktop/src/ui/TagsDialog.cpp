@@ -230,8 +230,9 @@ void TagsDialog::finish(QString search) {
         cursor.setPosition(change.offset + change.length, QTextCursor::KeepAnchor);
         cursor.insertText(change.replacement);
         cursor.endEditBlock();
-        if (!pane->flush(true))
-            return;
+        // Keep the whole change in the editor undo stack and let the normal
+        // background writer capture a separate checkpoint on its next save.
+        pane->requestCheckpoint();
     }
     requested = std::move(search);
     QDialog::accept();
