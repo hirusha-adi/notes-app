@@ -82,14 +82,20 @@ test('only the opening session can control a terminal, and session changes end i
   const dimensions = { id, cols:80, rows:24 }
   assert.equal((await post('terminal/input', other, dimensions)).status, 410)
   assert.equal((await post('terminal/close', other, { id })).status, 410)
-  assert.equal((await post('terminal/input', owner, { id, data:'stty size\r' })).status, 200)
   const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader()
-  let output = ''
-  while (!output.includes('31 96')) {
-    const { value, done } = await reader.read()
-    assert.ok(!done, 'Terminal ended before reporting its original size')
-    output += value
+  async function checkSize(expected) {
+    assert.equal((await post('terminal/input', owner, { id, data:'stty size\r' })).status, 200)
+    let output = ''
+    while (!output.includes(expected)) {
+      const { value, done } = await reader.read()
+      assert.ok(!done, 'Terminal ended before reporting its size')
+      output += value
+      assert.doesNotMatch(output, /stty: /)
+    }
   }
+  await checkSize('31 96')
+  assert.equal((await post('terminal/input', owner, dimensions)).status, 200)
+  await checkSize('24 80')
   assert.equal((await post('logout', owner)).status, 200)
   while (!(await reader.read()).done) { /* Drain the final prompt through EOF. */ }
 

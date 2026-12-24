@@ -1,5 +1,6 @@
 #include "Sandbox.h"
 
+#include <asm/termbits.h>
 #include <cerrno>
 #include <cstdint>
 #include <fcntl.h>
@@ -133,7 +134,8 @@ bool addRules(scmp_filter_ctx filter) {
         return false;
 
     // Metadata readers such as ls gracefully omit optional file attributes.
-    for (int nr : {SCMP_SYS(getxattr), SCMP_SYS(lgetxattr), SCMP_SYS(fgetxattr)})
+    for (int nr : {SCMP_SYS(getxattr), SCMP_SYS(lgetxattr), SCMP_SYS(fgetxattr),
+                   SCMP_SYS(listxattr), SCMP_SYS(llistxattr), SCMP_SYS(flistxattr)})
         if (seccomp_rule_add(filter, SCMP_ACT_ERRNO(ENOTSUP), nr, 0) < 0)
             return false;
 
@@ -143,8 +145,14 @@ bool addRules(scmp_filter_ctx filter) {
             return false;
     // The inherited PTY predates Landlock, so allow only ordinary terminal
     // modes and queries. Injection and console-control ioctls remain denied.
-    for (scmp_datum_t op : {TCGETS, TCSETS, TCSETSW, TCSETSF, TIOCGWINSZ, TIOCGPGRP, TIOCGSID, FIONREAD,
-                   FIONBIO, FIOCLEX, FIONCLEX})
+    constexpr scmp_datum_t modes[] = {
+        TCGETS, TCSETS, TCSETSW, TCSETSF,
+#ifdef TCGETS2
+        TCGETS2, TCSETS2, TCSETSW2, TCSETSF2,
+#endif
+        TIOCGWINSZ, TIOCGPGRP, TIOCGSID, FIONREAD, FIONBIO, FIOCLEX, FIONCLEX
+    };
+    for (scmp_datum_t op : modes)
         if (seccomp_rule_add(filter, SCMP_ACT_ALLOW, SCMP_SYS(ioctl), 1, equals(1, op)) < 0)
             return false;
     return true;
