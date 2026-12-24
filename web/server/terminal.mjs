@@ -56,6 +56,7 @@ export class Terminals {
       signal.removeEventListener('abort',close)
       ready.reject(new RequestError('Could not open this folder in an isolated terminal.',503))
       child.stdout.unpipe(res)
+      child.stdout.destroy()
       child.stdin.destroy()
       control.destroy()
       if (child.exitCode === null && !child.signalCode) child.kill()

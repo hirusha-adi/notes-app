@@ -246,6 +246,8 @@ form.onsubmit = async event => {
       notice.textContent = error.message
       submit.disabled = password.disabled = false
       password.focus()
+    } else if (!id && error instanceof ApiError && error.status === 503) {
+      finish('Unable to start an isolated shell. Check that the folder still exists and the Docker host supports Linux Landlock ABI 3 or newer.')
     } else finish(error instanceof ApiError && error.status === 401 ? expired : lost)
   }
 }
