@@ -8,15 +8,19 @@ services:
     environment:
       NOTES_HOST_DIRECTORY: ${NOTES_DATA_DIR:-/srv/hirusha-notes-data}
     read_only: true
-    security_opt: [no-new-privileges:true]
+    security_opt: [no-`w-privileges:true]
     cap_drop: [ALL]
     mem_limit: 1g
     pids_limit: 96
     stop_grace_period: 150s
     tmpfs:
       - /tmp:rw,nosuid,nodev,noexec,mode=1777,size=192m
-    ports:
-      - "${NOTES_LISTEN:-127.0.0.1}:${NOTES_PORT:-8080}:8080"
+    # ports:
+      # - "${NOTES_LISTEN:-127.0.0.1}:${NOTES_PORT:-8080}:8080"
+    expose:
+      - 8080
+    networks:
+      - intranet_1
     volumes:
       - type: bind
         source: ${NOTES_DATA_DIR:-/srv/hirusha-notes-data}
@@ -34,3 +38,7 @@ services:
 secrets:
   vesper_login:
     file: ${NOTES_ENV_FILE:-.env}
+
+networks:
+  intranet_1:
+    external: true
