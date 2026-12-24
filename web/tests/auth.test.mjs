@@ -103,8 +103,12 @@ test('the HTTP boundary checks origins, both factors, replay and CSRF before dis
   assert.deepEqual(Object.keys(challenge).sort(),['challenge','expiresInMs'])
   assert.equal(challenge.expiresInMs,180000)
   assert.equal((await post('session')).status,401)
-  assert.equal((await post('login',login)).status,429)
-  assert.equal(deliveries.length,1)
+  // Both devices can request codes, even when they share a public IP.
+  const second = await post('login',login)
+  assert.equal(second.status,202)
+  assert.equal(deliveries.length,2)
+  const other = await second.json()
+  assert.notEqual(other.challenge, challenge.challenge)
   const proof = {challenge:challenge.challenge,code:deliveries[0]}
   assert.equal((await post('verify',proof,{origin:'https://different.example.org'})).status,403)
   const results = await Promise.all([post('verify',proof),post('verify',proof)])
@@ -113,6 +117,15 @@ test('the HTTP boundary checks origins, both factors, replay and CSRF before dis
   const cookie = result.headers.get('set-cookie').split(';')[0]
   const {token} = await result.json()
   assert.equal((await post('verify',proof)).status,410)
+  const verified = await post('verify',{challenge:other.challenge,code:deliveries[1]})
+  assert.equal(verified.status,200)
+  const secondCookie = verified.headers.get('set-cookie').split(';')[0]
+  assert.notEqual(secondCookie,cookie)
+  const secondToken = (await verified.json()).token
+  assert.equal((await post('session',{},{cookie:secondCookie})).status,200)
+  assert.equal((await post('logout',{},{cookie:secondCookie,'x-vesper':secondToken})).status,200)
+  assert.equal((await post('session',{},{cookie:secondCookie})).status,401)
+  assert.equal((await post('session',{},{cookie})).status,200)
   for (const op of ['read','history','action','save','activity','logout'])
     assert.equal((await post(op,{},{cookie})).status,401)
   assert.deepEqual(called,[])
