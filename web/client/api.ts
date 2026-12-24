@@ -68,7 +68,8 @@ let workspace = ''
 let csrf = ''
 export function setWorkspace(name: string) { workspace = name }
 export function setToken(token: string) { csrf = token }
-export class Unauthorized extends Error {}
+export class ApiError extends Error {}
+export class Unauthorized extends ApiError {}
 export interface Session { token: string; expiresAt: number }
 const invalid = 'Unexpected server response. Check your connection and try again.'
 
@@ -78,7 +79,7 @@ async function json(response: Response) {
   if (!response.ok) {
     const message = typeof data?.error === 'string' ? data.error : 'The server could not complete the request.'
     if (response.status === 401) throw new Unauthorized(message)
-    throw new Error(message)
+    throw new ApiError(message)
   }
   return data
 }

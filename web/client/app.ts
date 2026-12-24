@@ -113,9 +113,9 @@ export class Shell {
         this.node.remove()
         this.search.reset()
         window.clearTimeout(this.pendingStats)
+        this.tabs.reset(true)
         if(this.tabs.dirty)return true
         this.events.abort()
-        this.tabs.reset()
         return false
     }
     resume(){
@@ -537,7 +537,7 @@ export class Shell {
         ]
     }
     private key(e:KeyboardEvent){
-        if(e.isComposing||document.querySelector('dialog[open]')||!this.node.isConnected||this.busy||!this.workspace)return
+        if(document.body.hasAttribute('data-private')||e.isComposing||document.querySelector('dialog[open]')||!this.node.isConnected||this.busy||!this.workspace)return
         if(e.key==='Escape'){
             if(!this.search.node.hidden){
                 // Closing the search panel must leave the highlighted match

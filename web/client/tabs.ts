@@ -322,11 +322,18 @@ export class Tabs {
         if(next)await this.open(next)
         else this.hooks.navigated()
     }
-    reset(){
+    reset(keepDrafts=false){
         ++this.navigation
-        for(const t of this.list)this.release(t)
-        this.list=[]
-        this.current=undefined
+        this.list=this.list.filter(t=>{
+            if(keepDrafts&&t.loaded?.dirty){
+                window.clearTimeout(t.loaded.timer)
+                return true
+            }
+            this.release(t)
+            return false
+        })
+        if(!this.current?.loaded)this.current=this.list[0]
+        if(this.current?.loaded)this.current.loaded.pane.hidden=false
         this.index=-1
         this.history=[]
     }

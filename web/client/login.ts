@@ -1,5 +1,5 @@
 import type { Shell } from './app'
-import { api, setToken, setWorkspace, Unauthorized, type Session } from './api'
+import { api, ApiError, setToken, setWorkspace, Unauthorized, type Session } from './api'
 import { forgetNavigation } from './navigation'
 import './login.css'
 
@@ -122,7 +122,8 @@ async function unlock(request: Promise<Session>, login = false) {
     }
   } catch (error) {
     if (attempt !== generation) return
-    if (error instanceof Unauthorized) lock(login ? error.message : current ? expired : '')
+    if (login && error instanceof ApiError) lock(error.message)
+    else if (error instanceof Unauthorized) lock(current ? expired : '')
     else lock('Could not confirm your session. Check your connection and sign in again.')
   }
 }
@@ -219,6 +220,7 @@ window.addEventListener('pagehide', conceal)
 window.addEventListener('pageshow', event => { if (event.persisted) resume() })
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return resume()
+  showPassword(false)
   if (!current || signingOut) return
   conceal()
   if (shell && !shell.busy) void shell.tabs.flush().catch(() => {})
