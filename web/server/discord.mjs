@@ -3,6 +3,8 @@ import { RequestError } from './core.mjs'
 import { expect } from './files.mjs'
 
 const lifetime = 3 * 60_000
+const deliveryWindow = 60_000
+const maxDeliveries = 5
 const expired = 'This code is no longer valid. Sign in again to request a new one.'
 
 // Only allow Discord's HTTPS execute-webhook endpoint. Do not forward secrets
@@ -25,49 +27,71 @@ export function discordDelivery(url) {
   }
 }
 
-// One server, one account. A new delivery invalidates the previous challenge.
-// The browser holds the random challenge identifier. Only Discord gets the code.
+// A challenge belongs to the tab that received its random identifier. Multiple
+// sign-ins may use the same IP or finish delivery in a different order.
 export class DiscordCodes {
   constructor(deliver) {
     this.deliver = deliver
-    this.nextSend = 0
+    this.pending = new Map()
+    this.sends = []
+  }
+
+  retire(challenge) {
+    const active = this.pending.get(challenge)
+    if (!active) return
+    clearTimeout(active.timer)
+    active.value.fill(0)
+    this.pending.delete(challenge)
   }
 
   clear() {
-    clearTimeout(this.timer)
-    this.pending?.value.fill(0)
-    this.pending = undefined
+    for (const challenge of this.pending.keys()) this.retire(challenge)
   }
 
   async issue(res) {
+    // Bound traffic to the single webhook, including failed and in-flight
+    // deliveries. Only a correct password can reach this point.
     const now = Date.now()
-    if (now < this.nextSend) {
-      const seconds = Math.ceil((this.nextSend - now) / 1000)
+    this.sends = this.sends.filter(time => now - time < deliveryWindow)
+    if (this.sends.length >= maxDeliveries) {
+      const seconds = Math.ceil((this.sends[0] + deliveryWindow - now) / 1000)
       res.setHeader('Retry-After', seconds)
       throw new RequestError('Please wait ' + seconds + ' seconds before requesting another Discord code.', 429)
     }
-    this.nextSend = now + 60_000
-    this.clear()
-    const code = String(randomInt(1_000_000)).padStart(6, '0')
-    try { await this.deliver(code) }
+    this.sends.push(now)
+    const challenge = randomBytes(32).toString('base64url')
+    // Reserve a distinct code before yielding, but only activate it after
+    // Discord confirms delivery.
+    let value
+    do {
+      value = Buffer.from(String(randomInt(1_000_000)).padStart(6, '0'))
+    } while ([...this.pending.values()].some(entry => entry.value.equals(value)))
+    const active = { value, until: 0, attempts: 5 }
+    this.pending.set(challenge,active)
+    try { await this.deliver(value.toString()) }
     catch {
+      this.retire(challenge)
       throw new RequestError('Could not send a Discord code. Try signing in again later.', 503)
     }
-    const challenge = randomBytes(32).toString('base64url')
-    this.pending = { challenge, value: Buffer.from(code), until: Date.now() + lifetime, attempts: 5 }
-    this.timer = setTimeout(() => this.clear(), lifetime)
-    this.timer.unref()
+    expect(this.pending.has(challenge), expired, 410)
+    active.until = Date.now() + lifetime
+    active.timer = setTimeout(() => this.retire(challenge), lifetime)
+    active.timer.unref()
     return { challenge, expiresInMs: lifetime }
   }
 
   consume({ challenge, code }) {
-    const active = this.pending
-    expect(active && active.challenge === challenge && Date.now() < active.until, expired, 410)
+    const active = this.pending.get(challenge)
+    expect(active?.until, expired, 410)
+    if (Date.now() >= active.until) {
+      this.retire(challenge)
+      throw new RequestError(expired,410)
+    }
     const correct = typeof code === 'string' && /^\d{6}$/.test(code) &&
       timingSafeEqual(active.value, Buffer.from(code))
     if (!correct && --active.attempts > 0) throw new RequestError('Incorrect Discord code. Try again.', 401)
     // Consume synchronously, before any session cookie can be created.
-    this.clear()
+    this.retire(challenge)
     expect(correct, expired, 410)
   }
 }
