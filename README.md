@@ -8,15 +8,17 @@ Vesper is a personal Markdown notebook for Linux, Windows and the browser. The n
 
 ## Use one repository at home and away
 
-Keep a separate clone of the **same branch** on your computer and on the server. Open the repository root in each client. A fresh clone with a supported `origin` immediately shows **Pull** in the top bar. There is no need to push first or enable a schedule.
+Open a separate clone of the **same branch** on your computer and on the server. **Pull** and **Push** sit together in the top bar. Automatic commits and pushes are off by default.
 
-1. At home, click **Pull**, edit your notes, then open **Git history** in the left sidebar. Use **Commit changes** for a custom message or let Vesper commit after five idle seconds. **Push now** saves and commits any remaining changes, then pushes the branch. Wait for the success message.
-2. Away from home, sign in, open the corresponding server workspace, and click **Pull** before editing. Finish with **Push now**.
-3. Back home, click **Pull** to reload the files and open tabs. The last push date is local to the checkout that actually pushed.
+1. At home, click **Pull** before editing. Notes autosave to disk. When you finish, click **Push** and confirm the destination. Vesper saves pending edits, stages all eligible changes, commits them if needed and pushes the branch. Wait for confirmation before switching devices.
+2. Away from home, sign in to the web app, open that workspace and click **Pull**. Edit your notes and click **Push**.
+3. Back home, click **Pull** to reload the files and open tabs.
+
+If a push fails after the commit, the commit remains local. Retry **Push** to send it. Pushing an unchanged workspace creates no empty commit. **Settings → Git history → Commit changes** saves a local commit with a custom message.
 
 If starting from scratch, create a desktop workspace, create an empty private GitHub repository, set its HTTPS or SSH URL under **Git history → Save remote**, then push from desktop. Clone that repository on the server. Avoid independently creating two repositories with different initial commits.
 
-Pull requires a clean working tree and performs a fast-forward only. If either copy has outstanding edits, commit or move them first. If both copies have independent commits, use Git to reconcile the branches in one clone, push, then pull on the other device. Vesper will never force-push or discard a conflicting browser edit. An existing dirty clone initially pauses automatic commits and scheduled pushes for review. The server checks again on restart. Once Vesper has committed in a workspace, it also checks for external changes once a minute while automatic commits are enabled.
+Pull requires a clean working tree and performs a fast-forward only. If either copy has outstanding edits, commit or move them first. If both copies have independent commits, use Git to reconcile the branches in one clone, push, then pull on the other device. Vesper will never force-push or discard a conflicting browser edit. An existing dirty clone initially pauses automatic commits and scheduled pushes for review. Use **Commit changes** or **Push** after reviewing these files to resume enabled schedules.
 
 Both clients preserve the checked-out branch and use Git's ignore rules. A commit includes non-ignored new files, staged and unstaged changes, and deletions across the workspace. Review private files before the first push. Vesper protects `_backups/` from new commits and refuses to push a branch whose history already contains that folder.
 
@@ -48,7 +50,7 @@ gh auth status --hostname github.com
 gh repo clone OWNER/REPO /srv/hirusha-notes-data/Personal
 ```
 
-Each **immediate, non-hidden subdirectory** is a separate workspace. Mount the parent directory, keep the app checkout elsewhere and put only trusted workspaces here. Existing standalone clones keep their history and origin. Plain folders are initialized as Git repositories with an initial snapshot. An empty data directory gets a starter workspace. Use **New workspace** in the browser to add another. If a workspace already exists, skip the clone command.
+Each **immediate, non-hidden subdirectory** is a separate workspace. Mount the parent directory, keep the app checkout elsewhere and put only trusted workspaces here. Existing standalone clones keep their history and origin. Vesper initializes plain folders as Git repositories and leaves their files unstaged and uncommitted. An empty data directory gets a starter workspace. Use **New workspace** in the browser to add another. If a workspace already exists, skip the clone command.
 
 ### Configure and start
 
@@ -138,8 +140,9 @@ Inspect the deployment with `docker compose ps`, `docker compose logs --tail=100
 - Use **Edit tags** for YAML tags. Search by tag or filename, or open the right search panel for literal, shell-style and regular-expression matching. Try `*est` or `{t,l}est.md`. The **?** button opens the pattern guide. Review matches, include other files if needed, then replace one or all. Escape closes search. Ctrl+Z can still undo the replacement while its undo session is available.
 - Tabs, bookmarks and pane layout are local to each client. In the browser these last only for the signed-in tab. Workspace preferences live in the tracked `config.json`. Large notes open in editable sections of roughly 512 KiB. Use the slider or Ctrl+Alt+Left/Right to navigate. The web limit is 8 MiB of UTF-8 per edited section. Browser shortcuts reserved by the OS or browser also have toolbar, menu or command palette equivalents.
 - Right-click a file or directory for **Open in terminal**. Desktop launches an external terminal. Docker opens the [container terminal](#container-terminal) in a browser tab. When that feature is disabled, the web menu offers **Open in local terminal** through the installed desktop app and **Copy terminal command** for an existing SSH session.
+- Right-click a note and choose **File history** to preview and restore a single earlier version. The app keeps prior Markdown in `_backups/.history` in that checkout, separately from full backups and Git. It groups rapid autosaves into five-minute windows. Saving pending edits with **Ctrl+S**, changing tags, replacing text across files and restoring a version create separate checkpoints. Restore verifies the selected copy, rejects a stale current file and keeps the version it replaces. Each file retains up to 50 distinct versions within 256 MiB, always retaining the newest one. Edits made in other programs bypass this history.
 - **Settings → Backups** manages complete local copies in `_backups/`, excluding Git metadata and the backup tree itself. Automatic backups default to hourly with two days of retention. Expiry runs after a successful automatic backup. Manual and safety copies remain until explicitly deleted. **Verify** checks the snapshot. In the browser, use **Browse backup files** to verify and download one file without changing the workspace. **Restore** creates a safety copy before replacing files. **Restore commit** preserves subsequent history by creating a new commit. Keep an independent off-device backup as well.
-- **Settings → Git history** controls automatic commits, manual pushes and optional scheduled pushes. Both backup and push schedules have a minimum interval of one hour. Approve each push destination separately on each machine. A pulled configuration cannot authorize uploads by itself. Desktop runs schedules for the open workspace. The web service checks all workspaces every 30 seconds even when no browser is open. Service state and trashed files live in the data directory's private `.vesper/` folder, outside the repositories.
+- **Settings → Git history** offers separate commit and push schedules, each in whole hours from 1 to 8,760. A scheduled push includes the commit step even with the separate commit schedule off. Both schedules require local opt-in. Upgrading from the old default of automatic commits leaves commits off until you enable a schedule. Previously approved push schedules remain in effect. Desktop runs schedules while the workspace is open. The web service runs them even when no browser is open. Closing either app leaves unsynced edits on disk. Service state and trashed files live in the data directory's private `.vesper/` folder, outside the repositories.
 
 ## Web development and verification
 

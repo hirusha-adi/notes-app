@@ -156,13 +156,19 @@ Open **Settings → Appearance**, click the palette beside Settings or search fo
 
 ### Workspaces and settings
 
-Choose **New workspace** from the workspace menu at the top left or press **Ctrl+P** and choose that command. Enter a name and select the parent folder. A new workspace starts with a local Git repository on `main`, an initial commit, a root `config.json` and hourly backups. This also applies to a newly created starter workspace.
+Choose **New workspace** from the workspace menu at the top left or press **Ctrl+P** and choose that command. Enter a name and select the parent folder. A new workspace starts with a local Git repository on `main`, a root `config.json` and hourly backups. Files stay unstaged until you choose to commit or push, or enable a Git schedule. This also applies to a newly created starter workspace.
 
 **Already cloned your notes from GitHub?** Choose **Open workspace** with **Ctrl+Shift+O** and select the cloned folder containing `.git`, or run `notes-app "path to cloned folder"`. Vesper uses the checked-out branch, history and existing `origin` automatically. There is no setup step. An empty clone works too. Open the repository root so the workspace includes all its notes. Vesper never adopts a parent repository when you open a subfolder.
 
-Opening a clone and browsing **Settings → Git history** leaves the working files, staging area and commits untouched. Save your settings with **Apply** or **Done** to create `config.json` if the clone doesn't have one. For a plain folder, open **Settings** with **Ctrl+,** to create its configuration and set up backups. Choose **Git history → Set up Git** to create a repository there.
+Opening a clone and browsing **Settings → Git history** leaves the working files, staging area and commits untouched. When you change a setting, **Apply** or **Done** creates `config.json` if the clone lacks one. For a plain folder, open **Settings** with **Ctrl+,** to create its configuration and set up backups. Choose **Git history → Set up Git** to create a repository there.
 
 **Apply** saves to the `vesper` object in the workspace’s `config.json`. **Done** saves and closes. **Cancel** discards unapplied settings. Backups, restores, Git commands and **Save remote** run immediately. Vesper preserves unrelated JSON keys and refuses to overwrite malformed or concurrently changed configuration. Reopen Settings to pick up external changes. Vesper keeps this JSON file out of the notes list and leaves any separate Obsidian configuration alone. Window layout, tab positions, bookmarks, schedule timestamps and local Git permissions stay in per-user Qt settings.
+
+### File history
+
+Right-click a note and choose **File history** or open it through **Ctrl+P**. Select an earlier version to preview it and choose **Restore version** to replace just that note. A restore checks the saved version’s integrity and the current file for newer edits. It keeps a copy of your current note so you can undo the restore. Previews show up to 256 KiB. Restoration uses the whole file.
+
+Vesper stores prior Markdown files under `_backups/.history` on the current device. Rapid autosaves retain the state at the start of a five-minute group. **Ctrl+S** with pending edits, tag changes, multi-file replacements and restores bypass that grouping. Vesper keeps up to 50 distinct versions per file with a 256 MiB budget, retaining at least the latest version even for a larger file. These versions stay out of Git and have independent retention from scheduled backups. Changes made with other tools bypass file history. Use full backups for deleted notes and attachments.
 
 ### Backups and recovery
 
@@ -177,7 +183,9 @@ After each successful scheduled backup, Vesper removes scheduled copies older th
 
 ### Git history, push and pull
 
-Click **Git history** in the sidebar, open **Settings → Git history** or find **Git history and push** with **Ctrl+P**. In a clean clone, the first saved edit starts local commits on the checked-out branch. Vesper commits after about five idle seconds, checks for other changes about once a minute after the first commit and finishes pending commits when you leave. Use **Commit changes** for a custom message or turn automatic commits off. Vesper uses your Git identity if configured, with a local fallback.
+Use **Pull** and **Push** in the top toolbar for routine sync. **Push** saves open edits, stages eligible files, commits any changes and sends the current branch to the destination you confirm. If the network step fails, retry **Push** to send the local commit. Pressing **Push** on an unchanged workspace creates no empty commit.
+
+Automatic commits and pushes default to off. Open **Settings → Git history** to create a manual commit with **Commit changes** or enable **Automatic local commits** and choose an interval of 1–8,760 hours. Editing a file, saving it, closing the app or running a backup creates no Git commit. Upgrading from the old automatic commit default requires fresh opt-in. Existing approved push schedules remain active. Vesper uses your Git identity if configured, with a local fallback.
 
 If a repository already has uncommitted changes when first opened, automatic commits and scheduled pushes pause. Review the files, then use **Commit changes** to include them, or finish your work in Git and reopen the clean workspace. Automatic commits also stop if another tool has staged changes. Manual commits and **Push now** include staged, unstaged and new files.
 
@@ -187,15 +195,15 @@ Select a commit, using **Older** or **Newer** to page through long histories, an
 
 1. Check the existing `origin` shown in Git history. If you need to set one, enter an HTTPS or SSH repository URL or an absolute path to a local bare repository and select **Save remote**. Use a credential manager or SSH agent and establish trust in the host with Git beforehand. Pushes run without interactive prompts. Keep tokens and passwords out of the URL.
 2. Choose **Push now** and confirm the destination for a single push. It commits local changes first and sends the current branch and its history. This can include private notes, images, configuration and previously deleted files.
-3. For automatic pushes turn on **Push every**, set a separate interval of at least one hour, then click **Apply** and approve the destination. Pushes are off by default. Approval is local to this computer and workspace. Changing the saved remote clears it. A copied configuration alone cannot authorize a push.
+3. For automatic pushes turn on **Scheduled Git push**, set a separate interval of at least one hour, then click **Apply** and approve the destination. Each scheduled push also commits pending changes, even when automatic local commits are off. Approval is local to this computer and workspace. Changing the saved remote clears it. A copied configuration alone cannot authorize a push.
 
 **Git history** shows the last successful manual or scheduled push from this workspace on this computer. This timestamp stays local. Approving a destination, attempting a failed push or pulling changes leaves it unchanged.
 
-**Pull** appears in the top toolbar as soon as Vesper finds a supported `origin`, including on a fresh clone before the first push. Hover to check the destination. Pull saves open notes, checks for a clean working tree and fetches the matching branch. It applies only fast-forward updates and reloads the file list and open notes. Commit or move local changes before pulling. If branches diverge or incoming files conflict with ignored files, resolve them in Git first.
+If no supported `origin` is configured, the toolbar sync buttons open Git settings. A fresh clone with a supported origin can pull immediately. Hover to check the destination. Pull saves open notes, checks for a clean working tree and fetches the matching branch. It applies only fast-forward updates and reloads the file list and open notes. Commit or move local changes before pulling. If branches diverge or incoming files conflict with ignored files, resolve them in Git first.
 
-To alternate between desktop and web, use a separate clone of the same branch on each machine. Choose **Pull** before editing, then **Push now** when you finish on that machine. Wait for the successful push before switching devices. Each checkout keeps its own backups, push approvals and last successful push time.
+To alternate between desktop and web, use a separate clone of the same branch on each machine. Choose **Pull** before editing, then **Push** when you finish on that machine. Wait for the successful push before switching devices. Each checkout keeps its own backups, push approvals and last successful push time.
 
-Both schedules run while the workspace is open. Overdue work catches up after reopening, once edits are saved and dialogs close. The history icon indicates failures. Vesper never force-pushes or automatically merges remote changes. Use Git to reconcile diverged branches. Vesper refuses pushes of branches containing previously tracked `_backups` history. Advanced Git configurations, nested repositories, custom local receiver hooks and linked worktrees may require the Git CLI.
+Backup, commit and push schedules run while the workspace is open. Overdue work catches up after reopening, once edits are saved and dialogs close. The history icon indicates failures. Vesper never force-pushes or automatically merges remote changes. Use Git to reconcile diverged branches. Vesper refuses pushes of branches containing previously tracked `_backups` history. Advanced Git configurations, nested repositories, custom local receiver hooks and linked worktrees may require the Git CLI.
 
 ### Shortcuts
 
