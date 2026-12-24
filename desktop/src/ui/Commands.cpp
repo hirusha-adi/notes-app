@@ -42,7 +42,7 @@ void Window::registerCommands() {
     command("Replace in workspace", "Ctrl+Shift+H", [this] { search->open(true, true); });
     command("Replace in note", "Ctrl+H", [this] { search->open(false, true); });
     command("Search pattern cheat sheet", {}, [this] { search->cheatSheet(); });
-    command("Local history", {}, [this] {
+    command("File history", {}, [this] {
         if (active())
             showLocalHistory(active()->path());
     });
@@ -139,7 +139,7 @@ void Window::actionsMenu() {
     addViewOptions(menu);
     menu.addSeparator();
     menu.addAction(Ui::icon("image"), "Insert image…", this, &Window::insertImage);
-    menu.addAction(Ui::icon("history"), "Local history…", this,
+    menu.addAction(Ui::icon("history"), "File history…", this,
                    [this, path] { showLocalHistory(path); });
     menu.addAction(Ui::icon("tag"), "Edit tags…", this, [this, path] { editTags(path); });
     menu.addAction(Ui::icon("search"), "Find in note", this, &Window::showFind);

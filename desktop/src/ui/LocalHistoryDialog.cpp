@@ -31,7 +31,7 @@ class HistoryDialog final : public QDialog {
     HistoryDialog(QWidget *owner, const QString &workspace, const QString &path)
         : QDialog(owner), root(workspace), file(path) {
         setObjectName("localHistory");
-        setWindowTitle(tr("Local history"));
+        setWindowTitle(tr("File history"));
         Ui::darkTitleBar(this);
         resize(QSize(840, 520).boundedTo(screen()->availableGeometry().size() - QSize(36, 48)));
         auto *layout = new QVBoxLayout(this);
@@ -41,7 +41,7 @@ class HistoryDialog final : public QDialog {
         auto *icon = new QLabel;
         icon->setPixmap(Ui::icon("history", "@accent", 20).pixmap(20, 20));
         header->addWidget(icon);
-        header->addWidget(label(tr("Local history"), "panelTitle"));
+        header->addWidget(label(tr("File history"), "panelTitle"));
         const auto name = Vault::relative(root, file);
         auto *title = label(fontMetrics().elidedText(name, Qt::ElideMiddle, width() / 2), "muted");
         title->setToolTip(name);
