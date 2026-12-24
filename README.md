@@ -52,6 +52,8 @@ Each **immediate, non-hidden subdirectory** is a separate workspace. Mount the p
 
 ### Configure and start
 
+If upgrading from the old `notes` service, run `docker compose down` in the old checkout before pulling this change. This keeps both services from writing to the same workspaces. Update the proxy upstream to `http://hirusha-notes-app:8080` and run `./deploy.sh --no-build` to reuse the existing image.
+
 Run as `userx` in the application checkout. Use the same Docker daemon as your reverse proxy. Check that the external network `intranet_1` exists on that daemon. If setting up a new host, create the network with `docker network create intranet_1` and attach the proxy to it.
 
 ```sh
@@ -64,11 +66,11 @@ ${EDITOR:-vi} .env
 
 If `vesper-web:local` has already built successfully and only Compose or login settings have changed, use `./deploy.sh --no-build`. Add `--keyring` when needed. Both commands detect rootless Docker. If running Compose directly **on a rootless daemon**, use `NOTES_CONTAINER_USER=0:0 docker compose up -d --no-build --wait`. The script handles that option for you.
 
-Set `NOTES_USERNAME` and `NOTES_PASSWORD` to your own credentials. Empty values prevent startup. Use single quotes for literal special characters. Set `NOTES_PUBLIC_ORIGIN` to the exact external HTTPS origin, such as `https://notes.example.org`. Keep `NOTES_COOKIE_SECURE=true` for HTTPS. The service exposes port 8080 only on `intranet_1`. No host port is published. Point the HTTPS reverse proxy on this network to `http://notes:8080`, forward the original Host and allow long Git requests and image uploads. For example, with Caddy attached to this network, replace the hostname in
+Set `NOTES_USERNAME` and `NOTES_PASSWORD` to your own credentials. Empty values prevent startup. Use single quotes for literal special characters. Set `NOTES_PUBLIC_ORIGIN` to the exact external HTTPS origin, such as `https://notes.example.org`. Keep `NOTES_COOKIE_SECURE=true` for HTTPS. The service exposes port 8080 only on `intranet_1`. No host port is published. Point the HTTPS reverse proxy on this network to `http://hirusha-notes-app:8080`, forward the original Host and allow long Git requests and image uploads. For example, with Caddy attached to this network, replace the hostname in
 
 ```caddy
 notes.example.org {
-    reverse_proxy notes:8080
+    reverse_proxy hirusha-notes-app:8080
 }
 ```
 
@@ -82,7 +84,7 @@ The default deployment mounts `/home/userx/.config/gh` read-only. If your GitHub
 
 The web service accepts github.com HTTPS and standard GitHub SSH origins. For SSH-style GitHub origins it transfers over authenticated HTTPS while keeping the original URL in Git. Desktop also supports its local Git credentials, SSH agents and local bare repositories. Linked worktrees, nested repositories and advanced Git settings may require the Git CLI. To run locally without GitHub, point `NOTES_GH_DIR` at an empty readable directory and leave push disabled.
 
-Inspect the deployment with `docker compose ps`, `docker compose logs --tail=100 notes` and `docker compose exec -T notes node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>console.log(r.status))"`. Stop it with `docker compose down`. The bind-mounted repositories and backups remain on the host.
+Inspect the deployment with `docker compose ps`, `docker compose logs --tail=100 hirusha-notes-app` and `docker compose exec -T hirusha-notes-app node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>console.log(r.status))"`. Stop it with `docker compose down`. The bind-mounted repositories and backups remain on the host.
 
 ## Editing, settings and recovery
 

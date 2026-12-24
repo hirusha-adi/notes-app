@@ -1,5 +1,5 @@
 services:
-  notes:
+  hirusha-notes-app:
     build: .
     image: vesper-web:local
     restart: unless-stopped

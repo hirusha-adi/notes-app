@@ -11,6 +11,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlencode
 
+SERVICE = 'hirusha-notes-app'
+
 options = subprocess.check_output(['docker', 'info', '--format', '{{json .SecurityOptions}}'], text=True)
 rootless = 'name=rootless' in (json.loads(options) or [])
 if not rootless and os.getuid() != 1000:
@@ -34,7 +36,7 @@ with tempfile.TemporaryDirectory() as temp:
     # service. Only the fixture publishes a random host port on loopback.
     override = root / 'test.json'
     override.write_text(json.dumps({
-        'services': {'notes': {'ports': ['127.0.0.1:0:8080']}},
+        'services': {SERVICE: {'ports': ['127.0.0.1:0:8080']}},
         'networks': {'intranet_1': {'external': False, 'name': network}}
     }))
 
@@ -46,7 +48,8 @@ with tempfile.TemporaryDirectory() as temp:
 
     config.touch(mode=0o600)
     base = json.loads(compose('config', '--format', 'json', production=True))
-    service = base['services']['notes']
+    assert set(base['services']) == {SERVICE}
+    service = base['services'][SERVICE]
     assert service['user'] == user
     assert set(service['security_opt']) & {'no-new-privileges:true', 'no-new-privileges=true'}
     assert 'ALL' in service['cap_drop'] and service['read_only']
@@ -66,7 +69,7 @@ with tempfile.TemporaryDirectory() as temp:
         config.write_text(f"NOTES_USERNAME=demo\nNOTES_PASSWORD='{password}'\nNOTES_COOKIE_SECURE=false\n")
         config.chmod(0o600)
         subprocess.run(['sh', './deploy.sh', '--no-build'], cwd=root, env=launch_env, check=True)
-        address = compose('port', 'notes', '8080')
+        address = compose('port', SERVICE, '8080')
         assert address.startswith('127.0.0.1:')
         return 'http://' + address
 
@@ -90,10 +93,13 @@ with tempfile.TemporaryDirectory() as temp:
     try:
         password = 'fixture $ # ' + secrets.token_hex(10)
         url = launch(password)
-        assert compose('exec', '-T', 'notes', 'node', '-p', 'process.getuid()+":"+process.getgid()') == user
-        status = compose('exec', '-T', 'notes', 'cat', '/proc/1/status').splitlines()
+        assert compose('exec', '-T', SERVICE, 'node', '-p', 'process.getuid()+":"+process.getgid()') == user
+        status = compose('exec', '-T', SERVICE, 'cat', '/proc/1/status').splitlines()
         assert any(line.split() == ['NoNewPrivs:', '1'] for line in status)
-        compose('exec', '-T', 'notes', 'test', '-r', '/run/gh/vesper-keyring-token')
+        compose('exec', '-T', SERVICE, 'test', '-r', '/run/gh/vesper-keyring-token')
+        # Reach the same DNS name and internal port used by the reverse proxy.
+        compose('exec', '-T', SERVICE, 'node', '-e',
+                f"fetch('http://{SERVICE}:8080/healthz').then(r=>process.exit(r.ok?0:1))")
         assert 'Sign in' in urllib.request.urlopen(url).read().decode()
         request('workspaces', 401)
         request('login', username='demo', password=password)
@@ -127,7 +133,7 @@ with tempfile.TemporaryDirectory() as temp:
         assert request('history', workspace=workspace)['copies']
         print('Credential rotation, session invalidation and persistent data OK')
     except Exception:
-        print(compose('logs', '--tail', '30', 'notes'))
+        print(compose('logs', '--tail', '30', SERVICE))
         raise
     finally:
         if config.exists():
