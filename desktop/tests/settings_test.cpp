@@ -298,7 +298,7 @@ class SettingsTest : public QObject {
         QCOMPARE(window.explorer()->notes(), QStringList{"Original.md"});
     }
 
-    void newWorkspaceCommitsLastEditOnExit() {
+    void newWorkspaceSavesWithoutCommittingBeforeScheduledTime() {
         if (QStandardPaths::findExecutable("git").isEmpty())
             QSKIP("Git is unavailable");
         QTemporaryDir root;
@@ -312,11 +312,29 @@ class SettingsTest : public QObject {
         auto *commit = dialog.findChild<QPushButton *>("commit");
         auto *push = dialog.findChild<QPushButton *>("pushNow");
         auto *autoPush = dialog.findChild<QCheckBox *>("git/pushEnabled");
-        QVERIFY(commit && push && autoPush);
+        auto *automatic = dialog.findChild<QCheckBox *>("git/autoCommit");
+        auto *hours = dialog.findChild<QSpinBox *>("git/commitHours");
+        auto *due = dialog.findChild<QLabel *>("commitDue");
+        auto *apply = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Apply);
+        QVERIFY(commit && push && autoPush && automatic && hours && due && apply);
         QTRY_VERIFY_WITH_TIMEOUT(commit->isEnabled(), 20000);
         QVERIFY(!autoPush->isChecked());
+        QVERIFY(!automatic->isChecked());
+        QVERIFY(!hours->isEnabled());
+        QCOMPARE(hours->minimum(), 1);
         QVERIFY(!push->isEnabled());
-        QCOMPARE(dialog.findChild<QTreeWidget *>("commits")->topLevelItemCount(), 1);
+        QVERIFY(!dialog.findChild<QTreeWidget *>("commits")->currentItem());
+        QVERIFY(Git::inspect(root.path()).commits.isEmpty());
+        automatic->click();
+        QVERIFY(hours->isEnabled());
+        hours->setValue(4);
+        apply->click();
+        WorkspaceConfig prefs;
+        QVERIFY(prefs.load(root.path()));
+        QVERIFY(prefs.value("git/autoCommit").toBool());
+        QCOMPARE(prefs.value("git/commitHours").toInt(), 4);
+        QVERIFY(!prefs.value("git/pushEnabled").toBool());
+        QVERIFY(due->text().startsWith("Next scheduled run"));
         QVERIFY(read(root.filePath(".gitignore")).contains("/_backups/"));
         QVERIFY(read(root.filePath("config.json")).contains("git/autoCommit"));
         dialog.reject();
@@ -328,10 +346,11 @@ class SettingsTest : public QObject {
         QCOMPARE(read(file), "original final edit");
         const auto history = Git::inspect(root.path());
         QVERIFY2(history.error.isEmpty(), qPrintable(history.error));
-        QCOMPARE(history.commits.size(), 2);
+        QVERIFY(history.commits.isEmpty());
+        QVERIFY(!QFileInfo::exists(root.filePath(".git/index")));
     }
 
-    void pullToolbarReloadsOpenNotes() {
+    void toolbarPullReloadsAndPushCommitsPendingEdits() {
         if (QStandardPaths::findExecutable("git").isEmpty())
             QSKIP("Git is unavailable");
         QTemporaryDir root, remote, other;
@@ -352,7 +371,11 @@ class SettingsTest : public QObject {
         Window window(folder);
         window.show();
         auto *pull = window.findChild<QToolButton *>("pullNow");
+        auto *push = window.findChild<QToolButton *>("pushNow");
         QTRY_VERIFY_WITH_TIMEOUT(pull && pull->isVisible() && pull->isEnabled(), 15000);
+        QVERIFY(push && push->isVisible() && push->isEnabled());
+        QCOMPARE(push->text(), "Push");
+        QVERIFY(push->toolTip().contains(remote.path()));
         QTRY_VERIFY(window.active());
         QCOMPARE(window.active()->editor()->toPlainText(), "initial");
         QCOMPARE(
@@ -369,6 +392,31 @@ class SettingsTest : public QObject {
         QCOMPARE(window.active()->editor()->toPlainText(), "remote update");
         QTRY_VERIFY(window.explorer()->notes().contains("Tomorrow.md"));
         QCOMPARE(history.lastPush(), pushed);
+
+        const auto beforePush = Git::inspect(folder).commits.size();
+        write(root.filePath("Added.md"), "New note");
+        auto *edit = window.active()->editor();
+        edit->moveCursor(QTextCursor::End);
+        edit->insertPlainText(" and local edit");
+        {
+            Confirmations confirm("Push workspace");
+            push->click();
+            QCOMPARE(confirm.accepted.size(), 1);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(window.isEnabled() && push->isEnabled(), 15000);
+        QCOMPARE(Git::inspect(folder).commits.size(), beforePush + 1);
+        QVERIFY(!Git::detect(folder).hasChanges);
+        const auto update = Git::pull(other.path(), remote.path());
+        QVERIFY2(update.error.isEmpty(), qPrintable(update.error));
+        QCOMPARE(read(other.filePath("Today.md")), "remote update and local edit");
+        QCOMPARE(read(other.filePath("Added.md")), "New note");
+        {
+            Confirmations confirm("Push workspace");
+            push->click();
+            QCOMPARE(confirm.accepted.size(), 1);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(push->isEnabled(), 15000);
+        QCOMPARE(Git::inspect(folder).commits.size(), beforePush + 1);
         window.active()->editor()->insertPlainText("unsaved ");
         pull->click();
         QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QMessageBox *>(), 15000);
@@ -400,8 +448,11 @@ class SettingsTest : public QObject {
         auto *pull = window.findChild<QToolButton *>("pullNow");
         auto *last = dialog.findChild<QLabel *>("lastPush");
         QVERIFY(origin && save && push && schedule && hours && apply && pull && last);
-        QVERIFY(pull->isHidden());
+        QVERIFY(!pull->isHidden());
+        auto *pushButton = window.findChild<QToolButton *>("pushNow");
+        QVERIFY(pushButton && !pushButton->isHidden());
         QTRY_VERIFY_WITH_TIMEOUT(origin->isEnabled(), 20000);
+        QVERIFY(pushButton->toolTip().contains("Set up a remote"));
         origin->setText(remote.path());
         QVERIFY(!push->isEnabled());
         save->click();
