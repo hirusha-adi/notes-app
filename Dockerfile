@@ -19,6 +19,7 @@ COPY web/client/ client/
 # Serialize the two compilers on smaller hosts.
 COPY --from=native /opt/vesper/web/build/vesper-core build/vesper-core
 RUN GOMAXPROCS=2 RAYON_NUM_THREADS=2 NODE_OPTIONS=--max-old-space-size=768 npm run client
+RUN npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
 FROM base AS runtime-base
 RUN apt-get update && apt-get install -y --no-install-recommends libqt6gui6 qt6-image-formats-plugins git gh ca-certificates && rm -rf /var/lib/apt/lists/* \
@@ -30,6 +31,7 @@ COPY --chmod=755 web/docker/vesper-credential /usr/local/bin/vesper-credential
 FROM runtime-base AS runtime
 COPY --from=browser /opt/vesper/web/build/vesper-core web/build/vesper-core
 COPY --from=browser /opt/vesper/web/dist/ web/dist/
+COPY --from=browser /opt/vesper/web/node_modules/ web/node_modules/
 COPY desktop/resources/*.md desktop/resources/
 COPY web/server/ web/server/
 COPY LICENSE ./
