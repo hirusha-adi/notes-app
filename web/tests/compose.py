@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import tempfile
 import urllib.error
@@ -54,10 +55,17 @@ with tempfile.TemporaryDirectory() as temp:
     fixture = json.loads(compose('config', '--format', 'json'))['networks']['intranet_1']
     assert not fixture.get('external') and fixture['name'] == network
 
+    # Exercise the actual daemon detection without reading or changing a
+    # developer's login file, Compose project or external proxy network.
+    shutil.copy2(checkout / 'deploy.sh', root)
+    shutil.copy2(checkout / 'compose.yaml', root)
+    launch_env = dict(env, COMPOSE_PROJECT_NAME=project, COMPOSE_FILE='compose.yaml:test.json')
+    del launch_env['NOTES_CONTAINER_USER']
+
     def launch(password):
         config.write_text(f"NOTES_USERNAME=demo\nNOTES_PASSWORD='{password}'\nNOTES_COOKIE_SECURE=false\n")
         config.chmod(0o600)
-        compose('up', '-d', '--no-build', '--force-recreate', '--wait', '--wait-timeout', '90')
+        subprocess.run(['sh', './deploy.sh', '--no-build'], cwd=root, env=launch_env, check=True)
         address = compose('port', 'notes', '8080')
         assert address.startswith('127.0.0.1:')
         return 'http://' + address
@@ -83,6 +91,8 @@ with tempfile.TemporaryDirectory() as temp:
         password = 'fixture $ # ' + secrets.token_hex(10)
         url = launch(password)
         assert compose('exec', '-T', 'notes', 'node', '-p', 'process.getuid()+":"+process.getgid()') == user
+        status = compose('exec', '-T', 'notes', 'cat', '/proc/1/status').splitlines()
+        assert any(line.split() == ['NoNewPrivs:', '1'] for line in status)
         compose('exec', '-T', 'notes', 'test', '-r', '/run/gh/vesper-keyring-token')
         assert 'Sign in' in urllib.request.urlopen(url).read().decode()
         request('workspaces', 401)
