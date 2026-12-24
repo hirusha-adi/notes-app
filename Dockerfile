@@ -9,12 +9,18 @@ COPY desktop/src/ desktop/src/
 COPY web/core/ web/core/
 RUN cmake -S web/core -B web/build -DCMAKE_BUILD_TYPE=Release && cmake --build web/build --parallel 1 && strip web/build/vesper-core
 
+FROM native AS terminal
+# Build headers only. The stock runtime already contains libseccomp and /bin/sh.
+RUN apt-get update && apt-get install -y --no-install-recommends libseccomp-dev && rm -rf /var/lib/apt/lists/*
+COPY web/terminal/ web/terminal/
+RUN cmake -S web/terminal -B web/build/terminal -DCMAKE_BUILD_TYPE=Release && cmake --build web/build/terminal --parallel 1 && strip web/build/terminal/vesper-terminal
+
 FROM base AS browser
 WORKDIR /opt/vesper/web
 COPY web/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY desktop/resources/ ../desktop/resources/
-COPY web/index.html web/tsconfig.json web/vite.config.ts ./
+COPY web/index.html web/terminal.html web/tsconfig.json web/vite.config.ts ./
 COPY web/client/ client/
 # Serialize the two compilers on smaller hosts.
 COPY --from=native /opt/vesper/web/build/vesper-core build/vesper-core
@@ -28,6 +34,7 @@ ENV NODE_ENV=production HOME=/home/node GH_CONFIG_DIR=/run/gh GH_PROMPT_DISABLED
     NOTES_DATA_DIR=/data NOTES_BIND=0.0.0.0 PORT=8080
 COPY --chmod=755 web/docker/vesper-credential /usr/local/bin/vesper-credential
 FROM runtime-base AS runtime
+COPY --from=terminal /opt/vesper/web/build/terminal/vesper-terminal web/build/vesper-terminal
 COPY --from=browser /opt/vesper/web/build/vesper-core web/build/vesper-core
 COPY --from=browser /opt/vesper/web/dist/ web/dist/
 COPY desktop/resources/*.md desktop/resources/

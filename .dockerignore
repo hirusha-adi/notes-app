@@ -16,6 +16,9 @@
 !web/server/
 !web/server/**
 !web/index.html
+!web/terminal.html
+!web/terminal/
+!web/terminal/**
 !web/vite.config.ts
 !web/docker/
 !web/docker/**

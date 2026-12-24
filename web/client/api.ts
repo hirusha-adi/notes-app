@@ -1,6 +1,7 @@
 export interface Workspace {
   name: string
   hostDirectory?: string
+  containerTerminal?: boolean
   notes: string[]
   folders: string[]
   settings: Record<string, any>

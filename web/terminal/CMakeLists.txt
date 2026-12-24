@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(VesperTerminal LANGUAGES CXX)
+find_library(SECCOMP seccomp REQUIRED)
+add_executable(vesper-terminal Main.cpp Sandbox.cpp)
+target_compile_features(vesper-terminal PRIVATE cxx_std_20)
+target_compile_options(vesper-terminal PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(vesper-terminal PRIVATE util ${SECCOMP})
