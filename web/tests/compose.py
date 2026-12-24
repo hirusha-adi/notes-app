@@ -66,8 +66,10 @@ with tempfile.TemporaryDirectory() as temp:
     launch_env = dict(env, COMPOSE_PROJECT_NAME=project, COMPOSE_FILE='compose.yaml:test.json')
     del launch_env['NOTES_CONTAINER_USER']
 
-    def launch(password):
+    def launch(password, with_otp=False):
+        secret = 'A' * 32 if with_otp else ''  # Dummy fixture only
         config.write_text(f"NOTES_USERNAME=demo\nNOTES_PASSWORD='{password}'\n"
+                          f"NOTES_TOTP_SECRET={secret}\nNOTES_GITHUB_REPOSITORIES=example/notes\n"
                           f"NOTES_PUBLIC_ORIGIN={ORIGIN}\nNOTES_COOKIE_SECURE=true\n")
         config.chmod(0o600)
         subprocess.run(['sh', './deploy.sh', '--no-build'], cwd=root, env=launch_env, check=True)
@@ -109,6 +111,7 @@ with tempfile.TemporaryDirectory() as temp:
         request('workspaces', 401)
         request('login', username='demo', password=password)
         workspace = request('workspaces')[0]
+        request('action', 400, workspace=workspace, action='setOrigin', argument='https://github.com/example/other')
         assert request('open', name=workspace)['hostDirectory'] == str(data / workspace)
         note = dict(workspace=workspace, path='Test.md')
         request('create', **note)
@@ -131,13 +134,17 @@ with tempfile.TemporaryDirectory() as temp:
         assert (data / workspace / '.git').is_dir()
         print(f'Container {user}, host UID {os.getuid()}, mounted checkout, image, commit and backup OK')
         replacement = 'rotated fixture ' + secrets.token_hex(10)
-        url = launch(replacement)
+        url = launch(replacement, with_otp=True)
         request('workspaces', 401)
         request('login', 401, username='demo', password=password)
-        request('login', username='demo', password=replacement)
+        request('login', 401, username='demo', password=replacement)
+        code = compose('exec', '-T', '-w', '/opt/vesper/web', SERVICE, 'node', '--input-type=module', '-e',
+                       "import { TOTP } from 'otpauth'; console.log(new TOTP({secret:'A'.repeat(32)}).generate())")
+        request('login', username='demo', password=replacement, otp=code)
+        request('login', 401, username='demo', password=replacement, otp=code)
         assert request('read', **note)['text'] == 'From Docker'
         assert request('history', workspace=workspace)['copies']
-        print('Credential rotation, session invalidation and persistent data OK')
+        print('Credential rotation, TOTP enforcement, repository policy, session invalidation and persistent data OK')
     except Exception:
         print(compose('logs', '--tail', '30', SERVICE))
         raise
