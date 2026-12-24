@@ -116,7 +116,7 @@ with tempfile.TemporaryDirectory() as temp:
         request('workspaces', 401)
         code = compose('exec', '-T', SERVICE, 'cat', '/tmp/fixture-code')
         request('verify', challenge=challenge, code=code)
-        request('verify', 401, challenge=challenge, code=code)
+        request('verify', 410, challenge=challenge, code=code)
 
     try:
         password = 'fixture $ # ' + secrets.token_hex(10)

@@ -2,7 +2,7 @@ import { randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { expect } from './files.mjs'
 import { LoginLimit } from './login-limit.mjs'
-import { Authenticator } from './totp.mjs'
+import { discordDelivery, DiscordCodes } from './discord.mjs'
 
 const derive = promisify(scrypt)
 const token = () => randomBytes(32).toString('base64url')
@@ -16,15 +16,15 @@ const expired = 'Sign in to continue.'
 const invalid = 'Incorrect sign-in details.'
 
 export class Sessions {
-  constructor({ username, password, secure = true, origin, totpSecret, trustedProxies,
-                idleMinutes = 15 }, privateDirectory) {
+  constructor({ username, password, secure = true, origin, discordWebhook, trustedProxies,
+                idleMinutes = 15, deliverCode }) {
     if (!username?.trim() || !password?.trim() || password.length > 1024 || username.length > 256)
       throw new Error('Set NOTES_USERNAME and NOTES_PASSWORD in .env before starting Vesper.')
     if (!Number.isInteger(idleMinutes) || idleMinutes < 2 || idleMinutes > 720)
       throw new Error('Set NOTES_IDLE_MINUTES to a whole number between 2 and 720.')
     this.idle = idleMinutes * minute
     this.limit = new LoginLimit(trustedProxies)
-    this.authenticator = totpSecret ? new Authenticator(totpSecret, privateDirectory) : null
+    this.codes = discordWebhook ? new DiscordCodes(deliverCode ?? discordDelivery(discordWebhook)) : null
     this.salt = randomBytes(16)
     this.identity = scryptSync(JSON.stringify([username, password]),this.salt,32)
     this.origin = origin && new URL(origin).origin
@@ -54,13 +54,22 @@ export class Sessions {
 
   async login(req, res, body) {
     await this.limit.check(req, res, async () => {
-      const { username, password, otp } = body
+      const { username, password } = body
       expect(typeof username === 'string' && typeof password === 'string' &&
         username.length <= 256 && password.length <= 1024, invalid, 401)
       const actual = await derive(JSON.stringify([username,password]),this.salt,32)
       expect(timingSafeEqual(actual,this.identity), invalid, 401)
-      if (this.authenticator) expect(await this.authenticator.verify(otp), invalid, 401)
     })
+    return this.codes ? this.codes.issue(res) : this.start(req, res)
+  }
+
+  verify(req, res, body) {
+    expect(this.codes, 'No active sign-in request.', 410)
+    this.codes.consume(body)
+    return this.start(req, res)
+  }
+
+  start(req, res) {
     const now = Date.now()
     this.active.delete(this.sessionId(req))
     for (const [id,s] of this.active) if (s.until <= now) this.active.delete(id)

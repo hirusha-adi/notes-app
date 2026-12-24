@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, expect } from '@playwright/test'
-import { Secret, TOTP } from 'otpauth'
+import { fileURLToPath } from 'node:url'
 
 const docker = (...args) => execFileSync('docker', args, {encoding:'utf8'}).trim()
 const rootless = docker('info','--format','{{json .SecurityOptions}}').includes('name=rootless')
@@ -38,15 +38,18 @@ try {
   const port = docker('port',proxy,'8443/tcp').split(':')[1]
   const origin = 'https://localhost:' + port
   const pass = randomBytes(30).toString('hex')
-  const secret = new Secret({size:20})
-  writeFileSync(env, ['NOTES_USERNAME=qa','NOTES_PASSWORD='+pass,'NOTES_TOTP_SECRET='+secret.base32,
+  const stub = fileURLToPath(new URL('./discord-stub.mjs', import.meta.url))
+  const webhook = 'https://discord.com/api/webhooks/123456789012345678/' + 'a'.repeat(68)
+  writeFileSync(env, ['NOTES_USERNAME=qa','NOTES_PASSWORD='+pass,'NOTES_DISCORD_WEBHOOK_URL='+webhook,
     'NOTES_PUBLIC_ORIGIN='+origin,'NOTES_TRUSTED_PROXIES='+ip,'NOTES_IDLE_MINUTES=2',
     'NOTES_GITHUB_REPOSITORIES=example/notes'].join('\n')+'\n',{mode:0o600})
   docker('run','--rm','--detach','--pull=never','--name',service,'--network',network,
     '--network-alias','hirusha-notes-app','--user',rootless ? '0:0' : '1000:1000',
     '--memory=512m','--init','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges=true',
     '--tmpfs','/tmp:rw,nosuid,nodev,noexec,mode=1777,size=128m',
-    '-v',dir+':/data','-v',env+':/run/secrets/vesper_login:ro','vesper-web:local')
+    '-v',dir+':/data','-v',env+':/run/secrets/vesper_login:ro',
+    '--add-host','discord.com:127.0.0.1','-v',stub+':/fixture.mjs:ro','vesper-web:local',
+    'node','--import=file:///fixture.mjs','web/server/index.mjs')
   cleanup.push(() => docker('rm','--force',service))
 
   // Wait for the app's health check and for Docker's network to be ready
@@ -62,10 +65,12 @@ try {
   const result = await page.goto(origin)
   assert.ok(result.ok())
   assert.equal(result.headers()['strict-transport-security'], 'max-age=31536000')
-  await page.locator('#otp').waitFor()
   await page.locator('#username').fill('qa')
   await page.locator('#password').fill(pass)
-  await page.locator('#otp').fill(new TOTP({secret}).generate())
+  await page.locator('#submit').click()
+  await page.locator('#otp').waitFor()
+  assert.equal((await context.cookies()).length,0)
+  await page.locator('#otp').fill(docker('exec',service,'cat','/tmp/fixture-code'))
   await page.locator('#submit').click()
   await page.locator('.cm-content:visible').waitFor()
   const [cookie] = await context.cookies()

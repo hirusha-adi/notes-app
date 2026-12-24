@@ -64,7 +64,7 @@ async function asset(req, res, pathname) {
 }
 
 export function server(workspaces, options) {
-  const sessions = new Sessions(options, workspaces.private)
+  const sessions = new Sessions(options)
   return createServer({ requestTimeout: 90000, headersTimeout: 15000 }, async (req,res) => {
     try {
       for (const [key,value] of Object.entries(headers)) res.setHeader(key,value)
@@ -73,7 +73,7 @@ export function server(workspaces, options) {
       if (!url.pathname.startsWith('/api/')) return await asset(req,res,url.pathname)
       sessions.sameOrigin(req)
       if (req.method === 'GET' && url.pathname === '/api/auth-options')
-        return send(res,200,{ totp: !!sessions.authenticator })
+        return send(res,200,{ discord: !!sessions.codes })
       const image = url.pathname === '/api/image'
       if (req.method === 'GET' && url.pathname === '/api/backup') {
         sessions.require(req,res,'backupDownload')
@@ -88,7 +88,10 @@ export function server(workspaces, options) {
       const download = image && req.method === 'GET'
       const op = download ? 'getImage' : url.pathname.slice(5)
       expect(download || (req.method === 'POST' && op !== 'getImage' && op !== 'backupDownload'), 'Unsupported operation.',405)
-      if (op === 'login') return send(res,200,await sessions.login(req,res,await read(req,8192)))
+      if (op === 'login')
+        return send(res,sessions.codes ? 202 : 200,await sessions.login(req,res,await read(req,8192)))
+      if (op === 'verify')
+        return send(res,200,sessions.verify(req,res,await read(req,1024)))
       const session = sessions.require(req,res,op)
       if (op === 'session' || op === 'activity' || op === 'logout') return send(res,200,session)
       const body = image ? Object.fromEntries(url.searchParams) :

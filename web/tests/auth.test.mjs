@@ -1,10 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { Secret, TOTP } from 'otpauth'
 import { Sessions } from '../server/auth.mjs'
 import { server } from '../server/http.mjs'
 
@@ -71,16 +67,16 @@ test('reauthentication replaces the old cookie and background requests cannot pr
 })
 
 test('the HTTP boundary checks origins, both factors, replay and CSRF before dispatch', async t => {
-  const secret = new Secret({size:20}).base32
+  const deliveries = []
   const origin = 'https://notes.example.org'
-  const directory = await mkdtemp(join(tmpdir(),'vesper-factor-'))
   const called = []
-  const service = server({private:directory, dispatch(op) { called.push(op); return [] }}, {
-    ...login, origin, totpSecret:secret, trustedProxies:['127.0.0.1']
+  const service = server({dispatch(op) { called.push(op); return [] }}, {
+    ...login, origin, trustedProxies:['127.0.0.1'],
+    discordWebhook:'https://discord.com/api/webhooks/123456789012345678/' + 'a'.repeat(68),
+    deliverCode:async code => deliveries.push(code)
   })
   t.after(async () => {
     await new Promise(resolve => service.close(resolve))
-    await rm(directory, {recursive:true,force:true})
   })
   service.listen(0, '127.0.0.1')
   await once(service, 'listening')
@@ -91,23 +87,32 @@ test('the HTTP boundary checks origins, both factors, replay and CSRF before dis
   })
   const options = await fetch(url+'auth-options')
   assert.equal(options.headers.get('cache-control'), 'no-store')
-  assert.deepEqual(await options.json(), {totp:true})
+  assert.deepEqual(await options.json(), {discord:true})
   assert.equal((await fetch(url+'login', {method:'POST'})).status,403)
   assert.equal((await post('login',login,{'sec-fetch-site':'cross-site'})).status,403)
   for (const op of ['read','history','action','restore','image','activity','logout'])
     assert.equal((await post(op)).status,401)
-  const otp = new TOTP({secret}).generate()
-  for (const attempt of [login,{ ...login,otp:'incorrect' },{ ...login,otp,password:'incorrect' }]) {
-    const denial = await post('login',attempt)
-    assert.equal(denial.status,401)
-    assert.equal(denial.headers.get('set-cookie'), null)
-    assert.deepEqual(await denial.json(),{error:'Incorrect sign-in details.'})
-  }
-  const result = await post('login',{...login,otp})
-  assert.equal(result.status,200)
+  const denied = await post('login',{...login,password:'incorrect'})
+  assert.equal(denied.status,401)
+  assert.equal(denied.headers.get('set-cookie'),null)
+  assert.equal(deliveries.length,0)
+  const first = await post('login',login)
+  assert.equal(first.status,202)
+  assert.equal(first.headers.get('set-cookie'),null)
+  const challenge = await first.json()
+  assert.deepEqual(Object.keys(challenge).sort(),['challenge','expiresInMs'])
+  assert.equal(challenge.expiresInMs,180000)
+  assert.equal((await post('session')).status,401)
+  assert.equal((await post('login',login)).status,429)
+  assert.equal(deliveries.length,1)
+  const proof = {challenge:challenge.challenge,code:deliveries[0]}
+  assert.equal((await post('verify',proof,{origin:'https://different.example.org'})).status,403)
+  const results = await Promise.all([post('verify',proof),post('verify',proof)])
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,410])
+  const result = results.find(r=>r.ok)
   const cookie = result.headers.get('set-cookie').split(';')[0]
   const {token} = await result.json()
-  assert.equal((await post('login',{...login,otp})).status,401)
+  assert.equal((await post('verify',proof)).status,410)
   for (const op of ['read','history','action','save','activity','logout'])
     assert.equal((await post(op,{},{cookie})).status,401)
   assert.deepEqual(called,[])
