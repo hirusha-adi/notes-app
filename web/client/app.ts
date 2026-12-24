@@ -11,10 +11,6 @@ import {settings,pull} from './settings'
 import {editTags,follow,structure} from './note-tools'
 import {ask,basename,box,button,dir,el,fail,icon,input,join,menu,modal,notify,palette,pressed,run,tip,title,tool,views,type Entry} from './ui'
 
-export async function start(host:HTMLElement,logout:()=>void){
-    const app=new Shell(host,logout)
-    await app.init()
-}
 const narrow=()=>innerWidth<=760
 
 export class Shell {
@@ -39,6 +35,7 @@ export class Shell {
     private pullLabel=el('span','','Pull')
     private pullButton=button('',()=>pull(this),'pull flat','arrow-down-to-line')
     private refreshId=0
+    private events=new AbortController()
     private rightButton=tool('panel-right','Toggle right sidebar  Ctrl+Shift+\\',()=>this.right('toggle'))
     readonly tabs=new Tabs(this.documents,{
         changed:()=>this.changed(),
@@ -73,7 +70,7 @@ export class Shell {
         const logo=el('img');logo.src='/vesper.svg';logo.alt=''
         this.starter.append(logo,el('h2','','Vesper'),button('New note',()=>this.newItem(),'primary ready','plus'),
             button('Find a note',()=>this.switcher(),'ready','file-search'),button('Open workspace',()=>this.workspaces(),'','folder-open'),
-            button('New workspace',()=>this.newWorkspace(),'welcome','folder-plus'),button('Sign out',()=>this.signOut(),'welcome','arrow-right'))
+            button('New workspace',()=>this.newWorkspace(),'welcome','folder-plus'),button('Sign out',()=>this.logout(),'welcome','arrow-right'))
         this.documents.append(this.starter)
         this.outline.append(this.detailList)
         this.aside.append(this.outline,this.search.node)
@@ -92,26 +89,41 @@ export class Shell {
             // A broken repository must leave the other workspaces accessible.
             fail(error)
         }
-        document.addEventListener('keydown',e=>this.key(e),true)
+        const {signal}=this.events
+        document.addEventListener('keydown',e=>this.key(e),{capture:true,signal})
         document.addEventListener('pointerdown',e=>{
             if(!this.workspace||!narrow()||!center.contains(e.target as Node))return
             if(!this.explorer.node.hidden||!this.aside.hidden){
                 this.left(false);this.right('off')
                 e.preventDefault()
             }
-        },true)
+        },{capture:true,signal})
         window.addEventListener('resize',()=>{
             if(innerWidth<=760&&this.lastWidth>760){this.left(false);this.right('off')}
             this.lastWidth=innerWidth
-        })
+        },{signal})
         window.addEventListener('beforeunload',e=>{
             if(this.tabs.dirty||this.busy){e.preventDefault();e.returnValue=true}
-        })
-        document.addEventListener('visibilitychange',()=>{
-            if(this.busy||document.querySelector('dialog[open]')||!this.node.isConnected)return
-            if(document.hidden)run(()=>this.tabs.flush())
-            else if(this.workspace)run(()=>this.refresh())
-        })
+        },{signal})
+    }
+    // Only unsaved drafts need to survive a lock. Keep them detached from
+    // the document and retain the unload warning until they are saved.
+    suspend(){
+        ++this.refreshId
+        this.node.remove()
+        this.search.reset()
+        window.clearTimeout(this.pendingStats)
+        if(this.tabs.dirty)return true
+        this.events.abort()
+        this.tabs.reset()
+        return false
+    }
+    resume(){
+        if(!this.node.isConnected)this.host.replaceChildren(this.node)
+        if(!this.workspace||this.busy)return
+        remember('last',this.workspace.name)
+        this.update()
+        if(!document.querySelector('dialog[open]'))run(()=>this.refresh())
     }
     async exclusive(fn:()=>Promise<void>){
         if(this.busy)throw Error('Another workspace operation is still running.')
@@ -143,6 +155,7 @@ export class Shell {
         await this.exclusive(async()=>{
             this.persist()
             const ws=await api.open(name)
+            if(!this.node.isConnected)return
             setWorkspace(ws.name)
             this.workspace=ws
             this.node.classList.remove('choose-workspace')
@@ -176,7 +189,7 @@ export class Shell {
             ['Open workspace…','folder-open',()=>this.workspaces()],
             ['New workspace…','folder-plus',()=>this.newWorkspace()],
             ['Settings','settings',()=>this.settings()],
-            ['Sign out','arrow-right',()=>this.signOut()]
+            ['Sign out','arrow-right',()=>this.logout()]
         ])
     }
     async workspaces(){
@@ -190,10 +203,6 @@ export class Shell {
     private async newWorkspace(){
         const name=await ask('New workspace','Choose a name for your workspace.','Create','')
         if(name)await this.switchWorkspace(await api.createWorkspace(name))
-    }
-    private async signOut(){
-        await this.tabs.flush()
-        this.logout()
     }
     async refresh(reloadAll=false){
         const id=++this.refreshId
@@ -524,7 +533,7 @@ export class Shell {
             ['Appearance and color scheme','palette',()=>this.settings('Appearance')],
             ['Settings','settings',()=>this.settings(),'Ctrl+,'],
             ['Keyboard shortcuts','circle-help',()=>this.help(),'F1'],
-            ['Sign out','arrow-right',()=>this.signOut()]
+            ['Sign out','arrow-right',()=>this.logout()]
         ]
     }
     private key(e:KeyboardEvent){
