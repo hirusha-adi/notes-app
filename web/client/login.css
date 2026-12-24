@@ -15,6 +15,7 @@ html, body {margin:0; min-height:100%; background:#191919}
 #login::backdrop {background:#191919}
 #login .identity {display:flex; align-items:center; gap:9px; margin-left:-4px; font-size:22px; font-weight:660; letter-spacing:-.65px; color:#fafafa}
 #login h1 {font-size:16px; font-weight:500; margin:26px 0 22px; letter-spacing:-.3px}
+#signin-fields {min-width:0; margin:0; padding:0; border:0}
 #login label {display:block; font-size:13px; font-weight:500; margin-bottom:8px}
 #login input {
     display:block;
@@ -30,6 +31,8 @@ html, body {margin:0; min-height:100%; background:#191919}
 #login input:focus {outline:0; border-color:#a78bfa; box-shadow:0 0 0 3px #a78bfa1f}
 body[data-private] :is(#app,.vmodal,.vnotice), #login [hidden] {display:none!important}
 #otp-field {margin-top:18px}
+#login #otp {height:52px; padding-left:20px; font-size:22px; text-align:center; letter-spacing:.4em; font-variant-numeric:tabular-nums}
+#delivery-hint {margin:10px 0 0; color:#b0b0b0; font-size:12px; line-height:1.5}
 #login #username {margin-bottom:18px}
 #login .secret {position:relative}
 #login #password {padding-right:44px}
@@ -38,7 +41,10 @@ body[data-private] :is(#app,.vmodal,.vnotice), #login [hidden] {display:none!imp
 #reveal {position:absolute; top:4px; right:4px; color:#b3b3b3; background:transparent; height:34px; width:34px}
 #reveal:hover, #reveal[aria-pressed=true] {color:white; background:#353535}
 #login #notice {margin:15px 0 0; color:#ffaaaa; font-size:13px; line-height:1.5}
+#login #notice.info {margin-top:-10px; color:#c6c6c6}
 #login #notice:empty {display:none}
 #login button:not(#reveal) {gap:8px; background:#a78bfa; color:#181818; height:43px; width:100%; margin-top:25px}
 #login button:not(#reveal):hover {background:#ba9eff}
 #login button:not(#reveal):disabled {opacity:.65;cursor:progress}
+#login #back-to-login {margin-top:8px; height:36px; color:#c8c8c8; background:transparent}
+#login #back-to-login:hover {background:#323232; color:white}

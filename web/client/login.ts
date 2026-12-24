@@ -1,5 +1,5 @@
 import type { Shell } from './app'
-import { api, ApiError, setToken, setWorkspace, Unauthorized, type Session } from './api'
+import { api, ApiError, setToken, setWorkspace, Unauthorized, type Challenge, type Session } from './api'
 import { forgetNavigation } from './navigation'
 import './login.css'
 
@@ -12,13 +12,16 @@ const otp = document.querySelector<HTMLInputElement>('#otp')!
 const otpField = document.querySelector<HTMLElement>('#otp-field')!
 const retryOptions = document.querySelector<HTMLButtonElement>('#retry-options')!
 const submit = document.querySelector<HTMLButtonElement>('#submit')!
+const submitLabel = document.querySelector<HTMLElement>('#submit-label')!
+const back = document.querySelector<HTMLButtonElement>('#back-to-login')!
 const reveal = document.querySelector<HTMLButtonElement>('#reveal')!
 const notice = document.querySelector('#notice')!
-const fields = document.querySelector<HTMLElement>('#signin-fields')!
+const fields = document.querySelector<HTMLFieldSetElement>('#signin-fields')!
 const heading = document.querySelector<HTMLElement>('#title')!
 const retryLogout = document.querySelector<HTMLButtonElement>('#retry-logout')!
 const pendingKey = 'vesper-logout-pending'
 const expired = 'Your session expired. Sign in again to continue.'
+const codeExpired = 'This code is no longer valid. Sign in again to get a new one.'
 const unconfirmed = 'Locked on this device. Retry sign-out to confirm the server session has ended.'
 let shell: Shell | undefined
 let current: Session | undefined
@@ -26,16 +29,17 @@ let deadline: number | undefined
 let lastActivity = 0
 let generation = 0
 let signingOut = false
+let discord = false
+let challenge: Challenge | undefined
 
 async function options() {
   const attempt = generation
   retryOptions.hidden = true
   submit.disabled = true
   try {
-    const { totp } = await api.authOptions()
+    const options = await api.authOptions()
     if (attempt !== generation) return
-    otpField.hidden = otp.disabled = !totp
-    otp.required = totp
+    discord = options.discord
     submit.disabled = false
   } catch {
     if (attempt !== generation) return
@@ -60,6 +64,42 @@ function conceal() {
   document.title = 'Vesper'
 }
 
+function clearChallenge() {
+  challenge = undefined
+  password.value = otp.value = ''
+  showPassword(false)
+  otpField.hidden = otp.disabled = back.hidden = true
+  notice.classList.remove('info')
+  submitLabel.textContent = 'Sign in'
+}
+
+async function requestCode() {
+  const attempt = ++generation
+  try {
+    const result = await api.challenge(username.value, password.value)
+    if (attempt !== generation) return
+    if (result.expiresAt <= Date.now()) return lock(codeExpired)
+    challenge = result
+    deadline = window.setTimeout(() => lock(codeExpired), result.expiresAt - Date.now())
+    password.value = ''
+    showPassword(false)
+    fields.hidden = fields.disabled = true
+    otpField.hidden = otp.disabled = back.hidden = back.disabled = false
+    heading.textContent = 'Check Discord'
+    notice.classList.add('info')
+    notice.textContent = 'We sent a code to your private Discord channel. It expires in 3 minutes.'
+    submitLabel.textContent = 'Verify code'
+    submit.disabled = false
+    otp.focus()
+  } catch (error) {
+    if (attempt !== generation) return
+    if (error instanceof ApiError && error.status === 503)
+      lock('Could not send a Discord code. Wait a minute and try again.')
+    else if (error instanceof ApiError) lock(error.message)
+    else lock('Could not confirm delivery of a Discord code. Wait a minute and try again.')
+  }
+}
+
 function lock(message = '', pending = false) {
   ++generation
   current = undefined
@@ -73,9 +113,8 @@ function lock(message = '', pending = false) {
   }
   document.querySelectorAll<HTMLDialogElement>('.vmodal[open]').forEach(d => d.close())
   document.querySelectorAll('.vnotice').forEach(n => n.remove())
-  password.value = otp.value = ''
-  showPassword(false)
-  fields.hidden = submit.hidden = pending
+  clearChallenge()
+  fields.hidden = fields.disabled = submit.hidden = pending
   submit.disabled = retryOptions.hidden = true
   retryLogout.hidden = !pending
   retryLogout.disabled = signingOut
@@ -84,7 +123,8 @@ function lock(message = '', pending = false) {
   if (shell) notice.textContent += ' Unsaved edits are still in this tab. Sign in to recover them before closing it.'
   document.title = 'Sign in · Vesper'
   if (!dialog.open) dialog.showModal()
-  if (!pending) {
+  if (pending) username.value = ''
+  else {
     if (username.value) password.focus()
     void options()
   }
@@ -104,14 +144,15 @@ async function unlock(request: Promise<Session>, login = false) {
   try {
     const session = await request
     if (attempt !== generation) return
+    if (challenge) clearTimeout(deadline)
     const { Shell } = await import('./app')
     if (attempt !== generation) return
     if (pendingLogout()) return lock(unconfirmed, true)
     schedule(session)
     setToken(session.token)
-    password.value = otp.value = ''
-    showPassword(false)
     dialog.close()
+    username.value = ''
+    clearChallenge()
     if (document.hidden) return
     document.body.removeAttribute('data-private')
     document.title = 'Vesper'
@@ -122,7 +163,14 @@ async function unlock(request: Promise<Session>, login = false) {
     }
   } catch (error) {
     if (attempt !== generation) return
-    if (login && error instanceof ApiError) lock(error.message)
+    if (challenge && error instanceof ApiError && (error.status === 401 || error.status === 429)) {
+      if (Date.now() >= challenge.expiresAt) return lock(codeExpired)
+      otp.value = ''
+      notice.textContent = error.status === 401 ? 'That code did not match. Try the six digits from Discord.' : error.message
+      submit.disabled = back.disabled = false
+      otp.focus()
+    } else if (challenge && error instanceof ApiError && error.status === 410) lock(codeExpired)
+    else if (login && error instanceof ApiError) lock(error.message)
     else if (error instanceof Unauthorized) lock(current ? expired : '')
     else lock('Could not confirm your session. Check your connection and sign in again.')
   }
@@ -207,6 +255,7 @@ async function activity(event: Event) {
 }
 
 function resume() {
+  if (challenge && Date.now() >= challenge.expiresAt) return lock(codeExpired)
   if (!current || signingOut) return
   conceal()
   if (current.expiresAt <= Date.now()) return lock(expired)
@@ -229,12 +278,19 @@ document.addEventListener('visibilitychange', () => {
 dialog.oncancel = event => event.preventDefault()
 reveal.onclick = () => showPassword(password.type === 'password')
 retryLogout.onclick = signOut
+back.onclick = () => lock()
 form.onsubmit = event => {
   event.preventDefault()
   if (submit.disabled || signingOut) return
   submit.disabled = true
   notice.textContent = ''
-  void unlock(api.login(username.value, password.value, otp.disabled ? undefined : otp.value), true)
+  notice.classList.remove('info')
+  if (challenge) {
+    if (Date.now() >= challenge.expiresAt) return lock(codeExpired)
+    back.disabled = true
+    void unlock(api.verify(challenge.challenge, otp.value), true)
+  } else if (discord) void requestCode()
+  else void unlock(api.login(username.value, password.value), true)
 }
 if (pendingLogout()) lock(unconfirmed, true)
 else void unlock(api.session())

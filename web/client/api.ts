@@ -114,22 +114,20 @@ async function session(route: 'session' | 'login' | 'verify' | 'activity', value
   return {token: data.token, expiresAt: start + data.expiresInMs}
 }
 export const api = {
-  async authOptions(): Promise<{totp: boolean; discord: boolean}> {
+  async authOptions(): Promise<{discord: boolean}> {
     const data = await json(await fetch('/api/auth-options', {
       credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000)
     }))
-    if (typeof data?.totp !== 'boolean' || typeof data.discord !== 'boolean' || (data.totp && data.discord))
-      throw new Error(invalid)
+    if (typeof data?.discord !== 'boolean') throw new Error(invalid)
     return data
   },
   session: () => session('session'),
   activity: () => session('activity'),
-  login: (username: string, password: string, otp?: string) =>
-    session('login', otp === undefined ? { username, password } : { username, password, otp }),
+  login: (username: string, password: string) => session('login', { username, password }),
   async challenge(username: string, password: string): Promise<Challenge> {
     const start = Date.now()
     const data = await post<{challenge: string; expiresInMs: number}>('login', { username, password }, undefined, '', 202)
-    if (!validId(data?.challenge) || 'token' in data || !Number.isSafeInteger(data.expiresInMs) ||
+    if (!validId(data?.challenge) || 'token' in data || 'code' in data || !Number.isSafeInteger(data.expiresInMs) ||
         data.expiresInMs <= 0 || data.expiresInMs > 180000) throw new Error(invalid)
     return {challenge: data.challenge, expiresAt: start + data.expiresInMs}
   },

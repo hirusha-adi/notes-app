@@ -14,7 +14,7 @@
     <form id="credentials" method="post">
       <div class="identity"><img src="/vesper.svg" width="46" height="46" alt="">Vesper</div>
       <h1 id="title">Sign in to your notes</h1>
-      <div id="signin-fields">
+      <fieldset id="signin-fields">
         <label for="username">Username</label>
         <input id="username" name="username" required autofocus autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="256">
         <label for="password">Password</label>
@@ -26,13 +26,15 @@
             </svg>
           </button>
         </div>
-        <div id="otp-field" hidden>
-          <label for="otp">Authenticator code</label>
-          <input name="otp" id="otp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" disabled>
-        </div>
-      </div>
+      </fieldset>
       <p role="alert" id="notice"></p>
-      <button id="submit" type="submit" disabled>Sign in <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" aria-hidden="true"><path d="M4 12H20M13 5l7 7-7 7"/></svg></button>
+      <div id="otp-field" hidden>
+        <label for="otp">Discord code</label>
+        <input name="code" id="otp" inputmode="numeric" autocomplete="one-time-code" aria-describedby="notice delivery-hint" pattern="[0-9]{6}" maxlength="6" required disabled>
+        <p id="delivery-hint">Each code works once. You can request a new one after a minute.</p>
+      </div>
+      <button id="submit" type="submit" disabled><span id="submit-label">Sign in</span><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" aria-hidden="true"><path d="M4 12H20M13 5l7 7-7 7"/></svg></button>
+      <button id="back-to-login" type="button" hidden>Back</button>
       <button id="retry-logout" type="button" hidden>Retry sign-out</button>
       <button id="retry-options" type="button" hidden>Retry connection</button>
     </form>
