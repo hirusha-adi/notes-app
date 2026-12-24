@@ -28,6 +28,9 @@
 .vsettings .setting .explain{font-size:12px;margin-top:4px}
 .vsettings .setting .vf{width:150px;background:var(--surface)}
 .vsettings .setting input[type=number]{width:95px}
+.vsettings .setting .git-hours input[type=number]{width:78px}
+.vsettings .git-hours .explain{margin:0}
+.vsettings .git-hours .toggle{margin-left:8px}
 .vsettings .setting .toggle{appearance:none;width:36px;height:21px;cursor:pointer;background:var(--border);border-radius:12px;margin:3px 0;position:relative;flex:none}
 .vsettings .setting .toggle:checked{background:var(--accent)}
 .vsettings .toggle:after{content:'';position:absolute;width:15px;height:15px;top:3px;left:3px;border-radius:50%;background:var(--text)}
@@ -61,6 +64,10 @@
  .vsettings .settings-body>.vrow.end .vb:not(.vt){padding-inline:8px}
  .vsettings .settings-page{padding:12px}
  .vsettings .setting .vf{max-width:119px}
+ .vsettings .setting:has(.git-hours){flex-wrap:wrap;gap:6px}
+ .vsettings .setting:has(.git-hours)>.grow{min-width:140px}
+ .vsettings .git-hours{flex:1;min-width:188px}
+ .vsettings .git-hours .toggle{margin-left:auto}
  .vsettings .versions .vb small{font-size:10px}
  .vsettings .dialog-footer{flex-wrap:wrap}
  .vsettings .dialog-footer .explain:not(:empty){min-width:100%}

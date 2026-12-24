@@ -7,22 +7,34 @@ import {ask,box,button,el,icon,input,modal,notify,palette,pressed,run,select,tip
 const date=(when:string)=>when?new Date(when).toLocaleString():'Never'
 const pages=[['General','settings'],['Editor','pencil-line'],['Backups','history'],['Git history','git'],['Appearance','palette']]
 const schemeKey='appearance/scheme'
-export async function pull(s:Shell){
-    const workspace=s.workspace.name
-    const latest=await api.history()
-    if(s.workspace.name!==workspace)return
-    if(!latest.canPull||!latest.origin)throw Error('Set a valid remote in Git history before pulling.')
-    if(!await ask('Pull from origin?',`Update ${latest.branch} from ${latest.origin}? This requires a clean workspace and a fast-forward. Local changes are never discarded.`,'Pull'))return
+const pushQuestion=(h:History)=>`Stage all workspace changes, commit and push ${h.branch||'the current branch'} to ${h.origin}? This can include private notes and deleted files in Git history.`
+export async function sync(s:Shell,operation:'pull'|'push',fromSettings=false){
+    let completed=false
     await s.exclusive(async()=>{
-        s.pullStatus(true)
+        s.syncStatus(operation)
         try{
-            const {message}=await api.action('pull',latest.origin)
-            s.search.reset()
-            await s.refresh(true)
-            notify(message||'Pull complete')
-        }finally{s.pullStatus()}
+            const latest=await api.history()
+            if(!s.node.isConnected)return
+            if(!latest.canPull||!latest.origin){
+                if(fromSettings)throw Error('Set a valid remote in Git history first.')
+                return s.settings('Git history')
+            }
+            const pulling=operation==='pull'
+            const question=pulling?`Update ${latest.branch} from ${latest.origin}? This requires a clean workspace and a fast-forward. Local changes are never discarded.`:pushQuestion(latest)
+            if(!await ask(pulling?'Pull from origin?':'Push to origin?',question,pulling?'Pull':'Push'))return
+            const result=await api.action(operation,latest.origin)
+            if(pulling){
+                s.search.reset()
+                await s.refresh(true)
+            }else{
+                s.workspace.canPull=true
+                if(result.lastPush)s.workspace.lastPush=result.lastPush
+            }
+            notify(result.message||(pulling?'Pull complete':'Push complete'))
+            completed=true
+        }finally{s.syncStatus()}
     })
-    return true
+    return completed
 }
 
 export function settings(s:Shell,page:string){
@@ -105,7 +117,7 @@ export function settings(s:Shell,page:string){
         offset=start
         history=h
         s.workspace.canPull=h.canPull;s.workspace.lastPush=h.lastPush
-        s.pullStatus()
+        s.syncStatus()
     }
     async function task(label:string,fn:()=>Promise<void>){
         if(busy)return
@@ -195,15 +207,26 @@ export function settings(s:Shell,page:string){
         const remote=input('Remote URL',h.origin)
         remote.placeholder='https://github.com/owner/notes.git'
         const saveRemote=button('Save remote',()=>action('setOrigin',remote.value.trim()))
+        function schedule(label:string,key:string,hoursKey:string,hint:string){
+            const auto=toggle(label+' automatically',key,false)
+            const hours=number(hoursKey,label+' every',1,8760,1)
+            hours.disabled=!auto.checked
+            auto.addEventListener('input',()=>{
+                hours.disabled=!auto.checked
+                if(auto.checked)changes[hoursKey]=Number(hours.value)
+            })
+            return row(label+' automatically',hint,
+                box('vrow git-hours',el('span','explain','Every'),hours,el('span','explain','h'),auto))
+        }
         body.append(
-            row('Commit automatically','Record local changes after five idle seconds.',toggle('Commit automatically','git/autoCommit')),
+            box('explain','Use Pull and Push to sync devices. File history keeps previous versions locally.'),
             box('vrow',message,button('Commit changes',()=>action('commit',message.value))),
             box('vrow',remote,saveRemote),
-            row('Push automatically','Commits and sends changes to origin.',toggle('Push automatically','git/pushEnabled',false)),
-            row('Push every','Hours between pushes.',number('git/pushHours','Push every',1,8760,1)))
-        const push=button('Push now',()=>action('push',h.origin,'Push now',`Commit and send ${h.branch} and its history to ${h.origin}? This can include private notes and deleted files.`))
+            schedule('Commit','git/autoCommit','git/commitHours','Stage and commit changes locally.'+(h.nextCommit?' Next commit · '+date(h.nextCommit):'')),
+            schedule('Push','git/pushEnabled','git/pushHours','Stage, commit and send changes to origin, even with automatic commits off.'))
+        const push=button('Push now',()=>action('push',h.origin,'Push now',pushQuestion(h)),'','arrow-up-to-line')
         const update=button('Pull',()=>task('Pulling…',async()=>{
-            if(await pull(s)){
+            if(await sync(s,'pull',true)){
                 selected=''
                 updateHistory(await api.history())
                 draw()
@@ -214,7 +237,7 @@ export function settings(s:Shell,page:string){
         const validateRemote=()=>{
             const changed=remote.value.trim()!==h.origin
             saveRemote.disabled=!changed
-            update.disabled=push.disabled=changed||!h.origin
+            update.disabled=push.disabled=changed||!h.canPull
             feedback(changed?'Save the new remote before pulling or pushing.':'')
         }
         remote.oninput=validateRemote

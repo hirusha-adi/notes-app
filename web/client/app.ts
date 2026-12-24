@@ -7,7 +7,7 @@ import {stored,remember} from './navigation'
 import {Tabs,validMode,type Tab} from './tabs'
 import {Explorer,attachSplitter} from './explorer'
 import {SearchPanel} from './search'
-import {settings,pull} from './settings'
+import {settings,sync} from './settings'
 import {editTags,follow,structure} from './note-tools'
 import {ask,basename,box,button,dir,el,fail,icon,input,join,menu,modal,notify,palette,pressed,run,tip,title,tool,views,type Entry} from './ui'
 
@@ -33,7 +33,9 @@ export class Shell {
     private modeName=box('vrow')
     private lastWidth=innerWidth
     private pullLabel=el('span','','Pull')
-    private pullButton=button('',()=>pull(this),'pull flat','arrow-down-to-line')
+    private pullButton=button('',()=>sync(this,'pull'),'sync flat','arrow-down-to-line')
+    private pushLabel=el('span','','Push')
+    private pushButton=button('',()=>sync(this,'push'),'sync flat','arrow-up-to-line')
     private refreshId=0
     private events=new AbortController()
     private rightButton=tool('panel-right','Toggle right sidebar  Ctrl+Shift+\\',()=>this.right('toggle'))
@@ -51,7 +53,7 @@ export class Shell {
     async init(){
         applyTheme('iris')
         this.pullButton.append(this.pullLabel)
-        this.pullButton.hidden=true
+        this.pushButton.append(this.pushLabel)
         this.strip.setAttribute('role','tablist')
         this.strip.onwheel=e=>{
             if(this.strip.scrollWidth<=this.strip.clientWidth)return
@@ -63,7 +65,7 @@ export class Shell {
             [['New note','plus',()=>this.newItem()]]))
         const top=box('vrow vstrip',
             tool('panel-left','Toggle left sidebar  Ctrl+\\',()=>this.left()),
-            this.strip,tool('plus','New note  Ctrl+N',()=>this.newItem()),box('grow'),this.pullButton,
+            this.strip,tool('plus','New note  Ctrl+N',()=>this.newItem()),box('grow'),this.pullButton,this.pushButton,
             tool('text-search','Search workspace  Ctrl+Shift+F',()=>this.search.show(true,false),'hide-small'),
             tool('file-search','Find a note  Ctrl+O',()=>this.switcher(),'hide-small'),
             tool('square-terminal','Command palette  Ctrl+P',()=>this.commands()),dropdown,this.rightButton)
@@ -230,14 +232,17 @@ export class Shell {
         applyTheme(ws.settings['appearance/scheme'])
         if(prefs)this.tabs.configure()
         this.explorer.refresh()
-        this.pullStatus()
+        this.syncStatus()
     }
-    pullStatus(working=false){
+    syncStatus(working?:'push'|'pull'){
         const ws=this.workspace
-        this.pullButton.hidden=!ws.canPull
-        this.pullButton.disabled=working
-        this.pullLabel.textContent=working?'Pulling…':'Pull'
-        tip(this.pullButton,'Pull from origin  Fast-forward only'+(ws.lastPush?' • Last push '+new Date(ws.lastPush).toLocaleString():''))
+        this.pullButton.disabled=this.pushButton.disabled=!!working
+        this.pullLabel.textContent=working==='pull'?'Pulling…':'Pull'
+        this.pushLabel.textContent=working==='push'?'Pushing…':'Push'
+        const setup='Set a remote in Git history'
+        const last=ws.lastPush?' • Last push '+new Date(ws.lastPush).toLocaleString():''
+        tip(this.pullButton,'Pull from origin  '+(ws.canPull?'Fast-forward only':setup)+last)
+        tip(this.pushButton,'Push to origin  '+(ws.canPull?'Stage, commit and push workspace changes':setup)+last)
     }
     left(visible=!!this.explorer.node.hidden){
         this.explorer.node.hidden=!visible
@@ -367,7 +372,7 @@ export class Shell {
     update(){
         const {path,current}=this.tabs
         const ws=this.workspace
-        this.showTabs();this.pullStatus()
+        this.showTabs();this.syncStatus()
         this.starter.hidden=!!current
         this.header.hidden=this.status.hidden=!current
         if(this.node.isConnected&&!document.body.hasAttribute('data-private'))
@@ -497,7 +502,8 @@ export class Shell {
             ['Command palette','square-terminal',()=>this.commands(),'Ctrl+P'],
             ['Manage backups','history',()=>this.settings('Backups')],
             ['Git history and push','git',()=>this.settings('Git history')],
-            ['Pull from origin','arrow-down-to-line',()=>pull(this)],
+            ['Pull from origin','arrow-down-to-line',()=>sync(this,'pull')],
+            ['Push to origin','arrow-up-to-line',()=>sync(this,'push')],
             ['Search workspace','text-search',()=>this.search.show(true,false),'Ctrl+Shift+F'],
             ['Replace in workspace','text-search',()=>this.search.show(true,true),'Ctrl+Shift+H'],
             ['Find in note','search',()=>this.search.show(false,false),'Ctrl+F'],

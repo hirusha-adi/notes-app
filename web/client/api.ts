@@ -59,6 +59,7 @@ export interface History {
   copies: { id: string; created: string; kind: 'manual' | 'safety' | 'automatic'; files: number; bytes: number }[]
   canPull: boolean
   lastPush: string
+  nextCommit: string
   nextPush: string
   nextBackup: string
   error: string
@@ -165,5 +166,5 @@ export const api = {
     link.click()
   },
   history: (offset = 0) => post<History>('history', { offset }),
-  action: (action: string, argument = '') => post<{ message: string }>('action', { action, argument })
+  action: (action: string, argument = '') => post<{ message: string; lastPush?: string }>('action', { action, argument })
 }
