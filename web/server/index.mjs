@@ -14,10 +14,14 @@ function createService() {
   // override the data volume, bind address, executable search path or port.
   const file = '/run/secrets/vesper_login'
   const login = existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : process.env
+  const containerTerminal = data === '/data' && existsSync('/.dockerenv') &&
+    (login.NOTES_CONTAINER_TERMINAL ?? 'true') === 'true'
   const workspaces = new Workspaces(data, {
+    containerTerminal,
     hostDirectory: process.env.NOTES_HOST_DIRECTORY, githubRepositories: login.NOTES_GITHUB_REPOSITORIES
   })
-  const http = server(workspaces, config(login, { bind, production: process.env.NODE_ENV === 'production' }))
+  const auth = config(login, { bind, production: process.env.NODE_ENV === 'production' })
+  const http = server(workspaces, { ...auth, containerTerminal })
   return { workspaces, http }
 }
 const { workspaces, http } = createService()
@@ -30,6 +34,7 @@ let stopping = false
 async function close() {
   if (stopping) return
   stopping = true
+  http.closeTerminals()
   await new Promise(resolve => http.close(resolve))
   await workspaces.close()
 }

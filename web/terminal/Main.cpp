@@ -110,7 +110,7 @@ int main(int argc, char **argv) {
             _exit(1);
         if (write(control, "R", 1) != 1 || close_range(3, UINT_MAX, 0))
             _exit(1);
-        execle("/bin/sh", "sh", "-i", nullptr, environ);
+        execle("/bin/sh", "sh", "+m", "-i", nullptr, environ);
         _exit(1);
     }
     close(workspace);

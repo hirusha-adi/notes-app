@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib'
 import { RequestError } from './core.mjs'
 import { expect } from './files.mjs'
 import { Sessions } from './auth.mjs'
+import { Terminals } from './terminal.mjs'
 
 const types = {
   '.html':'text/html; charset=utf-8', '.css':'text/css', '.js':'text/javascript',
@@ -46,7 +47,7 @@ async function read(req, size, image) {
 const cache = new Map()
 async function asset(req, res, pathname) {
   let path = pathname === '/' ? '/index.html' : pathname
-  expect(req.method === 'GET' && /^\/(?:index\.html|vesper\.svg|(?:assets|icons|fonts)\/[a-zA-Z0-9_.-]+)$/.test(path)
+  expect(req.method === 'GET' && /^\/(?:(?:index|terminal)\.html|vesper\.svg|(?:assets|icons|fonts)\/[a-zA-Z0-9_.-]+)$/.test(path)
     && Object.hasOwn(types, extname(path)), 'Not found.',404)
   let entry = cache.get(path)
   if (!entry) {
@@ -58,14 +59,15 @@ async function asset(req, res, pathname) {
   if (compress) res.setHeader('Content-Encoding','gzip')
   res.setHeader('Vary','Accept-Encoding')
   if (path.startsWith('/assets/')) res.setHeader('Cache-Control','public,max-age=31536000,immutable')
-  else if (path !== '/index.html') res.setHeader('Cache-Control','public,max-age=300')
+  else if (!path.endsWith('.html')) res.setHeader('Cache-Control','public,max-age=300')
   res.writeHead(200,{ 'Content-Type':types[extname(path)] })
   res.end(compress ? entry.gzip : entry.raw)
 }
 
 export function server(workspaces, options) {
   const sessions = new Sessions(options)
-  return createServer({ requestTimeout: 90000, headersTimeout: 15000 }, async (req,res) => {
+  const terminals = new Terminals()
+  const http = createServer({ requestTimeout: 90000, headersTimeout: 15000 }, async (req,res) => {
     try {
       for (const [key,value] of Object.entries(headers)) res.setHeader(key,value)
       const url = new URL(req.url,'http://localhost')
@@ -94,6 +96,18 @@ export function server(workspaces, options) {
         return send(res,200,sessions.verify(req,res,await read(req,1024)))
       const session = sessions.require(req,res,op)
       if (op === 'session' || op === 'activity' || op === 'logout') return send(res,200,session)
+      if (op.startsWith('terminal/')) {
+        expect(options.containerTerminal && workspaces.containerTerminal, 'Terminal unavailable.',404)
+        const body = await read(req,64 * 1024)
+        sessions.require(req,res,op)
+        if (op === 'terminal/open') {
+          const signal = await sessions.confirmPassword(req,res,body.password)
+          delete body.password
+          return await terminals.open(res,workspaces.data,session.token,signal,body)
+        }
+        terminals.update(session.token,op,body)
+        return send(res,200,null)
+      }
       const body = image ? Object.fromEntries(url.searchParams) :
         await read(req,op === 'save' ? 50 * 1024 * 1024 : 1024 * 1024)
       const upload = image && !download ? await read(req,32 * 1024 * 1024,true) : undefined
@@ -114,4 +128,6 @@ export function server(workspaces, options) {
       send(res,500,{ error:'The server could not complete the operation. Check permissions and available space.' })
     }
   })
+  http.closeTerminals = () => terminals.close()
+  return http
 }
