@@ -100,11 +100,22 @@ notes.example.org {
 
 Set `NOTES_TRUSTED_PROXIES` in `.env` to the proxy's exact, stable IP on that network. Use a comma-separated list for multiple proxies. Check the address with `docker network inspect intranet_1 --format '{{range .Containers}}{{println .Name .IPv4Address}}{{end}}'` and omit the subnet suffix. If the address changes, update the setting and recreate the service. With this setting, only listed peers can use the API, and the last hop must **overwrite** `X-Real-IP` with a single verified client address. A proxy behind another load balancer needs its own trusted upstream configuration.
 
-If the list is empty, the app ignores forwarded addresses. All visitors through one proxy then share its limit of ten failed sign-ins per five minutes. In either case use request limits at the public edge, especially on `POST /api/login` and `POST /api/verify`. Preserve the original Host and Origin. Allow long Git requests and image uploads. Exclude credentials, cookies, request bodies and query strings from proxy logs. Image and backup URLs can contain note paths.
+If the list is empty, the app ignores forwarded addresses. All visitors through one proxy then share its limit of ten failed sign-ins per five minutes. In either case use request limits at the public edge, especially on `POST /api/login`, `POST /api/verify` and `POST /api/terminal/open`. Allow the last route to stream long-lived responses without buffering. Preserve the original Host and Origin. Allow long Git requests and image uploads. Exclude credentials, cookies, request bodies and query strings from proxy logs. Image and backup URLs can contain note paths.
 
 ### Session behavior
 
 The server enforces [idle and absolute timeouts](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html). The idle limit defaults to 15 minutes and accepts `NOTES_IDLE_MINUTES` from 2 to 720. Every session ends after 12 hours. Sign out via the workspace menu. Open tabs lock, and browser navigation state is cleared. If revocation fails, keep the tab open and use **Retry sign-out** once connected. The server cookie may remain valid until revocation or expiry. If a save failed, sign back in to recover edits in that tab before closing or reloading it. Avoid shared browser profiles and lock the operating system when stepping away.
+
+### Container terminal
+
+In Docker, right-click a folder or file and choose **Open in terminal**. A separate browser tab shows the starting folder under `/data`. Files use their parent directory and empty space in the tree uses the workspace root. **Settings → Backups** also offers the terminal for a backup folder.
+
+Every new shell requires an active notes session and a fresh entry of your password. Only the initial sign-in sends a Discord code. **Disconnect**, closing the tab, signing out or session expiry ends the shell and its jobs. Up to three terminals can run at once.
+
+- The terminal uses the container's existing `/bin/sh` and tools. It needs no SSH daemon, Docker socket or additional port. Use the app's Git controls for push and pull. The shell has no network access or direct read access to the login and GitHub credential mounts.
+- **Use this only for a trusted personal account.** The shell can edit or delete files throughout the selected workspace, including `.git` and `_backups`. Automatic commits and pushes can include your changes. Keep a separate backup outside the service. The shell shares the container's resource limits and can still see some filesystem metadata outside the workspace.
+- The Docker host needs [Landlock ABI 3 or later](https://man7.org/linux/man-pages/man7/landlock.7.html) (generally Linux 6.2+ with Landlock enabled) and [seccomp filtering](https://man7.org/linux/man-pages/man2/seccomp.2.html). If the helper cannot apply its restrictions, the shell stays closed. The editor continues working.
+- Rebuild once with `./deploy.sh`. The terminal defaults to enabled in Docker. To disable it, set `NOTES_CONTAINER_TERMINAL=false` in `.env` and run `./deploy.sh --no-build`. Retain `--keyring` if you use it. The standalone Node server never launches a host shell.
 
 ### GitHub credentials
 
@@ -126,13 +137,13 @@ Inspect the deployment with `docker compose ps`, `docker compose logs --tail=100
 - Drag or paste images into a note. Vesper deduplicates the bytes and stores each image in `_images/SHA256-FILENAME.ext`. Drag the resize handle or choose left, center or right. Layout stays in the relative Markdown link. The browser accepts uploads up to 32 MiB.
 - Use **Edit tags** for YAML tags. Search by tag or filename, or open the right search panel for literal, shell-style and regular-expression matching. Try `*est` or `{t,l}est.md`. The **?** button opens the pattern guide. Review matches, include other files if needed, then replace one or all. Escape closes search. Ctrl+Z can still undo the replacement while its undo session is available.
 - Tabs, bookmarks and pane layout are local to each client. In the browser these last only for the signed-in tab. Workspace preferences live in the tracked `config.json`. Large notes open in editable sections of roughly 512 KiB. Use the slider or Ctrl+Alt+Left/Right to navigate. The web limit is 8 MiB of UTF-8 per edited section. Browser shortcuts reserved by the OS or browser also have toolbar, menu or command palette equivalents.
-- Right-click a file or directory to open an external terminal. In the browser, **Open in local terminal** calls the installed desktop app and asks for confirmation of an existing local folder. **Copy terminal command** gives you a quoted directory change for an existing server SSH session. The web service exposes no shell.
+- Right-click a file or directory for **Open in terminal**. Desktop launches an external terminal. Docker opens the [container terminal](#container-terminal) in a browser tab. When that feature is disabled, the web menu offers **Open in local terminal** through the installed desktop app and **Copy terminal command** for an existing SSH session.
 - **Settings → Backups** manages complete local copies in `_backups/`, excluding Git metadata and the backup tree itself. Automatic backups default to hourly with two days of retention. Expiry runs after a successful automatic backup. Manual and safety copies remain until explicitly deleted. **Verify** checks the snapshot. In the browser, use **Browse backup files** to verify and download one file without changing the workspace. **Restore** creates a safety copy before replacing files. **Restore commit** preserves subsequent history by creating a new commit. Keep an independent off-device backup as well.
 - **Settings → Git history** controls automatic commits, manual pushes and optional scheduled pushes. Both backup and push schedules have a minimum interval of one hour. Approve each push destination separately on each machine. A pulled configuration cannot authorize uploads by itself. Desktop runs schedules for the open workspace. The web service checks all workspaces every 30 seconds even when no browser is open. Service state and trashed files live in the data directory's private `.vesper/` folder, outside the repositories.
 
 ## Web development and verification
 
-Use Linux with Node.js 24+, npm, Git, CMake 3.22+, a C++20 compiler and Qt 6.5+ Core and Gui development libraries. On Debian 13 install `git cmake make g++ qt6-base-dev qt6-image-formats-plugins` and a suitable Node.js distribution. Create the root `.env` from the example, set the login and point `NOTES_DATA_DIR` at a dedicated, writable absolute directory. For local HTTP, keep the default loopback bind, leave `NOTES_PUBLIC_ORIGIN` and `NOTES_TRUSTED_PROXIES` blank, and set `NOTES_COOKIE_SECURE=false`. Only loopback development can leave `NOTES_DISCORD_WEBHOOK_URL` empty for password-only sign-in. Use separate development credentials. From the repository root run
+Use Linux with Node.js 24+, npm, Git, CMake 3.22+, a C++20 compiler and Qt 6.5+ Core and Gui development libraries. On Debian 13 install `git cmake make g++ qt6-base-dev qt6-image-formats-plugins libseccomp-dev` and a suitable Node.js distribution. Create the root `.env` from the example, set the login and point `NOTES_DATA_DIR` at a dedicated, writable absolute directory. For local HTTP, keep the default loopback bind, leave `NOTES_PUBLIC_ORIGIN` and `NOTES_TRUSTED_PROXIES` blank, and set `NOTES_COOKIE_SECURE=false`. Only loopback development can leave `NOTES_DISCORD_WEBHOOK_URL` empty for password-only sign-in. Use separate development credentials. From the repository root run
 
 ```sh
 cd web
@@ -141,7 +152,7 @@ npm run build
 npm start
 ```
 
-Visit `http://127.0.0.1:8080`. After TypeScript or CSS edits, run `npm run client` and restart the server. After C++ changes, use `npm run core`. The Node server uses only built-in modules. Development packages stay in the build stage.
+Visit `http://127.0.0.1:8080`. After TypeScript or CSS edits, run `npm run client` and restart the server. After C++ changes, use `npm run core` for the workspace worker or `npm run terminal` for the Linux shell helper. The terminal integration tests require the same kernel features as Docker. The Node server uses only built-in modules. Development packages stay in the build stage.
 
 ```sh
 # From web/, after building
@@ -163,6 +174,7 @@ The test suites use disposable workspaces and local bare Git remotes. Discord de
 | --- | --- |
 | `desktop/` | Qt Widgets app, native installers, tests and shared C++ modules |
 | `web/core/` | Small Qt Core/Gui worker using the same storage, Git, backup, search, image and tag implementations |
+| `web/terminal/` | Linux pseudo-terminal supervisor and shell restrictions |
 | `web/server/` | Node HTTP service, sessions, filesystem boundaries, serialized operations and schedules |
 | `web/client/` | TypeScript UI and CodeMirror editor, using the desktop font, icons and starter notes |
 | `web/tests/` | File, session, Git and browser integration tests and benchmarks |
