@@ -98,7 +98,7 @@ class CloneTest : public QObject {
         QVERIFY(push->isEnabled());
         QVERIFY(schedule->isEnabled());
         QVERIFY(!schedule->isChecked());
-        QVERIFY(automatic->isEnabled() && automatic->isChecked());
+        QVERIFY(automatic->isEnabled() && !automatic->isChecked());
         QVERIFY(summary->text().contains(current));
         if (empty) {
             QVERIFY(!commits->currentItem());
@@ -107,7 +107,7 @@ class CloneTest : public QObject {
             QCOMPARE(commits->topLevelItem(0)->text(1), "Update journal");
             QCOMPARE(commits->topLevelItem(1)->text(1), "Start journal");
         }
-        dialog.reject();
+        dialog.accept();
     }
 
   private slots:
@@ -138,7 +138,7 @@ class CloneTest : public QObject {
         work = directory + "/Cloned notes";
     }
 
-    void existingCloneCommitsLocallyOnExit() {
+    void existingCloneSavesWithoutStagingOnExit() {
         populate();
         const auto previous = git(work, {"rev-parse", "HEAD"});
         Window window(work);
@@ -150,16 +150,17 @@ class CloneTest : public QObject {
         QVERIFY(!QFileInfo::exists(work + "/config.json"));
         QVERIFY(git(work, {"status", "--porcelain"}).isEmpty());
 
-        QVERIFY(QDir(work).mkdir("_backups"));
+        QVERIFY(QDir(work).mkpath("_backups"));
         write(work + "/_backups/older.md", "private");
         editAndClose(window);
         QCOMPARE(git(work, {"branch", "--show-current"}), branch.toUtf8());
-        QCOMPARE(git(work, {"rev-parse", "HEAD^"}), previous);
-        QCOMPARE(git(work, {"rev-list", "--count", "HEAD"}), "3");
-        QCOMPARE(git(work, {"show", "HEAD:Journal.md"}), "Second edited");
-        QCOMPARE(git(work, {"show", "HEAD^^:Journal.md"}), "First");
+        QCOMPARE(git(work, {"rev-parse", "HEAD"}), previous);
+        QCOMPARE(git(work, {"rev-list", "--count", "HEAD"}), "2");
+        QCOMPARE(read(work + "/Journal.md"), "Second edited");
+        QCOMPARE(git(work, {"show", ":Journal.md"}), "Second");
+        QVERIFY(git(work, {"diff", "--cached", "--name-only"}).isEmpty());
         QVERIFY(git(work, {"ls-files", "--", "_backups"}).isEmpty());
-        QVERIFY(read(work + "/.gitignore").contains("/_backups/"));
+        QVERIFY(!QFileInfo::exists(work + "/.gitignore"));
         QCOMPARE(read(work + "/_backups/older.md"), "private");
         QCOMPARE(git(remote, {"rev-parse", "refs/heads/" + branch}), previous);
     }
@@ -187,6 +188,7 @@ class CloneTest : public QObject {
         QVERIFY(git(work, {"status", "--porcelain"}).isEmpty());
 
         editAndClose(window);
+        QVERIFY(Git::commit(work, "Manual commit").error.isEmpty());
         QVERIFY(Git::push(work, remote).error.isEmpty());
         QCOMPARE(git(remote, {"show", "HEAD:Journal.md"}), "Working away edited");
         QCOMPARE(git(work, {"rev-parse", "origin/" + branch}), git(remote, {"rev-parse", "HEAD"}));
@@ -218,8 +220,9 @@ class CloneTest : public QObject {
         QVERIFY(window.active());
         // Do not spin the event loop between opening the file, typing and closing.
         editAndClose(window);
-        QCOMPARE(git(work, {"show", "HEAD:Journal.md"}), "Second edited");
-        QCOMPARE(git(work, {"rev-list", "--count", "HEAD"}), "3");
+        QCOMPARE(read(work + "/Journal.md"), "Second edited");
+        QCOMPARE(git(work, {"show", "HEAD:Journal.md"}), "Second");
+        QCOMPARE(git(work, {"rev-list", "--count", "HEAD"}), "2");
         QCOMPARE(git(remote, {"rev-list", "--count", "HEAD"}), "2");
     }
 

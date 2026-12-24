@@ -162,11 +162,12 @@ class HistoryTest : public QObject {
         History worker;
         worker.configure(root.path(), {});
         run(worker, History::Initialize);
+        run(worker, History::Commit, "Original");
         run(worker, History::ListCommits);
         QVERIFY(!outcome.git.commits.isEmpty());
         const auto id = outcome.git.commits.first().id;
         put(note, "edited");
-        run(worker, History::AutoCommit);
+        run(worker, History::Commit, "Edited");
         const auto blocked = root.filePath("_backups");
         put(blocked, "preserve");
         run(worker, History::RestoreCommit, id, true);
@@ -185,6 +186,51 @@ class HistoryTest : public QObject {
                  "edited");
     }
 
+    void commitScheduleRequiresExplicitIntervalAndLocalApproval() {
+        if (QStandardPaths::findExecutable("git").isEmpty())
+            QSKIP("Git is unavailable");
+        QTemporaryDir root;
+        put(root.filePath("note.md"), "original");
+        const QVariantMap options{
+            {"backup/enabled", false}, {"git/autoCommit", true}, {"git/commitHours", 2}};
+        History worker;
+        worker.configure(root.path(), {{"backup/enabled", false}});
+        run(worker, History::Initialize);
+        QVERIFY(!worker.automaticCommitsEnabled());
+        QCOMPARE(worker.due(QDateTime::currentDateTimeUtc().addDays(2)), History::Idle);
+        worker.configure(root.path(), {{"backup/enabled", false}, {"git/autoCommit", true}});
+        QVERIFY(!worker.next(History::AutoCommit).isValid());
+        worker.configure(root.path(), options);
+        QVERIFY(!worker.automaticCommitsEnabled());
+        worker.start(History::AutoCommit);
+        QVERIFY(!worker.busy());
+        QVERIFY(Git::inspect(root.path()).commits.isEmpty());
+
+        const auto before = QDateTime::currentDateTimeUtc();
+        worker.approveCommits(true);
+        const auto next = worker.next(History::AutoCommit);
+        QVERIFY(next >= before.addSecs(7200));
+        QVERIFY(next <= QDateTime::currentDateTimeUtc().addSecs(7200));
+        QCOMPARE(worker.due(next.addMSecs(-1)), History::Idle);
+        QCOMPARE(worker.due(next), History::AutoCommit);
+        const auto key = "history/" + QString::fromLatin1(
+                                          root.path().toUtf8().toBase64(QByteArray::Base64UrlEncoding));
+        QSettings().setValue(key + "/commitApprovedAt", before.addSecs(-7200));
+        QCOMPARE(worker.due(before), History::AutoCommit);
+        run(worker, History::AutoCommit);
+        QCOMPARE(Git::inspect(root.path()).commits.size(), 1);
+        QVERIFY(worker.next(History::AutoCommit) >= next);
+        QCOMPARE(worker.due(before.addSecs(3600)), History::Idle);
+        History reopened;
+        reopened.configure(root.path(), options);
+        QTRY_VERIFY_WITH_TIMEOUT(!reopened.busy(), 15000);
+        QCOMPARE(reopened.next(History::AutoCommit), worker.next(History::AutoCommit));
+        QVERIFY(reopened.automaticCommitsEnabled());
+        reopened.approveCommits(false);
+        QVERIFY(!reopened.next(History::AutoCommit).isValid());
+        QCOMPARE(reopened.due(next.addDays(1)), History::Idle);
+    }
+
     void existingChangesPauseAllBackgroundGitWrites() {
         if (QStandardPaths::findExecutable("git").isEmpty())
             QSKIP("Git is unavailable");
@@ -192,11 +238,16 @@ class HistoryTest : public QObject {
         QVERIFY(root.isValid());
         put(root.filePath("note.md"), "Original");
         QVERIFY(Git::initialize(root.path()).error.isEmpty());
+        QVERIFY(Git::commit(root.path(), "Original").error.isEmpty());
         put(root.filePath("note.md"), "Edited outside the app");
         const auto destination = sandbox.filePath("uncontacted.git");
         History worker;
         QSignalSpy detected(&worker, &History::finished);
-        worker.configure(root.path(), {{"backup/enabled", false}, {"git/pushEnabled", true}});
+        worker.configure(root.path(), {{"backup/enabled", false},
+                                       {"git/pushEnabled", true},
+                                       {"git/autoCommit", true},
+                                       {"git/commitHours", 1}});
+        worker.approveCommits(true);
         QTRY_COMPARE_WITH_TIMEOUT(detected.size(), 1, 15000);
         QCOMPARE(detected.first().first().value<History::Action>(), History::Detect);
         QVERIFY(worker.managed());
@@ -279,7 +330,7 @@ class HistoryTest : public QObject {
         run(worker, History::Initialize);
         QVERIFY(worker.managed());
         QVERIFY(!worker.next(History::ScheduledPush).isValid());
-        QCOMPARE(worker.due(QDateTime::currentDateTimeUtc().addSecs(65)), History::AutoCommit);
+        QCOMPARE(worker.due(QDateTime::currentDateTimeUtc().addDays(5)), History::Idle);
         const auto before = QDateTime::currentDateTimeUtc();
         worker.approvePush(destination);
         const auto next = worker.next(History::ScheduledPush);
