@@ -96,27 +96,38 @@ Path notePath(const Path &root, const QString &path) {
     return name;
 }
 
-// Readers do not create an archive. Editors and restoration share the same
-// cross-process lock for publishing, pruning and moving snapshots.
-template <typename Action> bool locked(const Path &root, bool create, Action action) {
+// Hold the archive-wide lock only for the directory operations. Large notes
+// then use independent locks so flushing one tab cannot delay every other tab.
+void acquire(QLockFile &lock, const Path &path) {
+    const auto kind = type(path);
+    if (kind != Kind::regular && kind != Kind::not_found)
+        throw Failure{"Invalid local history lock."};
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock(2000))
+        throw Failure{"Local history is busy or cannot be written."};
+}
+
+template <typename Action> bool locked(const Path &root, const Path &name, bool create, Action action) {
     const auto backups = root / "_backups";
     const auto archive = backups / ".history";
     if (!folder(backups, create) || !folder(archive, create))
         return false;
-    const auto lockPath = archive / ".lock";
-    if (type(lockPath) != Kind::not_found)
-        regular(lockPath);
-    QLockFile lock(display(lockPath));
-    lock.setStaleLockTime(0);
-    if (!lock.tryLock(2000))
-        throw Failure{"Local history is busy or cannot be written."};
     if (create && type(backups / ".gitignore") == Kind::not_found) {
         QFile ignore(display(backups / ".gitignore"));
-        if (!ignore.open(QIODevice::NewOnly | QIODevice::WriteOnly) || ignore.write("*\n") != 2 ||
-            !ignore.flush())
+        if (ignore.open(QIODevice::NewOnly | QIODevice::WriteOnly)) {
+            if (ignore.write("*\n") != 2 || !ignore.flush())
+                throw Failure{"Could not exclude _backups from Git."};
+        } else if (type(backups / ".gitignore") != Kind::regular) {
             throw Failure{"Could not exclude _backups from Git."};
+        }
     }
-    action(archive);
+    if (!walk(archive, name, create))
+        return false;
+    const auto dir = archive / name;
+    const auto lockPath = dir / ".lock";
+    QLockFile lock(display(lockPath));
+    acquire(lock, lockPath);
+    action(dir);
     return true;
 }
 
@@ -181,7 +192,7 @@ void record(const Path &note, const Path &dir, const QList<Version> &entries, bo
     if (!entries.isEmpty()) {
         const auto last = entries.first().created.toMSecsSinceEpoch();
         // An empty initial file must not suppress the first useful text version.
-        if (!force && entries.first().bytes && time >= last && time - last < groupMs)
+        if (!force && entries.first().bytes && qAbs(time - last) < groupMs)
             return;
         time = qMax(time, last + 1);
     }
@@ -196,7 +207,7 @@ void record(const Path &note, const Path &dir, const QList<Version> &entries, bo
     auto bytes = temporary.size();
     temporary.close();
     const auto suffix = "-" + QString::fromLatin1(digest);
-    if (!entries.isEmpty() && entries.first().id.endsWith(suffix))
+    if (expected.isEmpty() && !entries.isEmpty() && entries.first().id.endsWith(suffix))
         return;
     const auto name = QString::number(time) + suffix + ".md";
     if (!temporary.rename(display(dir / name.toStdString())))
@@ -220,11 +231,8 @@ QString capture(const QString &root, const QString &absolutePath, bool force) {
     return attempt([&](Result &) {
                const auto base = workspace(root);
                const auto name = notePath(base, absolutePath);
-               locked(base, true, [&](const Path &archive) {
-                   walk(archive, name, true);
-                   const auto dir = archive / name;
-                   record(base / name, dir, versions(dir), force);
-               });
+               locked(base, name, true,
+                      [&](const Path &dir) { record(base / name, dir, versions(dir), force); });
            })
         .error;
 }
@@ -234,10 +242,7 @@ Result list(const QString &root, const QString &absolutePath) {
         const auto base = workspace(root);
         const auto name = notePath(base, absolutePath);
         out.revision = stream(base / name);
-        locked(base, false, [&](const Path &archive) {
-            if (walk(archive, name))
-                out.versions = versions(archive / name);
-        });
+        locked(base, name, false, [&](const Path &dir) { out.versions = versions(dir); });
     });
 }
 
@@ -245,10 +250,7 @@ Result preview(const QString &root, const QString &absolutePath, const QString &
     return attempt([&](Result &out) {
         const auto base = workspace(root);
         const auto name = notePath(base, absolutePath);
-        const auto available = locked(base, false, [&](const Path &archive) {
-            if (!walk(archive, name))
-                throw Failure{"Local history is unavailable."};
-            const auto dir = archive / name;
+        const auto available = locked(base, name, false, [&](const Path &dir) {
             const auto entry = find(versions(dir), id);
             QFile file(display(snapshot(dir, entry)));
             if (!file.open(QIODevice::ReadOnly))
@@ -278,10 +280,7 @@ Result restore(const QString &root, const QString &absolutePath, const QString &
         const auto base = workspace(root);
         const auto name = notePath(base, absolutePath);
         const auto note = base / name;
-        const auto available = locked(base, false, [&](const Path &archive) {
-            if (!walk(archive, name))
-                throw Failure{"Local history is unavailable."};
-            const auto dir = archive / name;
+        const auto available = locked(base, name, false, [&](const Path &dir) {
             const auto entries = versions(dir);
             const auto &entry = find(entries, id);
             if (revision.size() != 64)
@@ -312,7 +311,7 @@ QString move(const QString &root, const QString &oldAbsolute, const QString &new
                const auto to = relative(base, newAbsolute);
                if (from == to)
                    return;
-               locked(base, false, [&](const Path &archive) {
+               locked(base, {}, false, [&](const Path &archive) {
                    if (!walk(archive, from))
                        return;
                    walk(archive, to.parent_path(), true);
