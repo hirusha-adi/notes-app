@@ -9,12 +9,12 @@ import {
 } from './files.mjs'
 
 const starters = fileURLToPath(new URL('../../desktop/resources/', import.meta.url))
-const defaults = { 'backup/enabled': true, 'backup/hours': 1, 'backup/keepDays': 2, 'git/autoCommit': true }
+const defaults = { 'backup/enabled': true, 'backup/hours': 1, 'backup/keepDays': 2,
+  'git/autoCommit': false, 'git/pushEnabled': false }
 const hour = 3600000
 const iso = ms => ms ? new Date(ms).toISOString() : ''
 const bounded = (n, fallback, limit = 8760) => Number.isInteger(n) ? Math.max(1, Math.min(n, limit)) : fallback
 const message = () => 'Workspace update ' + iso(Date.now())
-const writes = new Set(['save', 'create', 'trash', 'image', 'rename', 'replace', 'undo', 'settings'])
 
 function repository(value) {
   const name = value.replace(/\.git$/i, '')
@@ -59,10 +59,8 @@ export class Workspaces {
     this.private = join(this.data, '.vesper')
     this.trash = join(this.private, 'trash')
     this.pending = new Map()
-    this.saves = new Map()
     this.retry = new Map()
     this.reviewed = new Map()
-    this.nextCheck = new Map()
     this.localRemotes = options.localRemotes // only when explicitly configured for integration tests
     this.repositories = allowedRepositories(options.githubRepositories)
   }
@@ -110,12 +108,12 @@ export class Workspaces {
           await copyFile(join(starters, parse(dest).base), join(root, dest))
       }
       await core(root, 'settings', { changes: defaults })
-      await core(root, 'initialize')
+      await this.context(name, true)
       return name
     })
   }
 
-  async context(name) {
+  async context(name, created = false) {
     const root = await directory(join(this.data, name))
     let metadata = await stat(join(root,'.git'))
     if (!metadata) {
@@ -136,18 +134,21 @@ export class Workspaces {
     }
     if (!state.since || this.reviewed.get(name) !== identity) {
       const repo = await core(root,'detect')
-      await save({ identity, since: state.since || Date.now(), needsReview: repo.dirty })
+      await save({ identity, since: state.since || Date.now(), needsReview: !created && repo.dirty })
       this.reviewed.set(name,identity)
-      this.nextCheck.set(name,Date.now()+60000)
     }
     return { name, root, settings, revision, state, save }
   }
 
   schedule({ state:s, settings:c }) {
     const auto = c['backup/enabled'] !== false
-    const push = c['git/pushEnabled'] && this.supportsRemote(s.approvedOrigin)
+    // Older workspaces used to write autoCommit=true by default. Require
+    // explicit approval on this installation before scheduling any Git work.
+    const commit = c['git/autoCommit'] === true && s.commitApprovedAt
+    const push = c['git/pushEnabled'] === true && this.supportsRemote(s.approvedOrigin)
     return {
       lastPush: iso(s.lastPush),
+      nextCommit: commit ? iso(Math.max(s.lastCommit || 0, s.commitApprovedAt) + bounded(c['git/commitHours'],1)*hour) : '',
       nextBackup: auto ? iso((s.lastBackup || s.since) + bounded(c['backup/hours'],1)*hour) : '',
       nextPush: push ? iso(Math.max(s.lastPush || 0, s.approvedAt || s.since) + bounded(c['git/pushHours'],1)*hour) : ''
     }
@@ -157,7 +158,9 @@ export class Workspaces {
     const { name, root, settings, revision, state } = ctx
     const { origin } = await core(root,'inspect').catch(() => ({}))
     return { name, containerTerminal:this.containerTerminal, hostDirectory: join(this.hostDirectory, name), canPull: this.supportsRemote(origin),
-      settings: { ...settings, 'git/pushEnabled': !!(settings['git/pushEnabled'] &&
+      settings: { ...settings,
+        'git/autoCommit': settings['git/autoCommit'] === true && !!state.commitApprovedAt,
+        'git/pushEnabled': !!(settings['git/pushEnabled'] === true &&
         this.supportsRemote(origin) && state.approvedOrigin === origin) },
       revision, ...this.schedule(ctx), ...await core(root,'scan') }
   }
@@ -168,10 +171,19 @@ export class Workspaces {
     const patch = body.changes
     expect(patch && typeof patch === 'object' && !Array.isArray(patch), 'Invalid settings.')
     for (const [key,value] of Object.entries(patch)) {
-      expect(/^(?:mode|autosaveMs|showExtensions|reopenTabs|editor\/[a-zA-Z]+|appearance\/scheme|backup\/(enabled|hours|keepDays)|git\/(autoCommit|pushEnabled|pushHours|approvedOrigin))$/.test(key)
+      expect(/^(?:mode|autosaveMs|showExtensions|reopenTabs|editor\/[a-zA-Z]+|appearance\/scheme|backup\/(enabled|hours|keepDays)|git\/(autoCommit|commitHours|pushEnabled|pushHours|approvedOrigin))$/.test(key)
         && ['string','number','boolean'].includes(typeof value), 'Invalid preference ' + key)
     }
     const next = {}
+    for (const key of ['git/autoCommit','git/pushEnabled']) {
+      if (key in patch) expect(typeof patch[key] === 'boolean','Invalid Git schedule.')
+    }
+    if (patch['git/autoCommit'] === true) {
+      if (!state.commitApprovedAt || ctx.settings['git/autoCommit'] !== true) next.commitApprovedAt = Date.now()
+    } else if (patch['git/autoCommit'] === false) {
+      next.commitApprovedAt = 0
+      next.commitError = ''
+    }
     if (patch['git/pushEnabled'] === true) {
       const { origin } = await core(root, 'inspect')
       expect(origin && (patch['git/approvedOrigin'] || state.approvedOrigin) === origin,
@@ -180,7 +192,7 @@ export class Workspaces {
       if (origin !== state.approvedOrigin) Object.assign(next, { approvedAt: Date.now(), approvedOrigin: origin })
     } else if (patch['git/pushEnabled'] === false) next.approvedOrigin = ''
     delete patch['git/approvedOrigin']
-    for (const k of ['backup/hours','git/pushHours','backup/keepDays']) {
+    for (const k of ['backup/hours','git/pushHours','git/commitHours','backup/keepDays']) {
       if (k in patch) expect(patch[k] === bounded(patch[k], 0, k.endsWith('Days') ? 3650 : 8760) && patch[k] > 0, 'Invalid schedule.')
     }
     ctx.settings = await core(root, 'settings', { changes: patch })
@@ -203,23 +215,22 @@ export class Workspaces {
       'Use a GitHub HTTPS or SSH repository URL permitted by this server, without credentials.')
   }
 
-  async action(ctx, operation, arg, scheduled = false) {
+  async action(ctx, operation, arg, scheduled = false, now = Date.now()) {
     const { root, save, settings } = ctx
     const days = bounded(settings['backup/keepDays'], 2, 3650)
     if (operation === 'backup' || operation === 'automatic' && scheduled) {
       const result = await core(root, operation, { days })
-      if (scheduled) await save({ lastBackup: Date.now(), backupError: '' })
+      if (scheduled) await save({ lastBackup: now, backupError: '' })
       return result
     }
     if (['verify','deleteBackup','restoreBackup','restoreCommit'].includes(operation)) {
       const result = await core(root, operation, { arg })
-      if (operation === 'restoreBackup') this.changed(ctx.name)
-      if (operation === 'restoreCommit') await save({ managed: true, needsReview: false, commitError: '' })
+      if (operation === 'restoreCommit') await save({ lastCommit: now, needsReview: false, commitError: '' })
       return result
     }
     if (operation === 'commit') {
-      const result = await core(root,'commit',{ arg: arg.trim() || message() })
-      await save({ managed: true, needsReview: false, commitError: '' })
+      const result = await core(root,scheduled ? 'autoCommit' : 'commit',{ arg: arg.trim() || message() })
+      await save({ lastCommit: now, needsReview: false, commitError: '' })
       return result
     }
     if (operation === 'setOrigin') {
@@ -234,10 +245,11 @@ export class Workspaces {
     expect(arg && origin === arg, 'The remote changed. Review the Git settings.')
     // A fresh clone can pull immediately. Permission to push on a timer is separate.
     if (operation === 'pull') return core(root,'pull',{ arg })
-    await core(root, scheduled ? 'autoCommit' : 'commit', { arg: message() })
+    await this.action(ctx, 'commit', '', scheduled, now)
     const result = await core(root, 'push', { arg })
-    await save({ lastPush: Date.now(), managed: true, needsReview: false, pushError: '', commitError: '' })
-    return result
+    const lastPush = scheduled ? now : Date.now()
+    await save({ lastPush, pushError: '' })
+    return { ...result, lastPush: iso(lastPush) }
   }
 
   async dispatch(op, body, upload) {
@@ -277,52 +289,35 @@ export class Workspaces {
           const offset = body.offset ?? 0
           expect(Number.isInteger(offset) && offset >= 0 && offset < 2147483647, 'Invalid history offset.')
           const data = await core(root, 'history', { offset })
-          const warning = state.needsReview ? 'Automatic commits paused. Review existing changes and commit them to resume.' : ''
-          return { ...data, ...this.schedule(ctx),
+          const schedule = this.schedule(ctx)
+          const warning = state.needsReview && (schedule.nextCommit || schedule.nextPush)
+            ? 'Automatic commits paused. Review existing changes and commit or push them to resume.' : ''
+          return { ...data, ...schedule,
             canPull: this.supportsRemote(data.origin),
             error: [data.error,warning,state.backupError,state.commitError,state.pushError].filter(Boolean).join(' ') }
         }
         default: throw new RequestError('Unknown request.',404)
       }
-      if (writes.has(op) || op === 'tags' && body.tags !== undefined) this.changed(name)
       return result ?? null
     })
   }
 
-  async autoCommit({ root, settings, save, state }) {
-    if (settings['git/autoCommit'] === false || state.needsReview) return
-    try {
-      await core(root,'autoCommit',{arg:message()})
-      if (!state.managed || state.commitError) await save({ managed: true, commitError: '' })
-    } catch (err) { await save({ commitError: err.message }) }
-  }
-  async commit(name) {
-    return this.serial(name, async () => this.autoCommit(await this.context(name)))
-  }
-  changed(name) {
-    clearTimeout(this.saves.get(name))
-    this.saves.set(name, setTimeout(() => {
-      this.saves.delete(name)
-      this.commit(name).catch(() => console.error('Could not save workspace history.'))
-    }, 5000))
-  }
   async tick(now = Date.now()) {
     for (const name of await this.list()) {
       if (this.pending.has(name)) continue
       try {
         await this.serial(name, async () => {
           const ctx = await this.context(name)
-          if (ctx.state.managed && !this.saves.has(name) && now >= this.nextCheck.get(name)) {
-            this.nextCheck.set(name,now+60000)
-            await this.autoCommit(ctx)
-          }
-          const { nextBackup, nextPush } = this.schedule(ctx)
-          for (const [time,action,key] of [[nextBackup,'automatic','backupError'],[nextPush,'push','pushError']]) {
-            if (!time || Date.parse(time) > now || action === 'push' && ctx.state.needsReview) continue
+          // A push already includes a commit. Recompute each deadline after
+          // the preceding job to avoid a second staging pass on the same tick.
+          for (const [field,action,key] of [['nextBackup','automatic','backupError'],
+            ['nextPush','push','pushError'],['nextCommit','commit','commitError']]) {
+            const time = this.schedule(ctx)[field]
+            if (!time || Date.parse(time) > now || action !== 'automatic' && ctx.state.needsReview) continue
             const id = name + '/' + key
             if (this.retry.get(id) > now) continue
             try {
-              await this.action(ctx,action,ctx.state.approvedOrigin,true)
+              await this.action(ctx,action,action === 'push' ? ctx.state.approvedOrigin : '',true,now)
               this.retry.delete(id)
             } catch (err) {
               this.retry.set(id,now+300000)
@@ -338,10 +333,6 @@ export class Workspaces {
   async close() {
     clearInterval(this.timer)
     await Promise.all([...this.pending.values()])
-    for (const [name,timer] of this.saves) {
-      clearTimeout(timer)
-      await this.commit(name).catch(() => console.error('Closing with uncommitted changes.'))
-    }
     await stopCore()
   }
 }
