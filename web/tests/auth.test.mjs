@@ -7,14 +7,14 @@ import { server } from '../server/http.mjs'
 const login = { username: 'personal', password: 'local authentication test only' }
 const minute = 60000
 
-test('the configured reverse proxy is the only permitted API peer', () => {
+test('the configured reverse proxy is the only permitted API peer', async () => {
   const origin = 'https://notes.example.org'
   const sessions = new Sessions({...login, origin, trustedProxies:['192.0.2.1']})
   const request = {method:'POST', socket:{remoteAddress:'192.0.2.2'},
     headers:{origin,'x-real-ip':'192.0.2.1','x-forwarded-for':'192.0.2.1'}}
-  assert.throws(() => sessions.sameOrigin(request), {status:403})
+  await assert.rejects(sessions.sameOrigin(request), {status:403})
   request.socket.remoteAddress = '::ffff:192.0.2.1'
-  sessions.sameOrigin(request)
+  await sessions.sameOrigin(request)
 })
 
 async function fixture(idleMinutes) {

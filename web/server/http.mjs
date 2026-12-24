@@ -73,7 +73,7 @@ export function server(workspaces, options) {
       const url = new URL(req.url,'http://localhost')
       if (url.pathname === '/healthz') return send(res,200,{ok:true})
       if (!url.pathname.startsWith('/api/')) return await asset(req,res,url.pathname)
-      sessions.sameOrigin(req)
+      await sessions.sameOrigin(req)
       if (req.method === 'GET' && url.pathname === '/api/auth-options')
         return send(res,200,{ discord: !!sessions.codes })
       const image = url.pathname === '/api/image'

@@ -34,8 +34,8 @@ export class Sessions {
     this.active = new Map()
   }
 
-  sameOrigin(req) {
-    expect(this.limit.allowPeer(req), 'Use the configured reverse proxy.', 403)
+  async sameOrigin(req) {
+    expect(await this.limit.allowPeer(req), 'Use the configured reverse proxy.', 403)
     const source = req.headers.origin
     const site = req.headers['sec-fetch-site']
     expect(!site || site === 'same-origin' || site === 'none','Invalid request origin.',403)
