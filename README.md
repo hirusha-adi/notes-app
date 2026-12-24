@@ -60,23 +60,55 @@ Run as `userx` in the application checkout. Use the same Docker daemon as your r
 docker network inspect intranet_1 --format '{{.Name}}'
 cp -n .env.example .env
 chmod 600 .env
+# Configure HTTPS, login and proxy access as described below before deploying.
 ${EDITOR:-vi} .env
 ./deploy.sh
 ```
 
 If `vesper-web:local` has already built successfully and only Compose or login settings have changed, use `./deploy.sh --no-build`. Add `--keyring` when needed. Both commands detect rootless Docker. If running Compose directly **on a rootless daemon**, use `NOTES_CONTAINER_USER=0:0 docker compose up -d --no-build --wait`. The script handles that option for you.
 
-Set `NOTES_USERNAME` and `NOTES_PASSWORD` to your own credentials. Empty values prevent startup. Use single quotes for literal special characters. Set `NOTES_PUBLIC_ORIGIN` to the exact external HTTPS origin, such as `https://notes.example.org`. Keep `NOTES_COOKIE_SECURE=true` for HTTPS. The service exposes port 8080 only on `intranet_1`. No host port is published. Point the HTTPS reverse proxy on this network to `http://hirusha-notes-app:8080`, forward the original Host and allow long Git requests and image uploads. For example, with Caddy attached to this network, replace the hostname in
+### Before exposing the web app
+
+**Upgrading an existing install** — build a new image with `./deploy.sh` after updating the login file. Docker and non-loopback servers now require an exact HTTPS origin, Secure cookies and a password of at least 15 characters excluding outer whitespace. Keep one instance per data volume. The web login grants full access to every workspace in the volume, including Git operations and backup deletion.
+
+1. Set `NOTES_USERNAME`, a unique random `NOTES_PASSWORD` from a password manager, `NOTES_PUBLIC_ORIGIN=https://notes.example.org` using your real hostname and port, and `NOTES_COOKIE_SECURE=true`. Use single quotes around literal values containing `$` or `#`. Keep the origin free of paths, query strings and credentials. Use a dedicated hostname.
+2. **Enable a second factor.** On a private terminal, run the command below once. Enter its output manually as a time-based key in your authenticator app and set `NOTES_TOTP_SECRET` to the same 32 characters in `.env`. Use six digits, a 30-second period and SHA-1. Keep both clocks synchronized. An empty setting leaves password-only login enabled.
+3. Limit the proxy and Git credentials as described below. Test sign-in and sign-out over HTTPS before allowing public traffic. For stronger phishing protection, require a passkey or hardware security key at an access gateway in front of Vesper. See [OWASP's MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html).
+
+```sh
+python3 -c 'import base64, secrets; print(base64.b32encode(secrets.token_bytes(20)).decode())'
+```
+
+Keep a recovery copy of the key offline. Never put it in your notes, shell command arguments, online QR generators or logs. The operator can replace the key from the server if a phone is lost. Vesper rejects reused time steps, including after a restart. Wait for the next code to sign in again. The most recent accepted step is stored in `.vesper/login-counter`, outside all repositories.
+
+Compose mounts the login file as a [file secret](https://docs.docker.com/compose/how-tos/use-secrets/). The file contains the password and optional second-factor key in plaintext. Keep it mode 0600 and outside the data directory. Keep the Git credentials outside it as well. Workspace backups can contain hidden and Git-ignored files. Maintain a separate protected backup the web service cannot change. To rotate credentials, edit `.env` and recreate the container with `./deploy.sh --no-build` (add `--keyring` if appropriate). This invalidates all server sessions.
+
+### HTTPS reverse proxy
+
+Only the proxy should be able to reach the service. Port 8080 is internal to `intranet_1`. Keep unrelated containers off that network and leave the host port unpublished. For [Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) accepting direct HTTPS connections, replace the hostname in this example.
 
 ```caddy
 notes.example.org {
-    reverse_proxy hirusha-notes-app:8080
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy hirusha-notes-app:8080 {
+        header_up X-Real-IP {http.request.remote.host}
+    }
 }
 ```
 
-Compose mounts the login file as a [file secret](https://docs.docker.com/compose/how-tos/use-secrets/). Credentials stay outside the build context and the notes volume. To rotate them, edit `.env` and run the same deployment command again. Recreating the container invalidates existing sessions. Sessions expire after 12 hours. Sign out via the workspace menu. For a local HTTP test using the Node development server below, use `NOTES_COOKIE_SECURE=false` and leave the public origin blank. Never expose plain HTTP directly to the Internet.
+Set `NOTES_TRUSTED_PROXIES` in `.env` to the proxy's exact, stable IP on that network. Use a comma-separated list for multiple proxies. Check the address with `docker network inspect intranet_1 --format '{{range .Containers}}{{println .Name .IPv4Address}}{{end}}'` and omit the subnet suffix. If the address changes, update the setting and recreate the service. With this setting, only listed peers can use the API, and the last hop must **overwrite** `X-Real-IP` with a single verified client address. A proxy behind another load balancer needs its own trusted upstream configuration.
+
+If the list is empty, the app ignores forwarded addresses. All visitors through one proxy then share its limit of ten failed sign-ins per five minutes. In either case use request limits at the public edge, especially on `POST /api/login`. Preserve the original Host and Origin. Allow long Git requests and image uploads. Exclude credentials, cookies, request bodies and query strings from proxy logs. Image and backup URLs can contain note paths.
+
+### Session behavior
+
+The server enforces [idle and absolute timeouts](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html). The idle limit defaults to 15 minutes and accepts `NOTES_IDLE_MINUTES` from 2 to 720. Every session ends after 12 hours. Sign out via the workspace menu. Open tabs lock, and browser navigation state is cleared. If revocation fails, keep the tab open and use **Retry sign-out** once connected. The server cookie may remain valid until revocation or expiry. If a save failed, sign back in to recover edits in that tab before closing or reloading it. Avoid shared browser profiles and lock the operating system when stepping away.
 
 ### GitHub credentials
+
+**Limit access for a public deployment.** Set `NOTES_GITHUB_REPOSITORIES=OWNER/REPO` in `.env`, with comma-separated entries for multiple repositories. This policy applies to remote changes, pulls and manual and scheduled pushes across all workspaces. Leaving it blank permits any GitHub destination available to the supplied credential. The policy does not reduce the token's own privileges.
+
+Prefer a [fine-grained GitHub token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) scoped to just the private notes repositories with **Contents** read/write for pushing. Set `NOTES_GH_DIR` to a separate mode-0700 directory outside the workspaces containing only a mode-0600 file named `vesper-keyring-token` with that token. Deploy without `--keyring` for this setup.
 
 The default deployment mounts `/home/userx/.config/gh` read-only. If your GitHub CLI uses file-backed authentication, `./deploy.sh` uses the active GitHub account there. Override `NOTES_GH_DIR` if needed. The helper makes a temporary copy of `hosts.yml` for CLI compatibility, answers credential requests only for HTTPS on github.com and leaves the host login untouched.
 
@@ -91,14 +123,14 @@ Inspect the deployment with `docker compose ps`, `docker compose logs --tail=100
 - The clients share Live Preview, syntax-highlighted Source, Markdown only with line numbers, and a separate Reading view. The editor uses the available width with a small inset. Change fonts, indentation, line numbers, default mode, autosave and color scheme under **Settings**. Iris is the neutral gray default. AMOLED and light schemes are available.
 - Drag or paste images into a note. Vesper deduplicates the bytes and stores each image in `_images/SHA256-FILENAME.ext`. Drag the resize handle or choose left, center or right. Layout stays in the relative Markdown link. The browser accepts uploads up to 32 MiB.
 - Use **Edit tags** for YAML tags. Search by tag or filename, or open the right search panel for literal, shell-style and regular-expression matching. Try `*est` or `{t,l}est.md`. The **?** button opens the pattern guide. Review matches, include other files if needed, then replace one or all. Escape closes search. Ctrl+Z can still undo the replacement while its undo session is available.
-- Tabs, bookmarks and pane layout are local to each client. Workspace preferences live in the tracked `config.json`. Large notes open in editable sections of roughly 512 KiB. Use the slider or Ctrl+Alt+Left/Right to navigate. The web limit is 8 MiB of UTF-8 per edited section. Browser shortcuts reserved by the OS or browser also have toolbar, menu or command palette equivalents.
+- Tabs, bookmarks and pane layout are local to each client. In the browser these last only for the signed-in tab. Workspace preferences live in the tracked `config.json`. Large notes open in editable sections of roughly 512 KiB. Use the slider or Ctrl+Alt+Left/Right to navigate. The web limit is 8 MiB of UTF-8 per edited section. Browser shortcuts reserved by the OS or browser also have toolbar, menu or command palette equivalents.
 - Right-click a file or directory to open an external terminal. In the browser, **Open in local terminal** calls the installed desktop app and asks for confirmation of an existing local folder. **Copy terminal command** gives you a quoted directory change for an existing server SSH session. The web service exposes no shell.
 - **Settings → Backups** manages complete local copies in `_backups/`, excluding Git metadata and the backup tree itself. Automatic backups default to hourly with two days of retention. Expiry runs after a successful automatic backup. Manual and safety copies remain until explicitly deleted. **Verify** checks the snapshot. In the browser, use **Browse backup files** to verify and download one file without changing the workspace. **Restore** creates a safety copy before replacing files. **Restore commit** preserves subsequent history by creating a new commit. Keep an independent off-device backup as well.
 - **Settings → Git history** controls automatic commits, manual pushes and optional scheduled pushes. Both backup and push schedules have a minimum interval of one hour. Approve each push destination separately on each machine. A pulled configuration cannot authorize uploads by itself. Desktop runs schedules for the open workspace. The web service checks all workspaces every 30 seconds even when no browser is open. Service state and trashed files live in the data directory's private `.vesper/` folder, outside the repositories.
 
 ## Web development and verification
 
-Use Linux with Node.js 24+, npm, Git, CMake 3.22+, a C++20 compiler and Qt 6.5+ Core and Gui development libraries. On Debian 13 install `git cmake make g++ qt6-base-dev qt6-image-formats-plugins` and a suitable Node.js distribution. Create the root `.env` from the example, set the login and point `NOTES_DATA_DIR` at a dedicated, writable absolute directory. For local HTTP, set `NOTES_COOKIE_SECURE=false`. From the repository root run
+Use Linux with Node.js 24+, npm, Git, CMake 3.22+, a C++20 compiler and Qt 6.5+ Core and Gui development libraries. On Debian 13 install `git cmake make g++ qt6-base-dev qt6-image-formats-plugins` and a suitable Node.js distribution. Create the root `.env` from the example, set the login and point `NOTES_DATA_DIR` at a dedicated, writable absolute directory. For local HTTP, keep the default loopback bind, leave `NOTES_PUBLIC_ORIGIN` and `NOTES_TRUSTED_PROXIES` blank, and set `NOTES_COOKIE_SECURE=false`. Use separate development credentials. From the repository root run
 
 ```sh
 cd web
@@ -107,7 +139,7 @@ npm run build
 npm start
 ```
 
-Visit `http://127.0.0.1:8080`. After TypeScript or CSS edits, run `npm run client` and restart the server. After C++ changes, use `npm run core`. The production service has no npm runtime dependencies.
+Visit `http://127.0.0.1:8080`. After TypeScript or CSS edits, run `npm run client` and restart the server. After C++ changes, use `npm run core`. The production image includes the locked OTPAuth runtime and its dependency. Development packages stay in the build stage.
 
 ```sh
 # From web/, after building
