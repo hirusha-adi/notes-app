@@ -236,7 +236,7 @@ void Window::showSettings(int page) {
     // is never replaced just because the dialog opened.
     if (config.load(root)) {
         // Viewing a clone's history must not introduce an untracked file.
-        // Apply and Done still save preferences to its config.json.
+        // Only actual preference changes should make its working tree dirty.
         if (!QFileInfo::exists(QDir(root).filePath("config.json")) &&
             !QFileInfo::exists(QDir(root).filePath(".git")) && !timeline.busy())
             config.save({{"mode", defaultMode()},
@@ -358,6 +358,7 @@ SettingsDialog::SettingsDialog(Window *owner, int page)
     add("history", "Backups", &SettingsDialog::backupPage);
     add("git", "Git history", &SettingsDialog::gitPage);
     add("palette", "Appearance", &SettingsDialog::appearancePage);
+    original = formValues();
     auto *divider = new QFrame;
     divider->setObjectName("divider");
     divider->setFixedHeight(1);
@@ -525,16 +526,38 @@ void SettingsDialog::showMessage(const QString &text, bool error) {
     message->setText(text.size() <= 128 ? text : text.left(125) + "…");
 }
 
-bool SettingsDialog::apply() {
-    QVariantMap patch{{"mode", mode->currentData()},
-                      {"editor/textWidth", textWidth->currentData()},
-                      {"appearance/scheme", Ui::schemes().at(schemes->checkedId())}};
+QVariantMap SettingsDialog::formValues() const {
+    QVariantMap values{{"mode", mode->currentData()},
+                       {"editor/textWidth", textWidth->currentData()},
+                       {"appearance/scheme", Ui::schemes().at(schemes->checkedId())}};
     for (auto it = switches.cbegin(); it != switches.cend(); ++it)
-        if (it.key() != "git/pushEnabled" || pushChanged)
-            patch.insert(it.key(), it.value()->isChecked());
+        if (it.key() != "git/pushEnabled" && it.key() != "git/autoCommit")
+            values.insert(it.key(), it.value()->isChecked());
     for (auto it = numbers.cbegin(); it != numbers.cend(); ++it)
-        patch.insert(it.key(), it.value()->value());
+        values.insert(it.key(), it.value()->value());
+    return values;
+}
+
+bool SettingsDialog::apply() {
+    // Browsing history or closing the dialog after a push should leave a
+    // clean checkout. Only persist controls the user actually changed.
+    const auto current = formValues();
+    QVariantMap patch;
+    for (auto it = current.cbegin(); it != current.cend(); ++it)
+        if (it.value() != original.value(it.key()))
+            patch.insert(it.key(), it.value());
+    const bool enableCommit = switches["git/autoCommit"]->isChecked();
+    if (commitChanged) {
+        patch.insert("git/autoCommit", enableCommit);
+        patch.insert("git/commitHours", current.value("git/commitHours"));
+    }
     const bool enablePush = switches["git/pushEnabled"]->isChecked();
+    if (pushChanged) {
+        patch.insert("git/pushEnabled", enablePush);
+        patch.insert("git/pushHours", current.value("git/pushHours"));
+    }
+    if (patch.isEmpty())
+        return true;
     if (pushChanged && enablePush) {
         if (origin.isEmpty() || !timeline.managed()) {
             showMessage("Set up Git and save a remote before scheduling pushes.", true);
@@ -551,9 +574,12 @@ bool SettingsDialog::apply() {
         showMessage(window->config.error(), true);
         return false;
     }
+    original = current;
+    if (commitChanged)
+        timeline.approveCommits(enableCommit);
     if (pushChanged)
         timeline.approvePush(enablePush ? origin : QString());
-    pushChanged = false;
+    commitChanged = pushChanged = false;
     window->applyPreferences();
     savedScheme = Ui::scheme();
     showMessage("Settings saved.");

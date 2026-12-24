@@ -39,6 +39,7 @@ class SettingsDialog final : public QDialog {
     QCheckBox *toggle(const QString &key, bool fallback, const QString &title);
     QSpinBox *number(const QString &key, int first, int last, int fallback, const QString &suffix = {});
     void row(QVBoxLayout *layout, const QString &name, const QString &help, QWidget *control);
+    QVariantMap formValues() const;
     bool apply();
     void showMessage(const QString &text, bool error = false);
     void refresh();
@@ -68,7 +69,8 @@ class SettingsDialog final : public QDialog {
     int historyOffset = 0;
     bool moreCommits = false;
     QLineEdit *remote;
-    QLabel *gitSummary, *backupDue, *pushDue, *lastPush;
+    QLabel *gitSummary, *backupDue, *commitDue, *pushDue, *lastPush;
     QString origin;
-    bool gitLoaded = false, pushChanged = false;
+    QVariantMap original;
+    bool gitLoaded = false, commitChanged = false, pushChanged = false;
 };

@@ -224,8 +224,7 @@ QDateTime WorkspaceHistory::next(Action action) const {
         // schedule pulled from another device needs explicit local approval.
         const auto enabled = local.value(key + "commitApprovedAt").toDateTime();
         hours = settings.value("git/commitHours").toInt();
-        if (!settings.value("git/autoCommit").toBool() || !enabled.isValid() || hours < 1 ||
-            !managed())
+        if (!settings.value("git/autoCommit").toBool() || !enabled.isValid() || hours < 1 || !managed())
             return {};
         if (!last.isValid() || last < enabled)
             last = enabled;

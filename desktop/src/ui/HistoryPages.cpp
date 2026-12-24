@@ -188,11 +188,22 @@ void SettingsDialog::gitPage(QVBoxLayout *layout) {
     });
     initialize = button("gitInit", "Set up Git…");
     head->addWidget(initialize);
-    auto *tracking = toggle("git/autoCommit", true, "Automatic local commits");
+    auto *tracking = toggle("git/autoCommit", false, "Automatic local commits");
+    tracking->setChecked(timeline.next(History::AutoCommit).isValid());
+    auto *interval = number("git/commitHours", 1, 8760, 1, " h");
+    interval->setAccessibleName("Hours between local Git commits");
     auto *commitRow = line(layout);
-    commitRow->addWidget(new QLabel("Commit changes automatically"));
-    commitRow->addStretch();
     commitRow->addWidget(tracking);
+    commitRow->addWidget(new QLabel("Commit every"));
+    commitRow->addWidget(interval);
+    commitRow->addStretch();
+    commitDue = hint();
+    commitDue->setObjectName("commitDue");
+    layout->addWidget(commitDue);
+    connect(tracking, &QCheckBox::clicked, this, [this] {
+        commitChanged = true;
+        updateActions();
+    });
     auto *target = line(layout);
     remote = new QLineEdit;
     remote->setObjectName("origin");
@@ -203,6 +214,8 @@ void SettingsDialog::gitPage(QVBoxLayout *layout) {
     target->addWidget(setRemote);
     auto *schedule = line(layout);
     auto *enabled = toggle("git/pushEnabled", false, "Scheduled Git push");
+    enabled->setChecked(false);
+    enabled->setToolTip("Stage, commit and push on a schedule, even when local commits are off.");
     auto *hours = number("git/pushHours", 1, 8760, 1, " h");
     hours->setAccessibleName("Hours between Git pushes");
     schedule->addWidget(enabled);
@@ -232,9 +245,8 @@ void SettingsDialog::gitPage(QVBoxLayout *layout) {
     });
     connect(initialize, &QPushButton::clicked, this, [this] {
         if (confirm("Enable Git history",
-                    "Track the files in " + window->root +
-                        " and make an initial commit? Git will ignore _backups. Existing staged and "
-                        "unstaged changes will be committed together.",
+                    "Create a Git repository in " + window->root +
+                        "? Git will ignore _backups. Use Push or Commit changes for the first commit.",
                     "Enable Git"))
             run(History::Initialize);
     });
@@ -306,14 +318,20 @@ void SettingsDialog::showSchedule() {
     backupDue->setText(describe(History::ScheduledBackup, switches["backup/enabled"]->isChecked()
                                                               ? "Apply to start scheduled backups."
                                                               : "Scheduled backups are off."));
+    if (timeline.needsReview() && switches["git/autoCommit"]->isChecked())
+        commitDue->setText(
+            "Scheduled commits paused. Review changes and choose Commit changes or Push.");
+    else
+        commitDue->setText(describe(History::AutoCommit,
+                                    "File history stays local. Use Pull and Push to sync devices."));
     const auto pushed = timeline.lastPush();
     lastPush->setText(pushed.isValid() ? "Last successful push · " + localTime(pushed)
                                        : "No successful pushes from this workspace yet.");
     if (timeline.needsReview() && switches["git/pushEnabled"]->isChecked())
-        pushDue->setText("Scheduled pushes paused. Review existing files and choose Commit changes.");
+        pushDue->setText("Scheduled pushes paused. Review changes and choose Commit changes or Push.");
     else
         pushDue->setText(describe(History::ScheduledPush,
-                                  "Scheduled pushes are off. Use a saved remote and Git credentials."));
+                                  "Scheduled pushes are off. Each push also commits pending changes."));
 }
 
 void SettingsDialog::updateActions() {
@@ -341,6 +359,7 @@ void SettingsDialog::updateActions() {
     remote->setEnabled(ready && tracked);
     push->setEnabled(ready && hasRemote);
     switches["git/autoCommit"]->setEnabled(ready && tracked);
+    numbers["git/commitHours"]->setEnabled(ready && tracked && switches["git/autoCommit"]->isChecked());
     switches["git/pushEnabled"]->setEnabled(ready && hasRemote);
     numbers["git/pushHours"]->setEnabled(ready && hasRemote && switches["git/pushEnabled"]->isChecked());
     const auto busyText = activity(timeline.action());
@@ -401,6 +420,8 @@ void SettingsDialog::complete(History::Action job, const History::Outcome &out) 
         gitLoaded = out.error.isEmpty();
         origin = out.git.origin;
         remote->setText(origin);
+        if (!commitChanged)
+            switches["git/autoCommit"]->setChecked(timeline.next(History::AutoCommit).isValid());
         if (!pushChanged)
             switches["git/pushEnabled"]->setChecked(
                 window->config.value("git/pushEnabled", false).toBool() &&
@@ -411,12 +432,12 @@ void SettingsDialog::complete(History::Action job, const History::Outcome &out) 
             summary += QString("    /    %1–%2")
                            .arg(historyOffset + 1)
                            .arg(historyOffset + out.git.commits.size());
-        if (!error.isEmpty())
+        if (!error.isEmpty() && !timeline.next(History::AutoCommit).isValid())
             summary += "\n" + error;
         gitSummary->setText(!gitLoaded ? "Git history is unavailable."
                             : out.git.initialized
                                 ? summary
-                                : "Enable local history for this folder to save and recover commits.");
+                                : "Set up Git to commit changes and sync this workspace.");
         commits->clear();
         for (const auto &entry : out.git.commits) {
             auto *item = new QTreeWidgetItem(
