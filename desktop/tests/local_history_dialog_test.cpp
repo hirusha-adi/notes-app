@@ -24,7 +24,10 @@ void answerRestore(QDialog *parent, bool accept) {
     QTimer::singleShot(0, parent, [accept] {
         auto *message = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
         QVERIFY(message);
-        const auto close = qScopeGuard([message] { message->reject(); });
+        const auto close = qScopeGuard([message] {
+            if (message->isVisible())
+                message->reject();
+        });
         QCOMPARE(message->defaultButton(), message->button(QMessageBox::Cancel));
         if (!accept)
             return;
