@@ -49,12 +49,13 @@ export class Terminals {
     const child = spawn(helper, args, {cwd:root, env:environment, stdio:['pipe','pipe','ignore','pipe']})
     const control = child.stdio[3]
     const ready = Promise.withResolvers()
+    let failure = 'The terminal failed to start. Try opening it again from your workspace.'
     const timeout = setTimeout(() => close(),5000)
     const close = () => {
       if (!this.active.delete(id)) return
       clearTimeout(timeout)
       signal.removeEventListener('abort',close)
-      ready.reject(new RequestError('Could not open this folder in an isolated terminal.',503))
+      ready.reject(new RequestError(failure,503))
       child.stdout.unpipe(res)
       child.stdout.destroy()
       child.stdin.destroy()
@@ -68,8 +69,12 @@ export class Terminals {
     for (const stream of [child,child.stdin,child.stdout,control]) stream.on('error',close)
     child.once('close',close)
     control.once('data', data => {
-      if (data.toString() === 'R') ready.resolve()
-      else close()
+      // Only a fixed startup code from the supervisor can select a diagnostic.
+      const code = data.toString()
+      if (code === 'R') return ready.resolve()
+      if (code === 'F') failure = 'The workspace or folder is missing or inaccessible. Check the folder in Vesper and try again.'
+      if (code === 'S') failure = 'Could not isolate the shell. Check that the Docker host and container allow Landlock ABI 2 or newer and seccomp.'
+      close()
     })
     await ready.promise
     clearTimeout(timeout)

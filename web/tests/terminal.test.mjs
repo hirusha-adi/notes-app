@@ -57,7 +57,7 @@ test('session and CSRF checks precede terminal password confirmation', async t =
   assert.equal((await post('terminal/open', owner, typo)).status, 401)
 })
 
-test('terminal targets reject reserved names, invalid dimensions and linked directories', linux, async t => {
+test('terminal targets reject invalid requests and identify missing or linked directories', linux, async t => {
   const { root, post, login } = await fixture(t)
   const owner = await login()
   for (const change of [{workspace:'..'}, {folder:'.git'}, {folder:'Docs/..'}, {cols:0}, {rows:101}]) {
@@ -65,11 +65,26 @@ test('terminal targets reject reserved names, invalid dimensions and linked dire
   }
   await symlink('Notebook', join(root, 'Alias'))
   await symlink('Docs', join(root, 'Notebook', 'Alias'))
-  for (const change of [{workspace:'Alias'}, {folder:'Alias'}]) {
+  for (const change of [{workspace:'Alias'}, {folder:'Alias'}, {workspace:'Gone'}, {folder:'Gone'}]) {
     const response = await post('terminal/open', owner, { ...target, ...change })
     assert.equal(response.status, 503)
     assert.equal(response.headers.has('x-terminal-id'), false)
+    assert.deepEqual(await response.json(), {
+      error:'The workspace or folder is missing or inaccessible. Check the folder in Vesper and try again.'
+    })
   }
+})
+
+test('a helper launch failure does not blame the folder or kernel', async t => {
+  const { root, post, login } = await fixture(t)
+  const owner = await login()
+  await rm(root, { recursive:true }) // The helper cannot start in a missing working directory.
+  const response = await post('terminal/open', owner, target)
+  assert.equal(response.status, 503)
+  assert.equal(response.headers.has('x-terminal-id'), false)
+  assert.deepEqual(await response.json(), {
+    error:'The terminal failed to start. Try opening it again from your workspace.'
+  })
 })
 
 test('only the opening session can control a terminal, and session changes end its stream', linux, async t => {

@@ -86,9 +86,12 @@ int main(int argc, char **argv) {
         argv[1][0] == '.' || !argv[1][0])
         return 1;
     const int workspace = directory(AT_FDCWD, argv[1]);
-    const int folder = directory(workspace, *argv[2] ? argv[2] : ".");
-    if (workspace < 0 || folder < 0 || fchdir(folder))
+    const int folder = workspace < 0 ? -1 : directory(workspace, *argv[2] ? argv[2] : ".");
+    if (folder < 0 || fchdir(folder)) {
+        if (errno == ENOENT || errno == ENOTDIR || errno == EACCES || errno == ELOOP || errno == EXDEV)
+            writeAll(control, "F", 1);
         return 1;
+    }
     close(folder);
     const auto cols = std::atoi(argv[3]), rows = std::atoi(argv[4]);
     if (cols < 2 || cols > 300 || rows < 2 || rows > 100)
@@ -106,9 +109,13 @@ int main(int argc, char **argv) {
     if (child < 0)
         return 1;
     if (child == 0) {
-        if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() == 1 || !sandbox(workspace))
+        if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() == 1)
             _exit(1);
-        if (write(control, "R", 1) != 1 || close_range(3, UINT_MAX, 0))
+        if (!sandbox(workspace)) {
+            writeAll(control, "S", 1);
+            _exit(1);
+        }
+        if (close_range(control + 1, UINT_MAX, 0) || write(control, "R", 1) != 1 || close(control))
             _exit(1);
         execle("/bin/sh", "sh", "+m", "-i", nullptr, environ);
         _exit(1);
