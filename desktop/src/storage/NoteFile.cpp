@@ -165,10 +165,15 @@ NoteFile NoteFile::adjacent(bool forward) const {
 
 void NoteFile::readPage(QFile &file) {
     previous = earlier.isEmpty() ? boundary(file, size, (start / page - 1) * page) : earlier.last();
-    if (previous < 0 || start < 0 || end < start || !file.seek(start)) {
+    // A very long line can span sections. Check the preceding byte without
+    // loading the previous section or including that byte in the editable text.
+    char prior = '\n';
+    if (previous < 0 || start < 0 || end < start || !file.seek(start ? start - 1 : 0) ||
+        (start && !file.getChar(&prior))) {
         error = readError();
         return;
     }
+    startsMidLine = prior != '\n' && prior != '\r';
     const QByteArray bytes = file.read(end - start);
     if (bytes.size() != end - start || changedOnDisk()) {
         error = readError();

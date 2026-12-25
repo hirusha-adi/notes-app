@@ -165,6 +165,7 @@ class StorageTest : public QObject {
         const auto second = NoteFile::load(path, page);
         QCOMPARE(first.firstLineNumber(), 1);
         QCOMPARE(second.start, page);
+        QVERIFY(!second.startsMidLine);
         QCOMPARE(second.firstLineNumber(), 7);
         QCOMPARE(second.firstLineNumber(), first.text.count('\n') + 1);
         int reads = 0;
@@ -183,6 +184,7 @@ class StorageTest : public QObject {
             QVERIFY2(note.error.isEmpty(), qPrintable(note.error));
             QVERIFY(note.end > note.start && note.end <= note.size);
             QCOMPARE(note.firstLineNumber(), 1);
+            QCOMPARE(note.startsMidLine, note.start > 0);
             assembled += note.text.toUtf8();
             if (note.end == note.size)
                 break;

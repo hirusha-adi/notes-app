@@ -198,6 +198,8 @@ Object section(const Object &in) {
                   {"size", note.size},
                   {"start", note.start},
                   {"end", note.end}};
+    if (note.startsMidLine)
+        result.insert("startsMidLine", true);
     if (lines)
         result.insert("firstLine", note.firstLineNumber());
     if (in["locate"].toBool() && offset >= note.start && offset <= note.end) {

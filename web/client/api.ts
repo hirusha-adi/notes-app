@@ -17,6 +17,7 @@ export interface Note {
   size: number
   position?: number
   firstLine?: number
+  startsMidLine?: boolean
 }
 export interface Section {
   revision?: string

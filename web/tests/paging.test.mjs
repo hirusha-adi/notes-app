@@ -53,6 +53,7 @@ test('long UTF-8 lines, BOM, tags and arbitrary byte offsets use bounded section
   const end = await read({ offset: 5_000_000 })
   assert.equal(first.text + middle.text + end.text, source.slice(1).replaceAll('\r\n', '\n'))
   assert.equal(middle.firstLine, 3)
+  assert.equal(middle.startsMidLine, true)
   assert.equal(end.end, end.size)
   await assert.rejects(read({ offset: -1 }), { status: 400 })
   await assert.rejects(save({ revision: '0:999999999999:' + '0'.repeat(64) }, 'x'), { status: 409 })

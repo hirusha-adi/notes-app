@@ -19,6 +19,7 @@ class NoteFile {
     qint64 start = 0;
     qint64 end = 0; // exclusive
     qint64 size = 0;
+    bool startsMidLine = false;
 
     // Opens the page containing offset. An exact end restores an edited page
     // whose boundaries no longer match the regular page grid.
