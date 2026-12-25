@@ -219,6 +219,7 @@ Backup, commit and push schedules run while the workspace is open. Overdue work 
 | Alt+Left / Alt+Right | Back / forward in note history |
 | Ctrl+Shift+M | Toggle Markdown only / Live Preview |
 | Ctrl+E / Ctrl+Shift+E | Toggle reading view / source mode |
+| Ctrl++ or Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / zoom out / reset editor text to the configured size |
 | Ctrl+B / Ctrl+I / Ctrl+K / Ctrl+Shift+X | Bold / italic / link / strikethrough |
 | Ctrl+Enter / Tab / Shift+Tab | Toggle task / indent / outdent |
 | Ctrl+Shift+I / Ctrl+V | Insert an image / paste |
@@ -231,6 +232,8 @@ Backup, commit and push schedules run while the workspace is open. Overdue work 
 | Ctrl+\ / Ctrl+Shift+\ | Toggle left / right sidebar |
 | Ctrl+Alt+Left / Ctrl+Alt+Right | Previous / next section in a large note |
 | F2 / F5 / F11 | Rename note / refresh files / full screen |
+
+Zoom applies to all notes and reading views in the current window. Each step changes the scale by 10 percentage points, from 50% to 300%. It leaves the sidebars and saved workspace settings unchanged.
 
 ### Images
 

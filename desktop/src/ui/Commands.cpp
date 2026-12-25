@@ -28,6 +28,7 @@ void Window::registerCommands() {
         addAction(action);
         commands << action;
         connect(action, &QAction::triggered, this, fn);
+        return action;
     };
     command("New note", "Ctrl+N", [this] { newNote(); });
     command("New folder", "Ctrl+Shift+N", [this] { create(files->selection(), true); });
@@ -73,6 +74,12 @@ void Window::registerCommands() {
         cycleMode(active() && active()->mode() == NotePane::Source ? NotePane::Live : NotePane::Source);
     });
     command("Toggle Markdown only", "Ctrl+Shift+M", [this] { toggleMarkdownOnly(); });
+    auto *zoomIn = command("Zoom in", "Ctrl++", [this] { setEditorZoom(editorZoom + 10); });
+    // The plus key can arrive as Shift+Equal or Shift+Plus depending on the keyboard layout.
+    zoomIn->setShortcuts({zoomIn->shortcut(), QKeySequence("Ctrl+Shift++"), QKeySequence("Ctrl+="),
+                          QKeySequence("Ctrl+Shift+=")});
+    command("Zoom out", "Ctrl+-", [this] { setEditorZoom(editorZoom - 10); });
+    command("Reset zoom", "Ctrl+0", [this] { setEditorZoom(100); });
     command("Insert image", "Ctrl+Shift+I", [this] { insertImage(); });
     command("Rename note", "F2", [this] {
         if (active())
@@ -243,6 +250,7 @@ void Window::help() {
         "Ctrl+E     Toggle reading view\n"
         "Ctrl+Shift+E     Toggle source mode\n"
         "Ctrl+Shift+M     Toggle Markdown only\n"
+        "Ctrl++ / Ctrl+- / Ctrl+0     Zoom in, zoom out or reset editor text\n"
         "Ctrl+B / I / K     Bold, italic or link\n"
         "Ctrl+Enter     Toggle task\n"
         "Ctrl+click     Follow a link while editing\n\n"

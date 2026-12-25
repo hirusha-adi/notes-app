@@ -461,6 +461,7 @@ class WorkspaceTest : public QObject {
         QVERIFY(tree && w.active());
         const auto sidebarFont = tree->font();
         auto *first = w.active()->editor();
+        QCOMPARE(first->font().pixelSize(), 20);
         first->selectAll();
         QTest::keyClick(first, Qt::Key_Plus, Qt::ControlModifier);
         QCOMPARE(first->font().pixelSize(), 22);
@@ -468,6 +469,7 @@ class WorkspaceTest : public QObject {
         QVERIFY(!w.active()->dirty());
 
         w.openNote(two);
+        QCoreApplication::processEvents();
         auto *pane = w.active();
         auto *edit = pane->editor();
         QVERIFY(edit != first);
@@ -495,6 +497,8 @@ class WorkspaceTest : public QObject {
         QTest::keyClick(edit, Qt::Key_0, Qt::ControlModifier);
         QCOMPARE(edit->font().pixelSize(), 14);
         QCOMPARE(first->font().pixelSize(), 20);
+        QTest::keyClick(edit, Qt::Key_Plus, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(edit->font().pixelSize(), 15);
         QCOMPARE(pane->markdown(), "Second note");
         QVERIFY(!pane->dirty());
         QVERIFY(w.close());

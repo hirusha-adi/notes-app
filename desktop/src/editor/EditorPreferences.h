@@ -10,7 +10,7 @@ struct EditorPreferences {
     int textWidth = 0;
     bool continueLists = true;
 
-    static EditorPreferences fromSettings(const QVariantMap &settings);
+    static EditorPreferences fromSettings(const QVariantMap &settings, int zoomPercent = 100);
 
     static constexpr int columnWidths[] = {740, 960, 1200};
     static int sideMargin(int available, int limit) {

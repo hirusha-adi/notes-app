@@ -23,13 +23,26 @@ int Window::defaultMode() const {
     return config.value("mode", QSettings().value("mode", 0)).toInt();
 }
 
+void Window::applyEditorPreferences() {
+    const auto settings = config.values();
+    for (auto *pane : std::as_const(opened))
+        pane->applyPreferences(settings, editorZoom);
+}
+
+void Window::setEditorZoom(int percent) {
+    percent = qBound(50, percent, 300);
+    if (editorZoom == percent || !active())
+        return;
+    editorZoom = percent;
+    applyEditorPreferences();
+}
+
 void Window::previewScheme(const QString &id) {
     if (Ui::scheme() == id)
         return;
     Ui::applyTheme(id);
     Ui::darkTitleBar(this);
-    for (auto *pane : std::as_const(opened))
-        pane->applyPreferences(config.values());
+    applyEditorPreferences();
     update();
 }
 
@@ -46,8 +59,7 @@ void Window::applyPreferences() {
         options.insert("backup/enabled", false);
     timeline.configure(root, options);
     files->setShowExtensions(config.value("showExtensions", true).toBool());
-    for (auto *pane : std::as_const(opened))
-        pane->applyPreferences(config.values());
+    applyEditorPreferences();
     updateHistoryButton();
 }
 

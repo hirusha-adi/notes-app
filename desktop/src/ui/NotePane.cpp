@@ -96,10 +96,10 @@ QString NotePane::markdown() const {
     return edit->document()->toRawText().replace(QChar::ParagraphSeparator, '\n');
 }
 
-void NotePane::applyPreferences(const QVariantMap &settings) {
+void NotePane::applyPreferences(const QVariantMap &settings, int zoomPercent) {
     saveDelay = qBound(300, settings.value("autosaveMs", 650).toInt(), 10000);
-    edit->applyPreferences(settings);
-    read->applyPreferences(settings);
+    edit->applyPreferences(settings, zoomPercent);
+    read->applyPreferences(settings, zoomPercent);
 }
 
 void NotePane::schedule() {

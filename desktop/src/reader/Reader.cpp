@@ -429,8 +429,8 @@ Reader::Reader(QWidget *parent) : QTextBrowser(parent), images(new ReaderImages(
             [this](const QUrl &url) { emit linkActivated(url.toString()); });
 }
 
-void Reader::applyPreferences(const QVariantMap &settings) {
-    const auto prefs = EditorPreferences::fromSettings(settings);
+void Reader::applyPreferences(const QVariantMap &settings, int zoomPercent) {
+    const auto prefs = EditorPreferences::fromSettings(settings, zoomPercent);
     auto *doc = document();
     const bool resizeText = doc->defaultFont().pixelSize() != prefs.fontSize;
     const bool recolor = colorScheme != Ui::scheme();

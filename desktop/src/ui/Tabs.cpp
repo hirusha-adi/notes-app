@@ -104,10 +104,10 @@ void Window::activate(int index) {
     auto *pane = opened.value(path);
     if (!pane) {
         pane = new NotePane(root, path);
-        pane->applyPreferences(config.values());
         connect(pane, &NotePane::savedToDisk, search, &SearchPanel::refresh);
         opened.insert(path, pane);
         documents->addWidget(pane);
+        pane->applyPreferences(config.values(), editorZoom);
         connect(pane, &NotePane::linkActivated, this, &Window::followLink);
         connect(pane, &NotePane::errorOccurred, this, &Window::notify);
         connect(pane, &NotePane::modeChanged, this, [this, pane] {

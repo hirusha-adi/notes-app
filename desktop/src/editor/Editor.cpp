@@ -36,7 +36,7 @@ Editor::Editor(QWidget *parent) : QPlainTextEdit(parent) {
     connect(doc, &QTextDocument::contentsChange, this, [this] { viewport()->update(); });
 }
 
-void Editor::applyPreferences(const QVariantMap &settings) {
+void Editor::applyPreferences(const QVariantMap &settings, int zoomPercent) {
     markdown->updateTheme();
     const auto &theme = Ui::colors();
     auto colors = palette();
@@ -50,7 +50,7 @@ void Editor::applyPreferences(const QVariantMap &settings) {
     // Stylesheet repolishing can retain the viewport's previous text and
     // selection roles even after it has updated the paper background.
     viewport()->setPalette(colors);
-    preferences = EditorPreferences::fromSettings(settings);
+    preferences = EditorPreferences::fromSettings(settings, zoomPercent);
     updateTypography();
 }
 

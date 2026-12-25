@@ -44,6 +44,8 @@ class Window final : public QMainWindow {
     void initializeWorkspace();
     void configureHistory();
     void applyPreferences();
+    void applyEditorPreferences();
+    void setEditorZoom(int percent);
     void previewScheme(const QString &id);
     void runScheduled();
     bool startHistory(WorkspaceHistory::Action action, const QString &argument = {});
@@ -118,6 +120,7 @@ class Window final : public QMainWindow {
     };
     QHash<QString, Position> parked;
     QHash<QString, NotePane *> opened;
+    int editorZoom = 100;
     QList<QAction *> commands;
     int location = -1;
     bool navigating = false, restoring = false, outline = true;

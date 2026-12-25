@@ -46,7 +46,7 @@ class NotePane final : public QWidget {
     QString statistics() const;
     void reload();
     void syncReplacement(int direction);
-    void applyPreferences(const QVariantMap &settings);
+    void applyPreferences(const QVariantMap &settings, int zoomPercent);
   signals:
     void changed();
     void modeChanged();

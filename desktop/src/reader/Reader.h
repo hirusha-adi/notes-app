@@ -9,7 +9,7 @@ class Reader final : public QTextBrowser {
     Q_OBJECT
   public:
     explicit Reader(QWidget *parent = nullptr);
-    void applyPreferences(const QVariantMap &settings = {});
+    void applyPreferences(const QVariantMap &settings = {}, int zoomPercent = 100);
     void clear();
     void render(const QString &root, const QString &note, const QString &markdown);
 
