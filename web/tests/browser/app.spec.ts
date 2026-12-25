@@ -282,6 +282,29 @@ test('sidebar ignores invalid moves and protects same-named notes', async ({page
   expect(await read(destination)).toBe('Keep this note')
 })
 
+test('sidebar opens folders during a drag and accepts a drop on empty space', async ({page, workspace}) => {
+  const row = (path: string) => page.locator(`.vfiles [data-path="${path}"]`)
+  await mkdir(join(workspace.web, 'Archive/Child'), {recursive: true})
+  await page.keyboard.press('F5')
+  await expect(row('Archive')).toBeVisible()
+  await row('Docs').click()
+  await row('Docs/Example.md').hover()
+  await page.mouse.down()
+  // Trigger both dragstart and dragover, then release without moving again.
+  await row('Archive').hover()
+  await row('Archive').hover()
+  await expect(row('Archive/Child')).toBeVisible()
+  await page.mouse.up()
+  await expect(row('Archive/Example.md')).toBeVisible()
+  await row('Archive/Example.md').dragTo(row('Archive/Child'))
+  const moved = row('Archive/Child/Example.md')
+  await expect(moved).toBeVisible()
+  const files = page.locator('.vfiles')
+  await moved.dragTo(files, {targetPosition: {x: 40, y: (await files.boundingBox())!.height - 10}})
+  await expect(row('Example.md')).toBeVisible()
+  expect(await read(join(workspace.web, 'Example.md'))).toBe('The lest example.\n')
+})
+
 test('workspace shell patterns replace and undo across closed files after Escape', async ({page, workspace}) => {
   await button(page, 'Search workspace').click()
   await page.getByLabel('Search Markdown').fill('{t,l}est')

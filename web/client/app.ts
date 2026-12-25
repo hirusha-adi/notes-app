@@ -304,12 +304,15 @@ export class Shell {
                 if(response?.warning)notify(response.warning,true)
             }else await api.trash(path)
             this.tabs.remove(path,to)
-            for(const pin of [...this.explorer.bookmarks])if(pin===path||pin.startsWith(path+'/')){
-                this.explorer.bookmarks.delete(pin)
-                if(to)this.explorer.bookmarks.add(to+pin.slice(path.length))
-            }
+            this.explorer.relocate(path,to)
             await this.refresh()
+            this.search.schedule()
         })
+    }
+    async move(path:string,parent:string){
+        const to=join(parent,basename(path))
+        await this.relocate(path,to)
+        this.explorer.reveal(to)
     }
     async rename(path=this.tabs.path){
         if(!path)return

@@ -59,7 +59,9 @@ export class Explorer {
             button('Git history',()=>s.settings('Git history'),'flat','git'),
             box('vrow',button('Settings',()=>s.settings(),'flat grow','settings'),
             tool('palette','Appearance',()=>s.settings('Appearance')),tool('circle-help','Keyboard shortcuts  F1',()=>s.help())))
-        this.node.append(nav,box('files vcol grow',this.caption,this.tree),foot)
+        const files=box('files vcol grow',this.caption,this.tree)
+        this.node.append(nav,files,foot)
+        this.enableMoves(files)
         this.tree.onclick=()=>this.select('')
         this.tree.oncontextmenu=e=>this.context(e)
         this.tree.onscroll=()=>{if(this.treeMode&&this.flat.length>400)this.paint()}
@@ -67,6 +69,60 @@ export class Explorer {
         new ResizeObserver(()=>{if(this.treeMode&&this.flat.length>400)this.paint()}).observe(this.tree)
     }
     private get treeMode(){return !this.pinned&&!this.query.value.trim()}
+    private enableMoves(files:HTMLElement){
+        const type='application/x-vesper-entry'
+        let source='',target:HTMLElement|undefined,expandTimer:number|undefined
+        const highlight=(row?:HTMLElement)=>{
+            if(target===row)return
+            clearTimeout(expandTimer)
+            target?.classList.remove('drop-target')
+            target=row
+            row?.classList.add('drop-target')
+            const path=row?.dataset.path
+            if(path&&row.classList.contains('folder')&&!this.expanded.has(path)){
+                expandTimer=window.setTimeout(()=>{
+                    if(!row.isConnected)return
+                    this.expanded.add(path)
+                    this.build(row)
+                },650)
+            }
+        }
+        const finish=()=>{
+            source=''
+            highlight()
+            this.caption.classList.remove('root-drop')
+        }
+        files.ondragstart=e=>{
+            const row=e.target as HTMLElement
+            if(!row.dataset.path||!e.dataTransfer||!this.treeMode)return
+            source=row.dataset.path
+            e.dataTransfer.effectAllowed='move'
+            e.dataTransfer.setData(type,source)
+            this.caption.classList.toggle('root-drop',!!dir(source))
+            // The original row may leave the virtualized tree while scrolling.
+            row.ondragend=finish
+        }
+        files.ondragleave=e=>{
+            if(!files.contains(e.relatedTarget as Node|null))highlight()
+        }
+        files.ondragover=files.ondrop=e=>{
+            const data=e.dataTransfer
+            if(!source||!data?.types.includes(type)||!this.treeMode)return
+            const row=(e.target as Element).closest('.branch')?.querySelector<HTMLElement>('[data-path]')
+            const path=row?.dataset.path??''
+            const parent=row?.classList.contains('folder')?path:dir(path)
+            const valid=parent!==dir(source)&&parent!==source&&!parent.startsWith(source+'/')
+            e.preventDefault()
+            if(e.type==='drop'){
+                const from=source
+                finish()
+                if(valid&&data.getData(type)===from)run(()=>this.shell.move(from,parent))
+            }else{
+                data.dropEffect=valid?'move':'none'
+                highlight(valid?(row??this.caption):undefined)
+            }
+        }
+    }
     get parent(){
         return this.shell.workspace.folders.includes(this.selected)?this.selected:dir(this.shell.tabs.path)
     }
@@ -80,6 +136,14 @@ export class Explorer {
         this.pinned=false
         this.descending=false
         this.refresh()
+    }
+    relocate(path:string,to:string){
+        for(const paths of [this.bookmarks,this.expanded]){
+            for(const entry of [...paths])if(entry===path||entry.startsWith(path+'/')){
+                paths.delete(entry)
+                if(to)paths.add(to+entry.slice(path.length))
+            }
+        }
     }
     refresh(){
         const {notes,folders,name}=this.shell.workspace
@@ -190,7 +254,7 @@ export class Explorer {
         b.oncontextmenu=e=>this.context(e,path)
         return b
     }
-    private build(){
+    private build(expanding?:HTMLElement){
         const reverse=tool('arrow-down-a-z','Reverse name order',()=>{this.descending=!this.descending;this.build()})
         pressed(reverse,this.descending)
         this.caption.replaceChildren(el('b','','FILES'),el('span','grow',String(this.shell.workspace.notes.length)),
@@ -204,19 +268,30 @@ export class Explorer {
             }
         }
         walk('')
-        this.paint()
+        this.paint(expanding)
     }
-    private paint(){
+    private paint(expanding?:HTMLElement){
         // Keep a small buffer of rows on either side of the viewport for large vaults.
         const clipped=this.flat.length>400
         const first=clipped?Math.max(0,Math.floor(this.tree.scrollTop/rowHeight)-8):0
         const last=clipped?first+Math.ceil(this.tree.clientHeight/rowHeight)+16:this.flat.length
-        const container=box('')
+        // A browser can send the drop to the last hovered node even after it
+        // expands. Keep that branch attached until the pointer moves away.
+        const branch=expanding?.closest<HTMLElement>('.branch')
+        const container=branch?.parentElement??box('')
+        let before=branch??null
+        if(branch){
+            for(const child of [...container.children])if(child!==branch)child.remove()
+            const arrow=branch.querySelector<HTMLElement>('.vt')!
+            arrow.style.transform=''
+            tip(arrow,'Collapse folder')
+        }
         if(clipped){
             container.style.height=this.flat.length*rowHeight+'px'
             container.style.paddingTop=first*rowHeight+'px'
         }
         for(const {path,folder,depth} of this.flat.slice(first,last)){
+            if(expanding?.dataset.path===path){before=null;continue}
             const activate=()=>{
                 if(folder){
                     this.selected=path
@@ -229,6 +304,7 @@ export class Explorer {
             const row=button('',activate,'flat grow'+(folder?' folder':''),glyph)
             row.append(el('span','cut',folder?basename(path):this.label(basename(path))))
             row.dataset.path=path;row.title=path
+            row.draggable=true
             row.setAttribute('aria-current',String(this.selected===path))
             const arrow=folder?tool('chevron-down',this.expanded.has(path)?'Collapse folder':'Expand folder',activate):box('vt')
             if(folder&&!this.expanded.has(path))arrow.style.transform='rotate(-90deg)'
@@ -236,9 +312,9 @@ export class Explorer {
             line.style.setProperty('--depth',String(depth))
             line.onclick=e=>e.stopPropagation()
             line.oncontextmenu=e=>this.context(e,path,folder)
-            container.append(line)
+            container.insertBefore(line,before)
         }
-        this.tree.replaceChildren(container)
+        if(!branch)this.tree.replaceChildren(container)
         if(!this.flat.length)this.tree.append(box('vempty','Create a note to get started.'))
     }
     async terminal(parent:string){

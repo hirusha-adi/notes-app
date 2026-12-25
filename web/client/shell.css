@@ -52,6 +52,10 @@ select.vf{cursor:pointer}
 .vsidebar .nav{border-bottom:1px solid var(--border);padding-bottom:12px}
 .vsidebar .files{padding:5px 8px 0;gap:4px;container-type:inline-size}
 .vsidebar .caption{height:32px;flex:none;gap:0}
+.vsidebar .caption.root-drop{justify-content:center;border:1px dashed var(--accent);border-radius:7px;color:var(--accent)}
+.vsidebar .caption.root-drop>*{display:none}
+.vsidebar .caption.root-drop::before{content:'Drop here for root';font-weight:500}
+.vsidebar .files .drop-target{background:var(--selection);outline:2px solid var(--accent);outline-offset:-2px;border-radius:7px}
 .caption b{font-size:11px;letter-spacing:.6px;margin-left:11px;color:var(--muted)}
 .caption span{color:var(--faint);font-size:12px;margin-left:8px}
 .vsidebar .foot{border-top:1px solid var(--border);gap:2px;padding:7px 10px 9px}
