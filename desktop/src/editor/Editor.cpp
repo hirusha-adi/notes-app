@@ -215,7 +215,7 @@ void Editor::paintEvent(QPaintEvent *event) {
                 painter.setBrush(theme.muted);
                 painter.drawEllipse(QPointF(x + 4 * scale, cy), 2.7 * scale, 2.7 * scale);
             } else if (style->marker == MarkdownBlock::Quote) {
-                painter.fillRect(QRectF(x, y + 1, 3, height - 2), theme.accent);
+                painter.fillRect(QRectF(margin, y + 1, 3, height - 2), theme.accent);
             } else if (style->marker == MarkdownBlock::Rule) {
                 painter.fillRect(QRectF(margin, cy, area.width(), 1), theme.border);
             } else {

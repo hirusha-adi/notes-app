@@ -6,6 +6,7 @@
 #include <QPlainTextDocumentLayout>
 #include <QTextBlock>
 #include <QTextLayout>
+#include <QTimer>
 #include <functional>
 
 struct MarkdownBlock final : QTextBlockUserData {
@@ -51,6 +52,7 @@ class MarkdownLayout final : public QPlainTextDocumentLayout {
 
     mutable QVector<Fence> fences;
     mutable int scanned = 0;
+    mutable QTimer sizeUpdate;
     QString scheme;
     quint32 themeRevision = 0;
 };

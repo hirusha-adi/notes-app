@@ -308,6 +308,23 @@ class EditorTest : public QObject {
         QVERIFY(!editor.document()->isModified());
     }
 
+    void quoteWrappingAfterResize() {
+        Editor editor;
+        editor.setPlainText("Plain\n>" + QString("The little one was first. ").repeated(180) + "\nEnd");
+        editor.show();
+        const auto quote = editor.document()->findBlockByNumber(1);
+        for (int width : {560, 320, 240}) {
+            editor.resize(width, 235);
+            editor.grab();
+            QVERIFY(quote.layout()->lineCount() > 10);
+            QCOMPARE(quote.layout()->lineAt(1).x(), 15);
+            QTRY_COMPARE(editor.verticalScrollBar()->maximum(), editor.document()->lineCount() - 1);
+        }
+        editor.verticalScrollBar()->setValue(editor.verticalScrollBar()->maximum());
+        const auto end = editor.cursorRect(QTextCursor(editor.document()->lastBlock()));
+        QVERIFY(editor.viewport()->rect().intersects(end));
+    }
+
     void markdownOnlyIsLiteralAndEditable() {
         Editor editor;
         editor.resize(850, 570);

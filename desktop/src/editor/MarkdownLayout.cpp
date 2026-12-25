@@ -186,14 +186,16 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
         }
         formats.append({style.markerStart, start - style.markerStart, prefix});
     } else if (line.startsWith('>')) {
-        start = 1;
-        style.marker = hide ? MarkdownBlock::Quote : MarkdownBlock::None;
-        QTextCharFormat prefix;
+        start = line.startsWith("> ") ? 2 : 1;
+        style.marker = style.preview ? MarkdownBlock::Quote : MarkdownBlock::None;
+        // Collapse the delimiter and optional space. The layout reserves the
+        // quote inset on every row, including the first one.
+        auto prefix = marker(hide && length > start);
         prefix.setForeground(hide ? Qt::transparent : theme.accent);
-        formats.append({0, 1, prefix});
+        formats.append({0, start, prefix});
         QTextCharFormat quote;
         quote.setForeground(theme.quote);
-        formats.append({1, length - 1, quote});
+        formats.append({start, length - start, quote});
     } else if (divider.match(line).hasMatch()) {
         style.marker = hide ? MarkdownBlock::Rule : MarkdownBlock::None;
         formats.append({0, length, marker(hide)});
@@ -206,6 +208,8 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
 } // namespace
 
 MarkdownLayout::MarkdownLayout(QTextDocument *doc) : QPlainTextDocumentLayout(doc) {
+    sizeUpdate.setSingleShot(true);
+    connect(&sizeUpdate, &QTimer::timeout, this, [this] { emit documentSizeChanged(documentSize()); });
     connect(doc, &QTextDocument::contentsChange, this, [this, doc](int from) {
         const int first = std::max(0, doc->findBlock(from).blockNumber());
         scanned = std::min(first, scanned);
@@ -279,6 +283,7 @@ const MarkdownBlock *MarkdownLayout::prepare(QTextBlock block) const {
         cache->formatted == !block.layout()->formats().isEmpty())
         return cache;
 
+    const bool wasQuote = data(block) && data(block)->marker == MarkdownBlock::Quote;
     auto *style = new MarkdownBlock;
     style->revision = block.revision();
     style->themeRevision = themeRevision;
@@ -292,7 +297,7 @@ const MarkdownBlock *MarkdownLayout::prepare(QTextBlock block) const {
     auto *layout = block.layout();
     auto formats = highlight(*style, block.text());
     style->formatted = !formats.isEmpty();
-    if (layout->formats() != formats) {
+    if (layout->formats() != formats || wasQuote != (style->marker == MarkdownBlock::Quote)) {
         layout->setFormats(formats);
         layout->clearLayout();
     }
@@ -305,17 +310,34 @@ QRectF MarkdownLayout::blockBoundingRect(const QTextBlock &block) const {
     const auto *style = prepare(block);
     auto rect = QPlainTextDocumentLayout::blockBoundingRect(block);
     auto *layout = block.layout();
-    const int count = layout->lineCount();
+    int count = layout->lineCount();
     if (!count)
         return rect;
 
     // QPlainTextEdit normally stacks lines without any paragraph leading.
     const qreal leading = style && block.length() == 1 ? 0 : 5;
     if (layout->lineAt(0).y() != leading / 2) {
+        // Reserve 3px for the bar and 12px for the gap before wrapping, so
+        // the right edge, caret and mouse hit testing all use the same width.
+        const qreal inset = style && style->marker == MarkdownBlock::Quote ? 15 : 0;
+        if (inset) {
+            const auto width = qMax<qreal>(1, layout->lineAt(0).width() - inset);
+            layout->beginLayout();
+            for (auto line = layout->createLine(); line.isValid(); line = layout->createLine())
+                line.setLineWidth(width);
+            layout->endLayout();
+            count = layout->lineCount();
+            if (block.lineCount() != count) {
+                QTextBlock(block).setLineCount(count);
+                // Qt measured the scrollbar before the extra wraps. Send one
+                // update after the visible blocks have finished layout.
+                sizeUpdate.start(0);
+            }
+        }
         qreal y = leading / 2;
         for (int i = 0; i < count; ++i) {
             auto line = layout->lineAt(i);
-            line.setPosition({line.x(), y});
+            line.setPosition({line.x() + inset, y});
             y += line.height() + leading;
         }
     }
