@@ -230,6 +230,58 @@ test('folder creation, bookmarks, tags, preferences and sign out', async ({page,
   await expect(page.locator('#login')).toBeVisible()
 })
 
+test('sidebar moves a draft and its folder without losing the open tab or bookmark', async ({page, workspace}) => {
+  const row = (path: string) => page.locator(`.vfiles [data-path="${path}"]`)
+  const tab = page.getByRole('tab', {selected: true})
+  await mkdir(join(workspace.web, 'Archive'))
+  await page.keyboard.press('F5')
+  await expect(row('Archive')).toBeVisible()
+  await row('Welcome.md').click({button: 'right'})
+  await button(page, 'Bookmark').click()
+  await editor(page).click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('Unfinished draft')
+
+  await row('Welcome.md').dragTo(row('Docs'))
+  await expect(tab).toHaveAttribute('title', 'Docs/Welcome.md')
+  await expect(row('Docs/Welcome.md')).toBeVisible()
+  await expect(row('Welcome.md')).toHaveCount(0)
+  await expect(read(join(workspace.web, 'Welcome.md'))).rejects.toMatchObject({code: 'ENOENT'})
+  expect(await read(join(workspace.web, 'Docs/Welcome.md'))).toContain('Unfinished draft')
+
+  await row('Docs').dragTo(row('Archive'))
+  await expect(tab).toHaveAttribute('title', 'Archive/Docs/Welcome.md')
+  await expect(row('Docs')).toHaveCount(0)
+  await row('Archive/Docs').dragTo(page.locator('.vsidebar .caption'))
+  await expect(tab).toHaveAttribute('title', 'Docs/Welcome.md')
+  await expect(editor(page)).toContainText('Unfinished draft')
+  expect(await read(join(workspace.web, 'Docs/Example.md'))).toBe('The lest example.\n')
+  await button(page, 'Bookmarks').click()
+  await expect(page.locator('.vfiles')).toHaveText('Docs/Welcome.md')
+})
+
+test('sidebar ignores invalid moves and protects same-named notes', async ({page, workspace}) => {
+  const row = (path: string) => page.locator(`.vfiles [data-path="${path}"]`)
+  const source = join(workspace.web, 'Welcome.md')
+  const initial = await read(source)
+  const destination = join(workspace.web, 'Docs/Welcome.md')
+  await writeFile(destination, 'Keep this note')
+  await mkdir(join(workspace.web, 'Docs/Child'))
+  await page.reload()
+  await row('Docs').click()
+  const moves: string[] = []
+  page.on('request', request => {
+    if (request.url().endsWith('/api/rename')) moves.push(request.postDataJSON().to)
+  })
+  await row('Docs').dragTo(row('Docs/Child'))
+  await row('Docs/Example.md').dragTo(row('Docs'))
+  expect(moves).toEqual([])
+  await row('Welcome.md').dragTo(row('Docs/Example.md'))
+  await expect(page.getByRole('alert')).toContainText('already exists')
+  expect(await read(source)).toBe(initial)
+  expect(await read(destination)).toBe('Keep this note')
+})
+
 test('workspace shell patterns replace and undo across closed files after Escape', async ({page, workspace}) => {
   await button(page, 'Search workspace').click()
   await page.getByLabel('Search Markdown').fill('{t,l}est')
