@@ -32,6 +32,8 @@ test.afterEach(async ({page}) => {
 const load = (page: Page, text: string) => page.evaluate(source => window.editor.load(source, 0), text)
 const mode = (page: Page, value: number) => page.evaluate(n => window.editor.setMode(n), value)
 const text = (page: Page) => page.evaluate(() => window.editor.text())
+const select = (page: Page, line: number, column = 0, length = 0) =>
+  page.evaluate(args => { window.editor.reveal(...args); window.editor.focus() }, [line, column, length] as const)
 
 test("live syntax, tasks, links and separate reading view", async ({page}) => {
   const source = "# Title\n\n- [ ] Task\n- [x] Done\n\n[[Home|Start]] [Next](Next.md) #Work\n\n```js\nconst n = 1\n```"
@@ -77,6 +79,67 @@ test("settings and modes preserve keyboard edits, undo and source-line numbering
   await page.evaluate(() => { window.editor.reveal(1, 10); window.editor.focus() })
   await page.keyboard.press("Enter")
   expect(await text(page)).toBe("- [ ] Milk\n- [ ] \n")
+})
+
+test("copy and cut whole lines, paste above the caret and undo", async ({page, context}) => {
+  await context.grantPermissions(["clipboard-read"])
+  await load(page, "one\n  two\nthree")
+  await select(page, 2, 4)
+  await page.keyboard.press("ControlOrMeta+c")
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("  two\n")
+  await select(page, 3, 2)
+  await page.keyboard.press("ControlOrMeta+v")
+  expect(await text(page)).toBe("one\n  two\n  two\nthree")
+  await page.keyboard.insertText("|")
+  expect(await text(page)).toBe("one\n  two\n  two\nth|ree")
+
+  await mode(page, 3)
+  await select(page, 4, 1)
+  await page.keyboard.press("ControlOrMeta+x")
+  expect(await text(page)).toBe("one\n  two\n  two")
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("th|ree\n")
+  await page.keyboard.press("ControlOrMeta+z")
+  expect(await text(page)).toBe("one\n  two\n  two\nth|ree")
+})
+
+test("blank lines can be moved without cutting the boundary of a paged note", async ({page, context}) => {
+  await context.grantPermissions(["clipboard-read"])
+  await load(page, "one\n\nthree")
+  await select(page, 2)
+  await page.keyboard.press("ControlOrMeta+x")
+  expect(await text(page)).toBe("one\nthree")
+  await page.keyboard.press("ControlOrMeta+v")
+  expect(await text(page)).toBe("one\n\nthree")
+  await page.evaluate(() => window.editor.load("partial\n", 3, 5, {hasNextSection: true, startsMidLine: true}))
+  await select(page, 1, 2)
+  await page.keyboard.press("ControlOrMeta+x")
+  await select(page, 2)
+  await page.keyboard.press("ControlOrMeta+x")
+  expect(await text(page)).toBe("partial\n")
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("\n")
+  await select(page, 1, 3)
+  await page.keyboard.press("ControlOrMeta+v")
+  expect(await text(page)).toBe("par\ntial\n")
+})
+
+test("selected text and external clipboard text still paste inline", async ({page, context}) => {
+  await context.grantPermissions(["clipboard-write"])
+  await load(page, "red\ngreen field")
+  await select(page, 1)
+  await page.keyboard.press("ControlOrMeta+c")
+  await select(page, 2, 0, 6)
+  await page.keyboard.press("ControlOrMeta+v")
+  expect(await text(page)).toBe("red\nred\nfield")
+  await load(page, "blue field")
+  await page.evaluate(() => navigator.clipboard.writeText("red\n"))
+  await select(page, 1, 5)
+  await page.keyboard.press("ControlOrMeta+v")
+  expect(await text(page)).toBe("blue red\nfield")
+  await select(page, 1, 0, 5)
+  await page.keyboard.press("ControlOrMeta+x")
+  await select(page, 2)
+  await page.keyboard.press("ControlOrMeta+v")
+  expect(await text(page)).toBe("red\nblue field")
 })
 
 test("paste and drop follow the insertion point through asynchronous uploads", async ({page}) => {

@@ -1,11 +1,16 @@
 #include "Editor.h"
 #include "app/Diagnostics.h"
 
+#include <QClipboard>
 #include <QDropEvent>
+#include <QGuiApplication>
 #include <QMimeData>
+#include <QTextBlock>
 #include <QtConcurrentRun>
 
 namespace {
+constexpr auto lineMime = "application/x-vesper-line";
+
 QStringList localPaths(const QMimeData *data) {
     QStringList paths;
     for (const auto &url : data->urls()) {
@@ -17,6 +22,31 @@ QStringList localPaths(const QMimeData *data) {
 
 bool isImage(const QMimeData *data) { return data->hasImage() || !localPaths(data).isEmpty(); }
 } // namespace
+
+void Editor::copyLine(bool cut) {
+    auto cursor = textCursor();
+    const auto block = cursor.block();
+    const auto next = block.next();
+    // Never cut just the visible fragment of a line that spans two sections.
+    if ((edges.startsMidLine && block.position() == 0) || (edges.hasNextSection && !next.isValid()))
+        return;
+
+    auto *data = new QMimeData;
+    data->setText(block.text() + '\n');
+    data->setData(lineMime, "1");
+    QGuiApplication::clipboard()->setMimeData(data);
+    if (!cut)
+        return;
+
+    // At the end of a note, remove the preceding line break instead.
+    cursor.beginEditBlock();
+    cursor.setPosition(next.isValid() ? block.position() : qMax(0, block.position() - 1));
+    cursor.setPosition(next.isValid() ? next.position() : document()->characterCount() - 1,
+                       QTextCursor::KeepAnchor);
+    cursor.removeSelectedText();
+    cursor.endEditBlock();
+    setTextCursor(cursor);
+}
 
 void Editor::insertImageFile(const QString &path) {
     if (!path.isEmpty())
@@ -34,8 +64,21 @@ void Editor::insertFromMimeData(const QMimeData *data) {
     else if (data->hasImage())
         startImport({}, qvariant_cast<QImage>(data->imageData()));
     else {
-        if (data->hasText())
-            adjustWordWrap(data->text(), false);
+        if (data->hasText()) {
+            const auto text = data->text();
+            adjustWordWrap(text, false);
+            auto cursor = textCursor();
+            const bool hasStart = !edges.startsMidLine || cursor.block().position() > 0;
+            if (!isReadOnly() && !cursor.hasSelection() && hasStart && data->hasFormat(lineMime) &&
+                text.endsWith('\n') && text.count('\n') == 1) {
+                // The original cursor follows the insertion and retains its column.
+                cursor.beginEditBlock();
+                QTextCursor(cursor.block()).insertText(text);
+                cursor.endEditBlock();
+                setTextCursor(cursor);
+                return;
+            }
+        }
         QPlainTextEdit::insertFromMimeData(data);
     }
 }

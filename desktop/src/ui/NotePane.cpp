@@ -141,7 +141,7 @@ void NotePane::apply(const NoteFile &fresh, qint64 firstLine) {
     sectionLine = file.start ? firstLine : 1;
     Diagnostics::log("Loaded note", file.path, "offset", file.start, "bytes", file.end - file.start,
                      "total", file.size);
-    edit->setPlainText(file.text);
+    edit->setPlainText(file.text, {file.startsMidLine, file.end < file.size});
     edit->setReadOnly(false);
     modified = false;
     checkpointPending = false;

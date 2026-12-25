@@ -220,6 +220,7 @@ Backup, commit and push schedules run while the workspace is open. Overdue work 
 | Ctrl+Shift+M | Toggle Markdown only / Live Preview |
 | Ctrl+E / Ctrl+Shift+E | Toggle reading view / source mode |
 | Ctrl++ or Ctrl+= / Ctrl+- / Ctrl+0 | Zoom in / zoom out / reset editor text to the configured size |
+| Ctrl+C / Ctrl+X | Copy or cut the selection, or the whole line when nothing is selected |
 | Ctrl+B / Ctrl+I / Ctrl+K / Ctrl+Shift+X | Bold / italic / link / strikethrough |
 | Ctrl+Enter / Tab / Shift+Tab | Toggle task / indent / outdent |
 | Ctrl+Shift+I / Ctrl+V | Insert an image / paste |
@@ -234,6 +235,8 @@ Backup, commit and push schedules run while the workspace is open. Overdue work 
 | F2 / F5 / F11 | Rename note / refresh files / full screen |
 
 Zoom applies to all notes and reading views in the current window. Each step changes the scale by 10 percentage points, from 50% to 300%. It leaves the sidebars and saved workspace settings unchanged.
+
+After copying or cutting a whole line, press **Ctrl+V** to insert it above the current line. The cursor stays in the same column on the original line. If you select text first, pasting replaces the selection.
 
 ### Images
 

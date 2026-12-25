@@ -140,6 +140,11 @@ void Editor::keyPressEvent(QKeyEvent *event) {
 
     if (modifiers == Qt::ControlModifier) {
         switch (key) {
+        case Qt::Key_C:
+        case Qt::Key_X:
+            if (!textCursor().hasSelection() && selectedImage.isNull())
+                return copyLine(key == Qt::Key_X);
+            break;
         case Qt::Key_B:
             return toggleMarkup("**");
         case Qt::Key_I:

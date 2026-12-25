@@ -162,7 +162,9 @@ export class Tabs {
         s.sections.move(s.saved,note,direction)
         if(!note.start)note.firstLine=1
         s.saved=note
-        s.editor.load(note.text,tab.mode,note.firstLine??0)
+        s.editor.load(note.text,tab.mode,note.firstLine??0,{
+            hasNextSection:note.end<note.size, startsMidLine:note.startsMidLine
+        })
         this.lineNumbers(tab)
     }
     updateSection(){

@@ -91,8 +91,9 @@ void Editor::adjustWordWrap(const QString &text, bool replace) {
         setWordWrapMode(mode);
 }
 
-void Editor::setPlainText(const QString &text) {
+void Editor::setPlainText(const QString &text, SectionEdges edges) {
     finishImports();
+    this->edges = edges;
     selectedImage = {};
     drag = {};
     adjustWordWrap(text, true);

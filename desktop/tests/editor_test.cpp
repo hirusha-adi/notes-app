@@ -212,6 +212,21 @@ class EditorTest : public QObject {
         QCOMPARE(editor.toPlainText(), copied + "target");
     }
 
+    void cutOnlyCompleteLines() {
+        Editor editor;
+        editor.setPlainText("partial\ncomplete\n", {.startsMidLine = true, .hasNextSection = true});
+        qApp->clipboard()->setText("keep");
+        QTest::keyClick(&editor, Qt::Key_X, Qt::ControlModifier);
+        editor.moveCursor(QTextCursor::End);
+        QTest::keyClick(&editor, Qt::Key_X, Qt::ControlModifier);
+        QCOMPARE(qApp->clipboard()->text(), "keep");
+        QCOMPARE(editor.toPlainText(), "partial\ncomplete\n");
+        editor.moveCursor(QTextCursor::PreviousBlock);
+        QTest::keyClick(&editor, Qt::Key_X, Qt::ControlModifier);
+        QCOMPARE(qApp->clipboard()->text(), "complete\n");
+        QCOMPARE(editor.toPlainText(), "partial\n");
+    }
+
     void ordinaryClipboardEdits() {
         Editor editor;
         editor.setPlainText("first\nsecond");

@@ -4,7 +4,7 @@ import {history, undo, undoDepth, redo} from "@codemirror/commands"
 import {indentUnit} from "@codemirror/language"
 import {markdown, markdownLanguage} from "@codemirror/lang-markdown"
 import {languages} from "@codemirror/language-data"
-import {commands} from "./commands"
+import {commands, lineClipboard, type SectionEdges} from "./commands"
 import {imageBlocks} from "./images"
 import {preview, styles} from "./preview"
 import {allowedLink, serializeImage} from "./references"
@@ -78,7 +78,7 @@ export class NoteEditor {
     ]
   }
 
-  private state(doc: string) {
+  private state(doc: string, edges: SectionEdges = {}) {
     return EditorState.create({doc, extensions: [
       history(), EditorView.lineWrapping,
       EditorView.contentAttributes.of({"aria-label": "Markdown editor", spellcheck: "false"}),
@@ -94,6 +94,7 @@ export class NoteEditor {
         },
         drop: event => this.receive(event, event.dataTransfer, this.view.posAtCoords({x: event.clientX, y: event.clientY}))
       }),
+      lineClipboard(edges),
       EditorView.updateListener.of(update => {
         if (update.docChanged) {
           // Keep the insertion point anchored during asynchronous image hashing.
@@ -127,11 +128,11 @@ export class NoteEditor {
     this.view.requestMeasure()
   }
 
-  load(text: string, mode = Live, firstLine = 1) {
+  load(text: string, mode = Live, firstLine = 1, edges?: SectionEdges) {
     this.pending.clear()
     this.mode = mode
     this.firstLine = firstLine
-    this.view.setState(this.state(text))
+    this.view.setState(this.state(text, edges))
     this.view.scrollDOM.scrollTop = this.reader.scrollTop = 0
     this.display()
     this.cursor()

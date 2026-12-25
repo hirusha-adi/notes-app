@@ -17,7 +17,10 @@ class Editor final : public QPlainTextEdit {
   public:
     explicit Editor(QWidget *parent = nullptr);
     void applyPreferences(const QVariantMap &settings = {}, int zoomPercent = 100);
-    void setPlainText(const QString &text);
+    struct SectionEdges {
+        bool startsMidLine, hasNextSection;
+    };
+    void setPlainText(const QString &text, SectionEdges edges = {});
     void setContext(const QString &root, const QString &note);
     EditingMode editingMode() const;
     void setEditingMode(EditingMode mode);
@@ -57,6 +60,7 @@ class Editor final : public QPlainTextEdit {
     void toggleTask(QTextBlock block);
     bool continueList();
     void indentBlocks(bool outdent);
+    void copyLine(bool cut);
     QString linkAt(QPoint point) const;
 
     void startImport(QStringList paths, QImage image = {});
@@ -89,6 +93,7 @@ class Editor final : public QPlainTextEdit {
     MarkdownLayout *markdown;
     LineNumbers *lineNumbers = nullptr;
     qint64 firstNumber = 1;
+    SectionEdges edges{};
     EditorPreferences preferences;
     QFont proseFont;
     QString root, note;
