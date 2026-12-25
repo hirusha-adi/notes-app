@@ -477,7 +477,7 @@ class WorkspaceTest : public QObject {
         QTest::keyClick(edit, Qt::Key_Equal, Qt::ControlModifier);
         QCOMPARE(first->font().pixelSize(), 24);
         pane->setMode(NotePane::Source);
-        QTest::keyClick(edit, Qt::Key_Equal, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(edit, Qt::Key_Plus, Qt::ControlModifier | Qt::ShiftModifier);
         QCOMPARE(edit->font().pixelSize(), 26);
         pane->setMode(NotePane::Read);
         auto *reader = pane->findChild<Reader *>();
@@ -497,8 +497,12 @@ class WorkspaceTest : public QObject {
         QTest::keyClick(edit, Qt::Key_0, Qt::ControlModifier);
         QCOMPARE(edit->font().pixelSize(), 14);
         QCOMPARE(first->font().pixelSize(), 20);
-        QTest::keyClick(edit, Qt::Key_Plus, Qt::ControlModifier | Qt::ShiftModifier);
-        QCOMPARE(edit->font().pixelSize(), 15);
+        for (int i = 0; i < 6; ++i)
+            QTest::keyClick(edit, Qt::Key_Minus, Qt::ControlModifier);
+        QCOMPARE(edit->font().pixelSize(), 7);
+        for (int i = 0; i < 26; ++i)
+            QTest::keyClick(edit, Qt::Key_Plus, Qt::ControlModifier);
+        QCOMPARE(edit->font().pixelSize(), 42);
         QCOMPARE(pane->markdown(), "Second note");
         QVERIFY(!pane->dirty());
         QVERIFY(w.close());

@@ -208,17 +208,22 @@ void Editor::paintEvent(QPaintEvent *event) {
             const auto line = block.layout()->lineAt(0);
             const int x = qRound(line.cursorToX(style->markerStart) + contentOffset().x());
             const int cy = qRound(y + line.y() + line.height() / 2);
+            const qreal scale = style->bodyPixels / 16.0;
             if (style->marker == MarkdownBlock::Dot) {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(theme.muted);
-                painter.drawEllipse(QPointF(x + 4, cy), 2.7, 2.7);
+                painter.drawEllipse(QPointF(x + 4 * scale, cy), 2.7 * scale, 2.7 * scale);
             } else if (style->marker == MarkdownBlock::Quote) {
                 painter.fillRect(QRectF(x, y + 1, 3, height - 2), theme.accent);
             } else if (style->marker == MarkdownBlock::Rule) {
                 painter.fillRect(QRectF(margin, cy, area.width(), 1), theme.border);
             } else {
-                const QRect box(qMax(1, x), cy - 7, 14, 14);
-                tasks.append({box.adjusted(-3, -3, 3, 3), block.blockNumber()});
+                painter.save();
+                painter.translate(qMax(1, x), cy);
+                painter.scale(scale, scale);
+                const QRect box(0, -7, 14, 14);
+                const auto hit = painter.transform().mapRect(box.adjusted(-3, -3, 3, 3));
+                tasks.append({hit, block.blockNumber()});
                 const bool checked = style->marker == MarkdownBlock::Done;
                 painter.setPen(QPen(checked ? theme.accent : theme.muted, 1.5));
                 painter.setBrush(checked ? theme.accent : Qt::transparent);
@@ -226,9 +231,9 @@ void Editor::paintEvent(QPaintEvent *event) {
                 if (checked) {
                     painter.setPen(
                         QPen(theme.onAccent, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-                    painter.drawPolyline(QPolygon{QPoint(box.x() + 3, cy), QPoint(box.x() + 6, cy + 3),
-                                                  QPoint(box.x() + 11, cy - 3)});
+                    painter.drawPolyline(QPolygon{QPoint(3, 0), QPoint(6, 3), QPoint(11, -3)});
                 }
+                painter.restore();
             }
         }
         y += height;

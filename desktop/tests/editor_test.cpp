@@ -330,6 +330,13 @@ class EditorTest : public QObject {
         QTest::mouseClick(editor.viewport(), Qt::LeftButton, Qt::ControlModifier, QPoint(20, row(3)));
         QCOMPARE(links.size(), 1);
         QCOMPARE(links.takeFirst().at(0).toString(), QString("https://example.com"));
+
+        editor.moveCursor(QTextCursor::Start);
+        editor.applyPreferences({}, 200);
+        editor.grab();
+        // Click near the right edge of the enlarged checkbox.
+        QTest::mouseClick(editor.viewport(), Qt::LeftButton, {}, QPoint(25, row(1)));
+        QCOMPARE(editor.document()->findBlockByNumber(1).text(), QString("- [ ] task"));
     }
 
     void imagePasteResizeAndAlign() {

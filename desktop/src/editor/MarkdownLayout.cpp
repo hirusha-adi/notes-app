@@ -172,10 +172,11 @@ Formats highlight(MarkdownBlock &style, const QString &line) {
             style.marker =
                 task ? checked ? MarkdownBlock::Done : MarkdownBlock::Task : MarkdownBlock::Dot;
             prefix.setForeground(Qt::transparent);
-            // Collapse the syntax into a fixed-size gutter for our custom marker.
+            // Reserve the same scaled marker width used to paint bullets and checkboxes.
             prefix.setProperty(QTextFormat::FontPixelSize, 1);
             prefix.setFontLetterSpacingType(QFont::AbsoluteSpacing);
-            prefix.setFontLetterSpacing((task ? 20.0 : 16.0) / (start - style.markerStart));
+            const auto markerWidth = style.bodyPixels * (task ? 1.25 : 1.0);
+            prefix.setFontLetterSpacing(markerWidth / (start - style.markerStart));
             if (checked) {
                 QTextCharFormat done;
                 done.setFontStrikeOut(true);

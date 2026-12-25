@@ -75,9 +75,8 @@ void Window::registerCommands() {
     });
     command("Toggle Markdown only", "Ctrl+Shift+M", [this] { toggleMarkdownOnly(); });
     auto *zoomIn = command("Zoom in", "Ctrl++", [this] { setEditorZoom(editorZoom + 10); });
-    // The plus key can arrive as Shift+Equal or Shift+Plus depending on the keyboard layout.
-    zoomIn->setShortcuts({zoomIn->shortcut(), QKeySequence("Ctrl+Shift++"), QKeySequence("Ctrl+="),
-                          QKeySequence("Ctrl+Shift+=")});
+    // On layouts with + above =, registering Ctrl+Shift+= too makes Ctrl++ ambiguous in Qt.
+    zoomIn->setShortcuts({zoomIn->shortcut(), QKeySequence("Ctrl+Shift++"), QKeySequence("Ctrl+=")});
     command("Zoom out", "Ctrl+-", [this] { setEditorZoom(editorZoom - 10); });
     command("Reset zoom", "Ctrl+0", [this] { setEditorZoom(100); });
     command("Insert image", "Ctrl+Shift+I", [this] { insertImage(); });
