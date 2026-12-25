@@ -137,6 +137,105 @@ class EditorTest : public QObject {
         QCOMPARE(editor.toPlainText(), "- text\n");
     }
 
+    void copyAndPasteWholeLine() {
+        Editor source, target;
+        const auto line = "  - [ ] " + QString("wrapped words ").repeated(10);
+        source.resize(240, 320);
+        source.setPlainText("Before\n" + line + "\nAfter");
+        source.show();
+        source.grab();
+        const auto block = source.document()->findBlockByNumber(1);
+        QVERIFY(block.layout()->lineCount() > 1);
+        QTextCursor cursor(block);
+        cursor.setPosition(block.position() + block.layout()->lineAt(1).textStart());
+        source.setTextCursor(cursor);
+        QTest::keyClick(&source, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(qApp->clipboard()->text(), line + '\n');
+        QVERIFY(qApp->clipboard()->mimeData()->hasFormat("application/x-vesper-line"));
+        QCOMPARE(source.textCursor(), cursor);
+        QVERIFY(!source.document()->isModified());
+
+        target.setEditingMode(EditingMode::MarkdownOnly);
+        target.setPlainText("Top\nDestination");
+        const auto pasted = "Top\n" + line + "\nDestination";
+        for (int column : {0, 4}) {
+            cursor = QTextCursor(target.document()->lastBlock());
+            cursor.setPosition(cursor.position() + column);
+            target.setTextCursor(cursor);
+            QTest::keyClick(&target, Qt::Key_V, Qt::ControlModifier);
+            QCOMPARE(target.toPlainText(), pasted);
+            QCOMPARE(target.textCursor().blockNumber(), 2);
+            QCOMPARE(target.textCursor().positionInBlock(), column);
+            target.undo();
+            QCOMPARE(target.toPlainText(), "Top\nDestination");
+        }
+        target.redo();
+        QCOMPARE(target.toPlainText(), pasted);
+    }
+
+    void cutWholeLine_data() {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<int>("position");
+        QTest::addColumn<QString>("copied");
+        QTest::addColumn<QString>("remaining");
+        QTest::newRow("first") << "one\ntwo" << 1 << "one\n" << "two";
+        QTest::newRow("middle") << "a\nbc\nd" << 3 << "bc\n" << "a\nd";
+        QTest::newRow("blank") << "a\n\nb" << 2 << "\n" << "a\nb";
+        QTest::newRow("last") << "a\nbc" << 4 << "bc\n" << "a";
+        QTest::newRow("trailing blank") << "a\n" << 2 << "\n" << "a";
+        QTest::newRow("only") << "one" << 2 << "one\n" << "";
+    }
+
+    void cutWholeLine() {
+        QFETCH(QString, text);
+        QFETCH(int, position);
+        QFETCH(QString, copied);
+        QFETCH(QString, remaining);
+        Editor editor;
+        editor.setEditingMode(EditingMode::Source);
+        editor.setPlainText(text);
+        auto cursor = editor.textCursor();
+        cursor.setPosition(position);
+        const int cutStart = qMin(cursor.block().position(), int(remaining.size()));
+        editor.setTextCursor(cursor);
+        QTest::keyClick(&editor, Qt::Key_X, Qt::ControlModifier);
+        QCOMPARE(qApp->clipboard()->text(), copied);
+        QCOMPARE(editor.toPlainText(), remaining);
+        QCOMPARE(editor.textCursor().position(), cutStart);
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), text);
+        editor.redo();
+        QCOMPARE(editor.toPlainText(), remaining);
+        editor.setPlainText("target");
+        editor.moveCursor(QTextCursor::End);
+        QTest::keyClick(&editor, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), copied + "target");
+    }
+
+    void ordinaryClipboardEdits() {
+        Editor editor;
+        editor.setPlainText("first\nsecond");
+        QTest::keyClick(&editor, Qt::Key_C, Qt::ControlModifier);
+        editor.setTextCursor(editor.document()->find("eco"));
+        QTest::keyClick(&editor, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), "first\nsfirst\nnd");
+
+        // Identical plain text from another app is pasted at the caret.
+        qApp->clipboard()->setText("first\n");
+        editor.setPlainText("ab");
+        editor.moveCursor(QTextCursor::NextCharacter);
+        QTest::keyClick(&editor, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), "afirst\nb");
+        editor.setTextCursor(editor.document()->find("first"));
+        QTest::keyClick(&editor, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(qApp->clipboard()->text(), "first");
+        QTest::keyClick(&editor, Qt::Key_X, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), "a\nb");
+        QCOMPARE(qApp->clipboard()->text(), "first");
+        QTest::keyClick(&editor, Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), "afirst\nb");
+    }
+
     void formattingPreservesSource() {
         Editor editor;
         editor.resize(800, 500);
