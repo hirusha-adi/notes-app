@@ -446,6 +446,60 @@ class WorkspaceTest : public QObject {
     }
 #endif
 
+    void editorZoomShortcuts() {
+        QTemporaryDir vault;
+        const auto one = vault.filePath("One.md"), two = vault.filePath("Two.md");
+        writeFile(one, "First note");
+        writeFile(two, "Second note");
+        const auto settings = vault.filePath("config.json");
+        const QByteArray original =
+            R"({"vesper":{"editor/fontSize":20,"editor/monoSize":14,"backup/enabled":false}})";
+        writeFile(settings, original);
+        Window w(one);
+        QVERIFY(showForShortcuts(w));
+        auto *tree = w.explorer()->findChild<QTreeWidget *>("files");
+        QVERIFY(tree && w.active());
+        const auto sidebarFont = tree->font();
+        auto *first = w.active()->editor();
+        first->selectAll();
+        QTest::keyClick(first, Qt::Key_Plus, Qt::ControlModifier);
+        QCOMPARE(first->font().pixelSize(), 22);
+        QCOMPARE(first->textCursor().selectedText(), "First note");
+        QVERIFY(!w.active()->dirty());
+
+        w.openNote(two);
+        auto *pane = w.active();
+        auto *edit = pane->editor();
+        QVERIFY(edit != first);
+        QCOMPARE(edit->font().pixelSize(), 22);
+        QTest::keyClick(edit, Qt::Key_Equal, Qt::ControlModifier);
+        QCOMPARE(first->font().pixelSize(), 24);
+        pane->setMode(NotePane::Source);
+        QTest::keyClick(edit, Qt::Key_Equal, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(edit->font().pixelSize(), 26);
+        pane->setMode(NotePane::Read);
+        auto *reader = pane->findChild<Reader *>();
+        QVERIFY(reader && reader->isVisible());
+        QCOMPARE(reader->font().pixelSize(), 26);
+        QTest::keyClick(reader, Qt::Key_Minus, Qt::ControlModifier);
+        QCOMPARE(reader->font().pixelSize(), 24);
+
+        pane->setMode(NotePane::MarkdownOnly);
+        QCOMPARE(edit->font().pixelSize(), 17);
+        QTest::keyClick(edit, Qt::Key_Minus, Qt::ControlModifier | Qt::KeypadModifier);
+        QCOMPARE(edit->font().pixelSize(), 15);
+        QTest::keyClick(edit, Qt::Key_Plus, Qt::ControlModifier | Qt::KeypadModifier);
+        QCOMPARE(edit->font().pixelSize(), 17);
+        QCOMPARE(tree->font(), sidebarFont);
+        QCOMPARE(contents(settings), original);
+        QTest::keyClick(edit, Qt::Key_0, Qt::ControlModifier);
+        QCOMPARE(edit->font().pixelSize(), 14);
+        QCOMPARE(first->font().pixelSize(), 20);
+        QCOMPARE(pane->markdown(), "Second note");
+        QVERIFY(!pane->dirty());
+        QVERIFY(w.close());
+    }
+
     void markdownOnlyMode() {
         QTemporaryDir vault;
         const auto path = vault.filePath("Raw.md");
