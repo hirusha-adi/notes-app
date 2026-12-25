@@ -10,11 +10,14 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QScrollBar>
@@ -27,6 +30,7 @@
 #include <QToolButton>
 #include <QWheelEvent>
 #include <QtConcurrentRun>
+#include <memory>
 
 namespace {
 void writeFile(const QString &file, const QByteArray &data) {
@@ -214,6 +218,105 @@ class WorkspaceTest : public QObject {
         QTest::mouseClick(create, Qt::LeftButton);
         const QFileInfo created(QDir(root.filePath(expected)), folder ? "Here" : "Here.md");
         QVERIFY2(folder ? created.isDir() : created.isFile(), qPrintable(created.absoluteFilePath()));
+        QVERIFY(w.close());
+    }
+
+    void sidebarMoves() {
+        QTemporaryDir vault;
+        QDir root(vault.path());
+        QVERIFY(root.mkpath("Drafts/Plans"));
+        QVERIFY(root.mkdir("Archive"));
+        const auto note = root.filePath("Ideas.md");
+        writeFile(note, "Draft");
+        writeFile(root.filePath("Archive/Index.md"), "Index");
+        Window w(note);
+        QVERIFY(showForShortcuts(w));
+        auto *files = w.explorer();
+        auto *tree = files->findChild<QTreeWidget *>("files");
+        QVERIFY(tree && tree->dragEnabled() && tree->viewport()->acceptDrops());
+        QTRY_COMPARE(files->notes().size(), 2);
+        files->setBookmark(note, true);
+
+        // Use the tree's real drag payload without depending on a platform drag loop.
+        auto drop = [&](const QString &source, const QString &target, bool accepted = true) {
+            tree->expandAll();
+            auto *viewport = tree->viewport();
+            QPoint pos(15, viewport->height() - 4);
+            if (target == "/") {
+                viewport = files->findChild<QFrame *>("filesHeading");
+                QVERIFY(viewport);
+                pos = viewport->rect().center();
+            } else if (target.isEmpty()) {
+                QVERIFY(!tree->indexAt(pos).isValid());
+            } else {
+                files->reveal(root.filePath(target));
+                pos = tree->visualRect(tree->currentIndex()).center();
+                QCOMPARE(tree->indexAt(pos).data(Qt::UserRole).toString(), target);
+            }
+            files->reveal(root.filePath(source));
+            QCOMPARE(tree->currentIndex().data(Qt::UserRole).toString(), source);
+            std::unique_ptr<QMimeData> data(tree->model()->mimeData({tree->currentIndex()}));
+            QVERIFY(data);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+            const QPointF dragPosition(pos);
+#else
+            const QPoint dragPosition(pos);
+#endif
+            QDragEnterEvent enter(dragPosition, Qt::MoveAction, data.get(), Qt::LeftButton, {});
+            QApplication::sendEvent(viewport, &enter);
+            QDragMoveEvent move(dragPosition, Qt::MoveAction, data.get(), Qt::LeftButton, {});
+            QApplication::sendEvent(viewport, &move);
+            QCOMPARE(move.isAccepted(), accepted);
+            QDropEvent end(pos, Qt::MoveAction, data.get(), Qt::LeftButton, {});
+            QApplication::sendEvent(viewport, &end);
+            QCOMPARE(end.isAccepted(), accepted);
+        };
+
+        drop("Drafts", "Drafts", false);
+        drop("Drafts", "Drafts/Plans", false);
+        drop("Ideas.md", {}, false);
+        QVERIFY(root.exists("Drafts/Plans"));
+        w.active()->editor()->moveCursor(QTextCursor::End);
+        w.active()->editor()->insertPlainText(" edits");
+        drop("Ideas.md", "Drafts");
+        QTRY_VERIFY(files->notes().contains("Drafts/Ideas.md"));
+        QCOMPARE(contents(root.filePath("Drafts/Ideas.md")), "Draft edits");
+        QVERIFY(!QFileInfo::exists(note));
+
+        // Dropping on a note targets its containing folder.
+        drop("Drafts", "Archive/Index.md");
+        QTRY_VERIFY(files->notes().contains("Archive/Drafts/Ideas.md"));
+        const auto nested = root.filePath("Archive/Drafts/Ideas.md");
+        QCOMPARE(tree->currentIndex().data(Qt::UserRole).toString(), "Archive/Drafts");
+        QVERIFY(tree->isExpanded(tree->currentIndex()));
+        QVERIFY(root.exists("Archive/Drafts/Plans"));
+        QVERIFY(!root.exists("Drafts"));
+        QCOMPARE(w.active()->path(), nested);
+        QVERIFY(files->bookmarked(nested));
+        QVERIFY(!files->bookmarked(note));
+
+        drop("Archive/Drafts/Ideas.md", {});
+        QTRY_VERIFY(files->notes().contains("Ideas.md"));
+        QVERIFY(!QFileInfo::exists(nested));
+        QCOMPARE(contents(note), "Draft edits");
+        QCOMPARE(w.active()->path(), note);
+        QVERIFY(files->bookmarked(note));
+
+        drop("Archive/Drafts", "/");
+        QTRY_VERIFY(root.exists("Drafts/Plans"));
+        QVERIFY(!root.exists("Archive/Drafts"));
+
+        // A file created after the last scan must not be overwritten.
+        const auto existing = root.filePath("Archive/Ideas.md");
+        writeFile(existing, "Keep");
+        QTimer::singleShot(30, &w, [] {
+            auto *warning = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            QVERIFY(warning);
+            warning->accept();
+        });
+        drop("Ideas.md", "Archive");
+        QCOMPARE(contents(existing), "Keep");
+        QCOMPARE(contents(note), "Draft edits");
         QVERIFY(w.close());
     }
 

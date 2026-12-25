@@ -140,6 +140,7 @@ void Window::layoutWindow() {
     connect(files, &Explorer::helpRequested, this, &Window::help);
     connect(files, &Explorer::createRequested, this, &Window::create);
     connect(files, &Explorer::renameRequested, this, &Window::renameEntry);
+    connect(files, &Explorer::moveRequested, this, &Window::moveEntry);
     connect(files, &Explorer::terminalRequested, this, [this](const QString &directory) {
         const auto error = Terminal::open(directory);
         if (!error.isEmpty())

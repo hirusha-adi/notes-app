@@ -1,4 +1,5 @@
 #include "Explorer.h"
+#include "FileTree.h"
 #include "Theme.h"
 #include "app/Diagnostics.h"
 #include <QBoxLayout>
@@ -8,7 +9,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
-#include <QMouseEvent>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStackedWidget>
@@ -82,15 +82,6 @@ class SidebarButton final : public QToolButton {
   private:
     QString hint;
     bool workspace;
-};
-
-class FileTree final : public QTreeWidget {
-  protected:
-    void mousePressEvent(QMouseEvent *event) override {
-        if (event->button() == Qt::LeftButton && !itemAt(event->position().toPoint()))
-            clearSelection();
-        QTreeWidget::mousePressEvent(event);
-    }
 };
 
 QHBoxLayout *row(QBoxLayout *parent) {
@@ -170,7 +161,13 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     auto *list = new QVBoxLayout(files);
     list->setContentsMargins(8, 7, 8, 4);
     list->setSpacing(4);
-    auto *tools = row(list);
+    auto *filesHeading = new QFrame;
+    filesHeading->setObjectName("filesHeading");
+    filesHeading->setToolTip("Drop here to move to the workspace root");
+    list->addWidget(filesHeading);
+    auto *tools = new QHBoxLayout(filesHeading);
+    tools->setContentsMargins(0, 0, 0, 0);
+    tools->setSpacing(2);
     tools->addSpacing(11);
     auto *heading = new QLabel("FILES");
     heading->setObjectName("category");
@@ -190,7 +187,13 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
         renderTree();
     });
     tool("chevrons-down-up", "Collapse all folders", [this] { tree->collapseAll(); });
-    tree = new FileTree;
+    auto *fileTree = new FileTree(filesHeading, heading);
+    connect(fileTree, &FileTree::moveRequested, this,
+            [this](const QString &path, const QString &target) {
+                const QDir workspace(folder);
+                emit moveRequested(workspace.filePath(path), workspace.filePath(target));
+            });
+    tree = fileTree;
     tree->setObjectName("files");
     tree->setIconSize({16, 16});
     tree->setHeaderHidden(true);
@@ -403,6 +406,7 @@ void Explorer::setRoot(const QString &path) {
     selectedPath.clear();
     index = {};
     items.clear();
+    movedFolders.clear();
     tree->clear();
     query->clear();
     search();
@@ -429,6 +433,7 @@ void Explorer::renderTree() {
     // Rebuilding the tree temporarily clears Qt's selection.
     const QSignalBlocker blocker(tree);
     QSet<QString> expanded;
+    expanded.swap(movedFolders);
     for (auto it = items.cbegin(); it != items.cend(); ++it)
         if (it.value()->isExpanded())
             expanded.insert(it.key());
@@ -528,9 +533,16 @@ void Explorer::setBookmark(const QString &path, bool pin) {
 }
 void Explorer::relocate(const QString &from, const QString &to) {
     const auto old = Vault::relative(folder, from);
+    const auto target = to.isEmpty() ? QString() : Vault::relative(folder, to);
+    if (!target.isEmpty() && index.folders.contains(old)) {
+        // Carry expanded descendants across the asynchronous rescan, including nested folders.
+        for (auto it = items.cbegin(); it != items.cend(); ++it)
+            if (it.value()->isExpanded() && (it.key() == old || it.key().startsWith(old + "/")))
+                movedFolders.insert(target + it.key().mid(old.size()));
+    }
     for (auto &name : bookmarks)
         if (name == old || name.startsWith(old + "/"))
-            name = to.isEmpty() ? QString() : Vault::relative(folder, to) + name.mid(old.size());
+            name = target.isEmpty() ? QString() : target + name.mid(old.size());
     bookmarks.removeAll({});
     renderBookmarks();
     refresh();

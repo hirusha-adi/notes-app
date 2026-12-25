@@ -67,6 +67,7 @@ class Window final : public QMainWindow {
     void switchWorkspace();
     void create(const QString &selection, bool folder);
     void renameEntry(const QString &path);
+    void moveEntry(const QString &path, const QString &target);
     void trash(const QString &path);
     void daily();
     void insertImage();

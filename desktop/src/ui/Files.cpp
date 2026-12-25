@@ -1,4 +1,5 @@
 #include "Explorer.h"
+#include "SearchPanel.h"
 #include "Window.h"
 #include "editor/Editor.h"
 #include "history/LocalHistory.h"
@@ -98,15 +99,34 @@ void Window::renameEntry(const QString &path) {
     }
     if (!dir && !Vault::isMarkdown(name))
         name += '.' + info.suffix();
-    const auto target = info.absoluteDir().filePath(name);
-    if (path == target || !flushAll())
+    moveEntry(path, info.absoluteDir().filePath(name));
+}
+
+void Window::moveEntry(const QString &path, const QString &target) {
+    if (path == target || timeline.recovering() || search->changingFiles())
         return;
-    if (QFileInfo::exists(target) || !QDir().rename(path, target)) {
-        notify("Rename failed. Check the name and write permission.");
+    const QFileInfo source(path), destination(target);
+    const auto parent = destination.absolutePath();
+    // A directory in the last scan may have since been replaced by a link.
+    if (root.isEmpty() || path == root || !belongsTo(path, root) || !belongsTo(parent, root) ||
+        belongsTo(target, path) || source.canonicalFilePath() != path ||
+        QFileInfo(parent).canonicalFilePath() != parent || Vault::isBackupPath(root, path) ||
+        Vault::isBackupPath(root, target)) {
+        notify("Choose a valid destination in this workspace.");
+        return;
+    }
+    if (destination.exists() || destination.isSymLink()) {
+        notify("An item named “" + destination.fileName() + "” already exists in this folder.");
+        return;
+    }
+    if (!flushAll())
+        return;
+    if (!QDir().rename(path, target)) {
+        notify("Could not move or rename this item. Check the name and write permission.");
         return;
     }
     if (const auto error = LocalHistory::move(root, path, target); !error.isEmpty())
-        notify("Renamed, but local history could not move. " + error);
+        notify("The item moved, but its local history could not move. " + error);
     for (int i = 0; i < tabs->count(); ++i) {
         auto prior = tabs->tabData(i).toString();
         if (!belongsTo(prior, path))
@@ -126,6 +146,8 @@ void Window::renameEntry(const QString &path) {
             entry = target + entry.mid(path.size());
     files->relocate(path, target);
     activate(tabs->currentIndex());
+    if (source.absolutePath() != parent)
+        files->reveal(target);
 }
 
 void Window::trash(const QString &path) {

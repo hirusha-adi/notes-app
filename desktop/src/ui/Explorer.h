@@ -2,6 +2,7 @@
 #include "workspace/Vault.h"
 #include <QFrame>
 #include <QFutureWatcher>
+#include <QSet>
 #include <QTimer>
 #include <QTreeWidget>
 
@@ -34,6 +35,7 @@ class Explorer : public QFrame {
     void openRequested(QString file, qint64 offset = 0, QString term = {});
     void createRequested(QString selection, bool subfolder);
     void renameRequested(QString path);
+    void moveRequested(QString path, QString target);
     void terminalRequested(QString directory);
     void localHistoryRequested(QString path);
     void tagsRequested(QString path);
@@ -75,6 +77,7 @@ class Explorer : public QFrame {
     QToolButton *profile, *bookmarksTab;
     QLabel *noteCount;
     QHash<QString, QTreeWidgetItem *> items;
+    QSet<QString> movedFolders;
     QString scanRoot;
     bool again = false, reverse = false;
     bool showExtensions = true;
