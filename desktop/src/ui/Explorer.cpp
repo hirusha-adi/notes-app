@@ -22,8 +22,8 @@ namespace {
 class SidebarButton final : public QToolButton {
   public:
     SidebarButton(const QString &label, const QString &glyph, const QString &shortcut = {},
-                  bool primary = false, bool workspace = false, QString compact = {})
-        : hint(shortcut), compact(std::move(compact)), workspace(workspace) {
+                  bool primary = false, bool workspace = false)
+        : hint(shortcut), workspace(workspace) {
         setAccessibleName(label);
         setText(label);
         setObjectName(workspace ? "workspace" : primary ? "newNote" : "sidebarAction");
@@ -46,7 +46,7 @@ class SidebarButton final : public QToolButton {
         painter.drawComplexControl(QStyle::CC_ToolButton, option);
         const int iconSize = this->iconSize().width();
         const bool tight = width() < 140 && !workspace;
-        const auto label = tight && !compact.isEmpty() ? compact : text();
+        const auto label = text();
         const bool iconOnly = tight && width() < 16 + iconSize + fontMetrics().horizontalAdvance(label);
         const int x = iconOnly ? (width() - iconSize) / 2 : workspace ? 4 : tight ? 5 : 10;
         icon().paint(&painter, QRect(x, (height() - iconSize) / 2, iconSize, iconSize), Qt::AlignCenter,
@@ -67,7 +67,7 @@ class SidebarButton final : public QToolButton {
             hintFont.setPixelSize(11);
             painter.setFont(hintFont);
             const int w = painter.fontMetrics().horizontalAdvance(hint);
-            if (right - left - fontMetrics().horizontalAdvance(text()) > w + 12) {
+            if (right - left - fontMetrics().horizontalAdvance(label) > w + 12) {
                 painter.setOpacity(.70);
                 painter.drawText(QRect(right - w, 0, w, height()), Qt::AlignCenter, hint);
                 right -= w + 12;
@@ -80,7 +80,7 @@ class SidebarButton final : public QToolButton {
     }
 
   private:
-    QString hint, compact;
+    QString hint;
     bool workspace;
 };
 
@@ -156,14 +156,9 @@ Explorer::Explorer(QWidget *parent) : QFrame(parent) {
     query->setMaxLength(512);
     navigation->addWidget(query);
     navigation->addSpacing(2);
-    shortcuts = new QVBoxLayout;
-    navigation->addLayout(shortcuts);
-    auto *today = new SidebarButton("Today's note", "calendar-days", {}, false, false, "Today");
-    shortcuts->addWidget(today);
-    connect(today, &QToolButton::clicked, this, &Explorer::todayRequested);
     bookmarksTab = new SidebarButton("Bookmarks", "bookmark");
     bookmarksTab->setCheckable(true);
-    shortcuts->addWidget(bookmarksTab);
+    navigation->addWidget(bookmarksTab);
     navigation->addSpacing(8);
     auto *line = new QFrame;
     line->setObjectName("rule");
@@ -352,10 +347,8 @@ void Explorer::resizeEvent(QResizeEvent *event) {
     QFrame::resizeEvent(event);
     // Keep the file list usable on smaller desktops and tiled windows.
     const auto direction = height() < 530 ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
-    if (shortcuts->direction() != direction) {
-        shortcuts->setDirection(direction);
+    if (recovery->direction() != direction)
         recovery->setDirection(direction);
-    }
 }
 
 Explorer::~Explorer() {

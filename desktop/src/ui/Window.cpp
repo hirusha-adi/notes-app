@@ -128,7 +128,6 @@ void Window::layoutWindow() {
     setCentralWidget(splitter);
     historyButton = files->findChild<QToolButton *>("historyButton");
     connect(files, &Explorer::newWorkspaceRequested, this, &Window::newWorkspace);
-    connect(files, &Explorer::todayRequested, this, &Window::daily);
     connect(files, &Explorer::historyRequested, this, [this] { showSettings(2); });
     connect(files, &Explorer::gitRequested, this, [this] { showSettings(3); });
     connect(files, &Explorer::appearanceRequested, this, [this] { showSettings(4); });

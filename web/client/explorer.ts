@@ -53,7 +53,7 @@ export class Explorer {
         const nav=box('nav vcol',this.profile,
             box('creation vrow',create,tool('folder-plus','New folder  Ctrl+Shift+N',()=>s.newItem(true))),
             box('quick',icon('search'),this.query,tool('filters','Search and replace',()=>s.search.show(true,false))),
-            button("Today's note",()=>s.daily(),'flat','calendar-days'),this.pins)
+            this.pins)
         const foot=box('foot vcol',
             button('Backups',()=>s.settings('Backups'),'flat','history'),
             button('Git history',()=>s.settings('Git history'),'flat','git'),

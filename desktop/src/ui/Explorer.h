@@ -41,7 +41,6 @@ class Explorer : public QFrame {
     void trashRequested(QString path);
     void workspaceRequested();
     void newWorkspaceRequested();
-    void todayRequested();
     void historyRequested();
     void gitRequested();
     void appearanceRequested();
@@ -69,7 +68,7 @@ class Explorer : public QFrame {
     QTimer delay;
     QTreeWidget *tree;
     QStackedWidget *stack;
-    QBoxLayout *shortcuts, *recovery;
+    QBoxLayout *recovery;
     QLineEdit *query;
     QLabel *progress;
     QListWidget *results, *pins;
