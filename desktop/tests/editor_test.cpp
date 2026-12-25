@@ -272,6 +272,42 @@ class EditorTest : public QObject {
         QVERIFY(!editor.document()->isUndoAvailable());
     }
 
+    void wrappedQuotePadding() {
+        Editor editor;
+        editor.resize(330, 540);
+        const auto words = QString("Water crossed the path. ").repeated(6);
+        const auto text = words + "\n> " + words;
+        editor.setPlainText(text);
+        editor.show();
+        auto *viewport = editor.viewport();
+        const auto plain = editor.document()->firstBlock();
+        const auto quote = plain.next();
+        for (auto mode :
+             {EditingMode::Live, EditingMode::Source, EditingMode::MarkdownOnly, EditingMode::Live}) {
+            editor.setEditingMode(mode);
+            const auto pixels = viewport->grab().toImage().scaled(viewport->size());
+            QVERIFY(plain.layout()->lineCount() > 1);
+            QCOMPARE(plain.layout()->lineAt(1).x(), 0);
+            QVERIFY(quote.layout()->lineCount() > 1);
+            const bool preview = mode == EditingMode::Live;
+            for (int i = 0; i < quote.layout()->lineCount(); ++i) {
+                const auto line = quote.layout()->lineAt(i);
+                const int start = !i && preview ? 2 : line.textStart();
+                // The preview reserves a 3px bar and a 12px gap on every visual line.
+                QVERIFY(qAbs(line.cursorToX(start) - (preview ? 15 : 0)) <= 1);
+                QVERIFY(line.naturalTextRect().right() <= viewport->width() + 1);
+                QTextCursor cursor(quote);
+                cursor.setPosition(quote.position() + start + 1);
+                const auto point = editor.cursorRect(cursor).center();
+                QCOMPARE(editor.cursorForPosition(point).position(), cursor.position());
+                if (preview)
+                    QCOMPARE(pixels.pixelColor(1, point.y()), Ui::colors().accent);
+            }
+        }
+        QCOMPARE(editor.toPlainText(), text);
+        QVERIFY(!editor.document()->isModified());
+    }
+
     void markdownOnlyIsLiteralAndEditable() {
         Editor editor;
         editor.resize(850, 570);
