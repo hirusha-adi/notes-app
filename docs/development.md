@@ -67,7 +67,13 @@ These are medians from five Release runs on an AMD Ryzen 7 5700X with Arch Linux
 
 ## Run the web app locally
 
-Use Linux with Node.js 24+, npm, Git, CMake 3.22+, a C++20 compiler and Qt 6.5+ Core and Gui development libraries. On Debian 13 install `git cmake make g++ qt6-base-dev qt6-image-formats-plugins libseccomp-dev` and a suitable Node.js distribution. Create the root `.env` from the example, set the login and point `NOTES_DATA_DIR` at a dedicated, writable absolute directory. For local HTTP, keep the default loopback bind, leave `NOTES_PUBLIC_ORIGIN` and `NOTES_TRUSTED_PROXIES` blank, and set `NOTES_COOKIE_SECURE=false`. Only loopback development can leave `NOTES_DISCORD_WEBHOOK_URL` empty for password-only sign-in. Use separate development credentials. From the repository root run
+Use Linux with Node.js 24+, npm, Git, CMake 3.22+, a C++20 compiler, Qt 6.5+ Core and Gui development libraries, and libseccomp development headers. On Debian 13 install `git cmake make g++ qt6-base-dev qt6-image-formats-plugins libseccomp-dev` and a suitable Node.js distribution.
+
+1. Copy `.env.example` to `.env` in the repository root. Set `NOTES_USERNAME` and `NOTES_PASSWORD` to separate development credentials.
+2. Point `NOTES_DATA_DIR` at a dedicated, writable directory using its absolute path. Each workspace goes in a subdirectory.
+3. For local HTTP, keep the default loopback address, leave `NOTES_PUBLIC_ORIGIN` and `NOTES_TRUSTED_PROXIES` blank, and set `NOTES_COOKIE_SECURE=false`. Only loopback development allows a blank `NOTES_DISCORD_WEBHOOK_URL` for password-only sign-in. For Docker or public access, use the [server setup guide](web.md).
+
+Build and start the app from the repository root.
 
 ```sh
 cd web

@@ -16,11 +16,11 @@ gh auth status --hostname github.com
 gh repo clone OWNER/REPO /srv/hirusha-notes-data/Personal
 ```
 
-Each **immediate, non-hidden subdirectory** is a separate workspace. Mount the parent directory, keep the app checkout elsewhere and put only trusted workspaces here. Existing standalone clones keep their history and origin. Vesper initializes plain folders as Git repositories and leaves their files unstaged and uncommitted. An empty data directory gets a starter workspace. Use **New workspace** in the browser to add another. If a workspace already exists, skip the clone command.
+Each **immediate, non-hidden subdirectory** is a separate workspace. Vesper skips the reserved `_images` and `_backups` folders. Mount the parent directory, keep the app checkout elsewhere and put only trusted workspaces here. Existing standalone clones keep their history and origin. Vesper initializes plain folders as Git repositories and leaves their files unstaged and uncommitted. An empty data directory gets a starter workspace. Use **New workspace** in the browser to add another. If a workspace already exists, skip the clone command.
 
 ## Configure and start
 
-If upgrading from the old `notes` service, run `docker compose down` in the old checkout before pulling this change. This keeps both services from writing to the same workspaces. Update the proxy upstream to `http://hirusha-notes-app:8080` and run `./deploy.sh --no-build` to reuse the existing image.
+If upgrading from the old `notes` service, run `docker compose down` in the old checkout before starting the new service. This keeps both services from writing to the same workspaces. Update the proxy upstream to `http://hirusha-notes-app:8080`.
 
 Run as `userx` in the application checkout. Use the same Docker daemon as your reverse proxy. Check that the external network `intranet_1` exists on that daemon. If setting up a new host, create the network with `docker network create intranet_1` and attach the proxy to it.
 
@@ -28,20 +28,25 @@ Run as `userx` in the application checkout. Use the same Docker daemon as your r
 docker network inspect intranet_1 --format '{{.Name}}'
 cp -n .env.example .env
 chmod 600 .env
-# Configure HTTPS, login and proxy access as described below before deploying.
-${EDITOR:-vi} .env
-./deploy.sh
 ```
 
-If `vesper-web:local` has already built successfully and only Compose or login settings have changed, use `./deploy.sh --no-build`. Add `--keyring` when needed. Both commands detect rootless Docker. If running Compose directly **on a rootless daemon**, use `NOTES_CONTAINER_USER=0:0 docker compose up -d --no-build --wait`. The script handles that option for you.
+### Configure the login and proxy
 
-## Before exposing the web app
-
-**Upgrading an existing install** — build a new image with `./deploy.sh` after updating the login file. Docker and non-loopback servers now require a Discord webhook, an exact HTTPS origin, Secure cookies and a password of at least 15 characters excluding outer whitespace. Keep one instance per data volume. The web login grants full access to every workspace in the volume, including Git operations and backup deletion.
+Edit `.env` before deploying. Docker and non-loopback servers require a Discord webhook, an exact HTTPS origin, Secure cookies and a password of at least 15 characters excluding outer whitespace. Keep one instance per data volume. The web login grants full access to every workspace in the volume, including Git operations and backup deletion.
 
 1. Set `NOTES_USERNAME`, a unique random `NOTES_PASSWORD` from a password manager, `NOTES_PUBLIC_ORIGIN=https://notes.example.org` using your real hostname and port, and `NOTES_COOKIE_SECURE=true`. Use single quotes around literal values containing `$` or `#`. Keep the origin free of paths, query strings and credentials. Use a dedicated hostname.
 2. Create a **private Discord text channel**. Restrict visibility to yourself and check permissions for administrators and bots. In **Server Settings → Integrations → Webhooks**, create a [Discord webhook](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks) for that channel. Copy the full URL and paste it into `NOTES_DISCORD_WEBHOOK_URL` in `.env`. Use the standard `https://discord.com/api/webhooks/…` URL with no query string.
-3. Limit the proxy and Git credentials as described below. Rebuild with `./deploy.sh` and test sign-in and sign-out over HTTPS before allowing public traffic.
+3. Set `NOTES_DATA_DIR` to the parent directory you prepared. Configure the [HTTPS proxy](#https-reverse-proxy) and [GitHub credentials](#github-credentials), including `NOTES_GH_DIR`. Both host directories must exist before Compose starts.
+
+### Start the service
+
+```sh
+./deploy.sh
+```
+
+Add `--keyring` if your GitHub CLI uses the operating system credential store. Test sign-in and sign-out over HTTPS before allowing public traffic.
+
+If `vesper-web:local` has already built successfully and only Compose or login settings have changed, use `./deploy.sh --no-build`. Both commands detect rootless Docker. If running Compose directly **on a rootless daemon**, use `NOTES_CONTAINER_USER=0:0 docker compose up -d --no-build --wait`. The script handles that option for you.
 
 ## Discord sign-in
 
