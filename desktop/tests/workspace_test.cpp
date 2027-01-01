@@ -514,7 +514,7 @@ class WorkspaceTest : public QObject {
         const auto one = vault.filePath("One.md"), two = vault.filePath("Two.md");
         const auto text = QByteArray("A long line of prose. ").repeated(50) + "End.";
         writeFile(one, text);
-        writeFile(two, text);
+        writeFile(two, (text + "\n").repeated(80));
         {
             Window w(one);
             QVERIFY(showForShortcuts(w));
@@ -559,9 +559,14 @@ class WorkspaceTest : public QObject {
         QVERIFY(button && !button->isChecked());
         QVERIFY(restored.active());
         QCOMPARE(restored.active()->mode(), NotePane::Source);
-        QTRY_VERIFY(restored.active()->editor()->horizontalScrollBar()->isVisible());
+        auto *edit = restored.active()->editor();
+        QTRY_VERIFY(edit->horizontalScrollBar()->isVisible());
+        edit->verticalScrollBar()->setValue(20);
+        const auto first = edit->cursorForPosition({0, 0}).blockNumber();
+        QVERIFY(first > 0);
         button->click();
-        QTRY_VERIFY(!restored.active()->editor()->horizontalScrollBar()->isVisible());
+        QTRY_VERIFY(!edit->horizontalScrollBar()->isVisible());
+        QCOMPARE(edit->cursorForPosition({0, 0}).blockNumber(), first);
         QCOMPARE(contents(one), text);
         QVERIFY(!QFileInfo::exists(vault.filePath("config.json")));
     }

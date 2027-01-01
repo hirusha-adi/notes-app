@@ -428,9 +428,27 @@ void NotePane::setMode(Mode mode) {
 }
 
 void NotePane::setWordWrap(bool enabled) {
-    edit->setLineWrapMode(enabled ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    const auto mode = enabled ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap;
+    if (edit->lineWrapMode() == mode)
+        return;
+
+    // Qt scrolls to the caret on reflow, even if the user has scrolled away.
+    const auto first = edit->cursorForPosition({0, 0}).block();
+    const bool caretVisible = edit->viewport()->rect().intersects(edit->cursorRect());
+    edit->setLineWrapMode(mode);
     edit->setHorizontalScrollBarPolicy(enabled ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
+    if (caretVisible)
+        edit->ensureCursorVisible();
+    else {
+        edit->verticalScrollBar()->setValue(first.firstLineNumber());
+        edit->horizontalScrollBar()->setValue(0);
+    }
+
+    const auto anchor = read->cursorForPosition({0, 0});
+    const int top = read->cursorRect(anchor).top();
     read->setLineWrapMode(enabled ? QTextEdit::WidgetWidth : QTextEdit::NoWrap);
+    auto *scroll = read->verticalScrollBar();
+    scroll->setValue(scroll->value() + read->cursorRect(anchor).top() - top);
 }
 
 void NotePane::focusText() { pages->currentWidget()->setFocus(); }
