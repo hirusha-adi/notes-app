@@ -27,6 +27,7 @@
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextBlock>
 #include <QToolButton>
 #include <QWheelEvent>
 #include <QtConcurrentRun>
@@ -506,6 +507,63 @@ class WorkspaceTest : public QObject {
         QCOMPARE(pane->markdown(), "Second note");
         QVERIFY(!pane->dirty());
         QVERIFY(w.close());
+    }
+
+    void wordWrapToggle() {
+        QTemporaryDir vault;
+        const auto one = vault.filePath("One.md"), two = vault.filePath("Two.md");
+        const auto text = QByteArray("A long line of prose. ").repeated(50) + "End.";
+        writeFile(one, text);
+        writeFile(two, text);
+        {
+            Window w(one);
+            QVERIFY(showForShortcuts(w));
+            auto *button = w.findChild<QToolButton *>("wordWrap");
+            QVERIFY(button && button->isVisible() && button->isChecked());
+            QCOMPARE(button->text(), "Word Wrap");
+            auto *pane = w.active();
+            auto *edit = pane->editor();
+            QTRY_VERIFY(edit->document()->firstBlock().layout()->lineCount() > 1);
+            edit->selectAll();
+            QTest::mouseClick(button, Qt::LeftButton);
+            QVERIFY(!button->isChecked());
+            QCOMPARE(pane->mode(), NotePane::Live);
+            QTRY_VERIFY(edit->horizontalScrollBar()->isVisible());
+            QTRY_COMPARE(edit->document()->firstBlock().layout()->lineCount(), 1);
+            QCOMPARE(edit->textCursor().selectedText().toUtf8(), text);
+
+            pane->setMode(NotePane::Read);
+            auto *reader = pane->findChild<Reader *>();
+            QVERIFY(reader);
+            QTRY_VERIFY(reader->horizontalScrollBar()->isVisible());
+            button->click();
+            QCOMPARE(pane->mode(), NotePane::Read);
+            QTRY_VERIFY(reader->document()->firstBlock().layout()->lineCount() > 1);
+            QTRY_VERIFY(!reader->horizontalScrollBar()->isVisible());
+            pane->setMode(NotePane::MarkdownOnly);
+            QTRY_VERIFY(edit->document()->firstBlock().layout()->lineCount() > 1);
+            button->click();
+            QTRY_VERIFY(edit->horizontalScrollBar()->isVisible());
+            QCOMPARE(pane->markdown().toUtf8(), text);
+            QVERIFY(!pane->dirty());
+
+            w.openNote(two);
+            QVERIFY(w.active() && w.active() != pane);
+            QTRY_VERIFY(w.active()->editor()->horizontalScrollBar()->isVisible());
+            w.active()->setMode(NotePane::Source);
+            QVERIFY(w.close());
+        }
+        Window restored(vault.path());
+        QVERIFY(showForShortcuts(restored));
+        auto *button = restored.findChild<QToolButton *>("wordWrap");
+        QVERIFY(button && !button->isChecked());
+        QVERIFY(restored.active());
+        QCOMPARE(restored.active()->mode(), NotePane::Source);
+        QTRY_VERIFY(restored.active()->editor()->horizontalScrollBar()->isVisible());
+        button->click();
+        QTRY_VERIFY(!restored.active()->editor()->horizontalScrollBar()->isVisible());
+        QCOMPARE(contents(one), text);
+        QVERIFY(!QFileInfo::exists(vault.filePath("config.json")));
     }
 
     void markdownOnlyMode() {
