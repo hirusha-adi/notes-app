@@ -105,6 +105,42 @@ test('fresh clone pulls, edits, commits and pushes back to the desktop branch', 
   await expect(button(page, 'Pull from origin')).toHaveAttribute('title', /Last push/)
 })
 
+test('Word Wrap toggles long lines across views and tabs without changing the note', async ({page, workspace}) => {
+  const path = join(workspace.web, 'Docs/Example.md')
+  const text = 'A long line of ordinary words. '.repeat(28).trim()
+  await writeFile(path, text)
+  await page.locator('[data-path="Docs"]').click()
+  await page.locator('[data-path="Docs/Example.md"]').click()
+  await expect(editor(page)).toHaveText(text)
+  const wrap = button(page, 'Word Wrap')
+  const overflow = () => page.locator('.cm-scroller:visible, .ve-reader:visible')
+    .evaluate(el => el.scrollWidth > el.clientWidth)
+  await expect(wrap).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(overflow).toBe(false)
+  await wrap.click()
+  await expect(wrap).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(overflow).toBe(true)
+  await page.locator('[data-path="Welcome.md"]').click()
+  await expect(editor(page)).toHaveCSS('white-space', 'pre')
+  await page.locator('[data-path="Docs/Example.md"]').click()
+  await expect(editor(page)).toHaveText(text)
+  for (const mode of ['Source mode', 'Markdown only', 'Reading view']) {
+    await button(page, mode).click()
+    await expect.poll(overflow).toBe(true)
+  }
+  await page.reload()
+  await expect(wrap).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(overflow).toBe(true)
+  await page.setViewportSize({width: 320, height: 680})
+  await expect(button(page, 'More options')).toBeInViewport({ratio: 1})
+  await wrap.click()
+  await expect.poll(overflow).toBe(false)
+  await button(page, 'Live Preview').click()
+  await expect(editor(page)).toHaveText(text)
+  await expect.poll(overflow).toBe(false)
+  expect(await read(path)).toBe(text)
+})
+
 test('toolbar Push saves pending edits, commits once and syncs with another checkout', async ({page, workspace}) => {
   const {home, web, remote} = workspace
   const start = git(web, 'rev-parse', 'HEAD')
