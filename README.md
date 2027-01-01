@@ -4,21 +4,51 @@ Vesper stores your notes as plain Markdown files. Work offline on Linux or Windo
 
 ## Desktop quick start
 
-Install the [build dependencies](docs/desktop.md#build-dependencies), then run these commands from the repository root.
+Install the [build dependencies](docs/desktop.md#build-dependencies), then choose a command to run from the repository root.
 
-| Action | Linux | Windows |
-| --- | --- | --- |
-| Build and install for your user | `./notes install` | `.\notes.cmd install` |
-| Build only | `./notes build` | `.\notes.cmd build` |
-| Build and run without installing | `./desktop/run.sh` | `.\desktop\run.cmd` |
-| Show launcher help | `./notes help` | `.\notes.cmd help` |
+**Linux**
+
+```sh
+# Build and install for your user
+./notes install
+
+# Build only
+./notes build
+
+# Build and run without installing
+./desktop/run.sh
+
+# Show launcher help
+./notes help
+```
+
+**Windows (PowerShell)**
+
+```sh
+# Build and install for your user
+.\notes.cmd install
+
+# Build only
+.\notes.cmd build
+
+# Build and run without installing
+.\desktop\run.cmd
+
+# Show launcher help
+.\notes.cmd help
+```
 
 After installation, open a new terminal and launch Vesper with `notes-app`. Run `notes install` again after updating the checkout.
 
 ```sh
-notes-app                         # Reopen the last workspace
-notes-app "path/to/Notes"         # Open a folder or Git clone
-notes-app "path/to/Notes/Plan.md" # Open a single note
+# Reopen the last workspace
+notes-app
+
+# Open a folder or Git clone
+notes-app "path/to/Notes"
+
+# Open a single note
+notes-app "path/to/Notes/Plan.md"
 ```
 
 ## Web server

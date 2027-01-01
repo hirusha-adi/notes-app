@@ -25,7 +25,7 @@ Both commands work from any directory after installation. For a build before the
 - **Linux** installs the commands in `~/.local/bin`, the app in `~/.local/lib/vesper` and a Vesper desktop entry under `$XDG_DATA_HOME` (normally `~/.local/share`). If the bin directory is missing from PATH, the installer sets it up for future shells. To use it immediately in Bash or Zsh, run `export PATH="$HOME/.local/bin:$PATH"`.
 - **Windows** installs the app and its Qt runtime under `%LOCALAPPDATA%\Programs\Vesper`, registers its `bin` directory on your user PATH and adds a Start menu shortcut. Close Vesper before updating on Windows.
 
-To update a clean checkout, run `git pull --ff-only` in the repository, then `notes install`. The scripts use the source on disk and leave your notes and settings in place. There are no numbered releases.
+To update a clean checkout of `main`, run `git pull --ff-only` in the repository, then `notes install`. The scripts use the source on disk and leave your notes and settings in place. To build a specific version, download its source from [GitHub Releases](https://github.com/hirusha-adi/notes-app/releases) and run the install command from the extracted folder.
 
 ### Diagnostics
 
