@@ -2,6 +2,7 @@
 # Exercise the real Linux commands without touching the caller's installation.
 set -euo pipefail
 root=$(dirname -- "$(dirname -- "$(realpath -- "$0")")")
+checkout=$(dirname -- "$root")
 sandbox=$(mktemp -d)
 trap 'rm -r -- "$sandbox"' EXIT
 export HOME="$sandbox/Home with spaces" XDG_DATA_HOME="$sandbox/user data"
@@ -9,9 +10,11 @@ export SHELL=/bin/bash QT_QPA_PLATFORM=offscreen XDG_CONFIG_HOME="$sandbox/confi
 mkdir -p "$HOME"
 cd "$sandbox"
 
-"$root/notes" build
+"$checkout/notes" build
 test ! -e "$HOME/.local/bin/notes-app"
-"$root/notes" install
+"$checkout/notes" install
+cmp "$checkout/README.md" "$XDG_DATA_HOME/vesper/README.md"
+diff -r "$checkout/docs" "$XDG_DATA_HOME/vesper/docs"
 # Simulate a fresh terminal and make sure the installed commands work outside
 # the checkout, with or without an existing user PATH entry.
 source "$HOME/.bashrc"

@@ -31,10 +31,14 @@ trap - EXIT
 ln -sfnT -- "$root/notes" "$bin/notes"
 ln -sfnT -- "$app/notes-app" "$bin/notes-app"
 
-for file in vesper/{LICENSE,README.md,docs/preview.png,third-party/{LICENSE,OFL.txt}} \
+for file in vesper/{LICENSE,README.md,third-party/{LICENSE,OFL.txt}} \
             icons/hicolor/scalable/apps/vesper.svg; do
     install -Dm644 "$stage/share/$file" "$data/$file"
 done
+docs="$stage/share/vesper/docs"
+install -Dm644 -t "$data/vesper/docs" "$docs"/*.md
+install -Dm644 -t "$data/vesper/docs/screenshots" "$docs"/screenshots/*.png
+
 # Desktop sessions can have a different PATH from interactive shells. Escape
 # quoted Exec arguments for both the desktop entry and its command line.
 launcher=$(printf %s "$bin/notes-app" | sed 's/\\/\\\\\\\\/g; s/["$\x60]/\\\\&/g; s/%/%%/g')
