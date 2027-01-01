@@ -108,6 +108,7 @@ void Window::activate(int index) {
         opened.insert(path, pane);
         documents->addWidget(pane);
         pane->applyPreferences(config.values(), editorZoom);
+        pane->setWordWrap(wordWrapButton->isChecked());
         connect(pane, &NotePane::linkActivated, this, &Window::followLink);
         connect(pane, &NotePane::errorOccurred, this, &Window::notify);
         connect(pane, &NotePane::modeChanged, this, [this, pane] {
@@ -231,6 +232,7 @@ void Window::setWorkspace(const QString &directory, const QString &initial) {
     prefs.setValue("workspace", root);
     settingsKey =
         "session/" + QString::fromLatin1(root.toUtf8().toBase64(QByteArray::Base64UrlEncoding)) + "/";
+    wordWrapButton->setChecked(prefs.value(settingsKey + "wordWrap", true).toBool());
     const auto prior = config.value("reopenTabs", true).toBool()
                            ? prefs.value(settingsKey + "tabs").toList()
                            : QVariantList{};
@@ -272,6 +274,7 @@ void Window::saveSession() {
     }
     prefs.setValue(settingsKey + "tabs", values);
     prefs.setValue(settingsKey + "current", tabs->tabData(tabs->currentIndex()));
+    prefs.setValue(settingsKey + "wordWrap", wordWrapButton->isChecked());
     prefs.setValue("geometry", saveGeometry());
     const bool searching = !search->isHidden();
     prefs.setValue("splitter", searching ? search->savedLayout() : splitter->saveState());

@@ -36,6 +36,7 @@ class NotePane final : public QWidget {
     Mode mode() const;
     Mode editingMode() const;
     void setMode(Mode mode);
+    void setWordWrap(bool enabled);
     void focusText();
     void navigate(bool forward);
     void goToOffset(qint64 offset, const QString &term);

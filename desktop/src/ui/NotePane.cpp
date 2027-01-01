@@ -427,6 +427,12 @@ void NotePane::setMode(Mode mode) {
     emit modeChanged();
 }
 
+void NotePane::setWordWrap(bool enabled) {
+    edit->setLineWrapMode(enabled ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    edit->setHorizontalScrollBarPolicy(enabled ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
+    read->setLineWrapMode(enabled ? QTextEdit::WidgetWidth : QTextEdit::NoWrap);
+}
+
 void NotePane::focusText() { pages->currentWidget()->setFocus(); }
 
 void NotePane::goToOffset(qint64 offset, const QString &term) {

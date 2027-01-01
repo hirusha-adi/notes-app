@@ -96,7 +96,7 @@ class Window final : public QMainWindow {
     TabStrip *tabStrip;
     QListWidget *toc;
     QToolButton *liveButton, *sourceButton, *readButton, *markdownButton, *back, *forward, *modeButton;
-    QToolButton *saveIndicator;
+    QToolButton *wordWrapButton, *saveIndicator;
     QLabel *breadcrumb, *stats, *state;
     QString root, settingsKey;
     QStringList history, access;

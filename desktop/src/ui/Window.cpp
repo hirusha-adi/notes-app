@@ -24,20 +24,24 @@
 #include <QTextBlock>
 
 namespace {
-// Keep the tabs and both sync actions reachable in a narrow split pane.
-class WorkspaceStrip final : public QFrame {
+// Keep toolbar actions reachable in a narrow split pane.
+class ToolStrip final : public QFrame {
   public:
-    QList<QToolButton *> sync, shortcuts;
+    explicit ToolStrip(int labelWidth) : labelWidth(labelWidth) {}
+    QList<QToolButton *> labeled, shortcuts;
 
   protected:
     void resizeEvent(QResizeEvent *event) override {
         QFrame::resizeEvent(event);
-        for (auto *action : sync)
-            action->setToolButtonStyle(width() < 540 ? Qt::ToolButtonIconOnly
-                                                     : Qt::ToolButtonTextBesideIcon);
+        for (auto *action : labeled)
+            action->setToolButtonStyle(width() < labelWidth ? Qt::ToolButtonIconOnly
+                                                            : Qt::ToolButtonTextBesideIcon);
         for (auto *action : shortcuts)
             action->setVisible(width() >= 430);
     }
+
+  private:
+    int labelWidth;
 };
 
 // Keep the full path in the accessible label even on a narrow split pane.
@@ -164,7 +168,7 @@ QWidget *Window::centerPane() {
     pane->setMinimumWidth(295);
     pane->setObjectName("paper");
     auto *col = makeLayout<QVBoxLayout>(pane);
-    auto *strip = new WorkspaceStrip;
+    auto *strip = new ToolStrip(540);
     strip->setObjectName("strip");
     auto *tabsRow = makeLayout<QHBoxLayout>(strip, 0, 3);
     tabsRow->setContentsMargins(8, 0, 9, 0);
@@ -201,8 +205,8 @@ QWidget *Window::centerPane() {
     pullButton->setText("Pull");
     pushButton->setObjectName("pushNow");
     pushButton->setText("Push");
-    strip->sync = {pullButton, pushButton};
-    for (auto *sync : strip->sync) {
+    strip->labeled = {pullButton, pushButton};
+    for (auto *sync : strip->labeled) {
         sync->setMaximumWidth(QWIDGETSIZE_MAX);
         sync->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         sync->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -231,7 +235,8 @@ QWidget *Window::centerPane() {
     tool(tabsRow, "panel-right", "Toggle right sidebar  Ctrl+Shift+\\", [this] { toggleRight(); }, 19);
     col->addWidget(strip);
 
-    header = new QFrame;
+    auto *noteStrip = new ToolStrip(426);
+    header = noteStrip;
     header->setObjectName("header");
     header->setFixedHeight(47);
     auto *nav = makeLayout<QHBoxLayout>(header, 0, 1);
@@ -245,6 +250,19 @@ QWidget *Window::centerPane() {
     breadcrumb->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     breadcrumb->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     nav->addWidget(breadcrumb, 1);
+    wordWrapButton = tool(
+        nav, "text-wrap", "Word Wrap",
+        [this](bool checked) {
+            for (auto *pane : std::as_const(opened))
+                pane->setWordWrap(checked);
+        },
+        16);
+    wordWrapButton->setObjectName("wordWrap");
+    wordWrapButton->setText("Word Wrap");
+    wordWrapButton->setCheckable(true);
+    wordWrapButton->setMaximumWidth(QWIDGETSIZE_MAX);
+    noteStrip->labeled = {wordWrapButton};
+    nav->addSpacing(5);
     auto *views = new QFrame;
     views->setObjectName("segments");
     auto *options = makeLayout<QHBoxLayout>(views, 2, 1);
