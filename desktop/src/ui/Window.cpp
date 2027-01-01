@@ -246,7 +246,7 @@ QWidget *Window::centerPane() {
     breadcrumb = new ElidedLabel("   /   ", -1);
     breadcrumb->setTextFormat(Qt::PlainText);
     breadcrumb->setObjectName("path");
-    nav->addSpacing(10);
+    breadcrumb->setContentsMargins(10, 0, 0, 0);
     breadcrumb->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     breadcrumb->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     nav->addWidget(breadcrumb, 1);
@@ -281,7 +281,8 @@ QWidget *Window::centerPane() {
     auto *modes = new QButtonGroup(views);
     for (auto *b : {liveButton, sourceButton, markdownButton, readButton}) {
         modes->addButton(b);
-        b->setFixedSize(34, 26);
+        b->setMinimumSize(24, 26);
+        b->setMaximumSize(34, 26);
         b->setCheckable(true);
     }
     nav->addWidget(views);

@@ -207,7 +207,8 @@ void Editor::paintEvent(QPaintEvent *event) {
             paintImage(painter, block, area);
         } else if (style && style->marker != MarkdownBlock::None && block.layout()->lineCount()) {
             const auto line = block.layout()->lineAt(0);
-            const int x = qRound(line.cursorToX(style->markerStart) + contentOffset().x());
+            const int left = qRound(contentOffset().x());
+            const int x = qRound(line.cursorToX(style->markerStart)) + left;
             const int cy = qRound(y + line.y() + line.height() / 2);
             const qreal scale = style->bodyPixels / 16.0;
             if (style->marker == MarkdownBlock::Dot) {
@@ -215,12 +216,12 @@ void Editor::paintEvent(QPaintEvent *event) {
                 painter.setBrush(theme.muted);
                 painter.drawEllipse(QPointF(x + 4 * scale, cy), 2.7 * scale, 2.7 * scale);
             } else if (style->marker == MarkdownBlock::Quote) {
-                painter.fillRect(QRectF(margin, y + 1, 3, height - 2), theme.accent);
+                painter.fillRect(QRectF(left + margin, y + 1, 3, height - 2), theme.accent);
             } else if (style->marker == MarkdownBlock::Rule) {
                 painter.fillRect(QRectF(margin, cy, area.width(), 1), theme.border);
             } else {
                 painter.save();
-                painter.translate(qMax(1, x), cy);
+                painter.translate(qMax(left + 1, x), cy);
                 painter.scale(scale, scale);
                 const QRect box(0, -7, 14, 14);
                 const auto hit = painter.transform().mapRect(box.adjusted(-3, -3, 3, 3));

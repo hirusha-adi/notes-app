@@ -9,6 +9,7 @@
 namespace {
 
 using Formats = QList<QTextLayout::FormatRange>;
+constexpr int quoteInset = 15;
 
 QTextCharFormat monospace(int bodyPixels) {
     static const auto family = QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
@@ -304,6 +305,15 @@ const MarkdownBlock *MarkdownLayout::prepare(QTextBlock block) const {
     return style;
 }
 
+QSizeF MarkdownLayout::documentSize() const {
+    auto size = QPlainTextDocumentLayout::documentSize();
+    // Qt measures the longest line before we offset quotes. Leave enough
+    // horizontal scroll range to show the last character and the caret.
+    if (document()->defaultTextOption().wrapMode() == QTextOption::NoWrap)
+        size.rwidth() += (mode == EditingMode::Live ? quoteInset : 0) + 1;
+    return size;
+}
+
 QRectF MarkdownLayout::blockBoundingRect(const QTextBlock &block) const {
     if (!block.isValid() || !block.isVisible())
         return {};
@@ -319,8 +329,8 @@ QRectF MarkdownLayout::blockBoundingRect(const QTextBlock &block) const {
     if (layout->lineAt(0).y() != leading / 2) {
         // Reserve 3px for the bar and 12px for the gap before wrapping, so
         // the right edge, caret and mouse hit testing all use the same width.
-        const qreal inset = style && style->marker == MarkdownBlock::Quote ? 15 : 0;
-        if (inset) {
+        const qreal inset = style && style->marker == MarkdownBlock::Quote ? quoteInset : 0;
+        if (inset && layout->textOption().wrapMode() != QTextOption::NoWrap) {
             const auto width = qMax<qreal>(1, layout->lineAt(0).width() - inset);
             layout->beginLayout();
             for (auto line = layout->createLine(); line.isValid(); line = layout->createLine())

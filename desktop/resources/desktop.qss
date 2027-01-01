@@ -8,6 +8,7 @@ QFrame#nav { background: @sidebar@; border-bottom: 1px solid @border@; }
 QFrame#status, QFrame#profile { border-top: 1px solid @border@; background: @sidebar@; }
 QFrame#status QLabel, QFrame#status QToolButton { font-size: 12px; color: @muted@; }
 QFrame#segments { background: @sidebar@; border: 1px solid @border@; border-radius: 8px; }
+QFrame#segments QToolButton { width: 32px; }
 QFrame#rule, QFrame#separator { background: @border@; }
 QSplitter::handle { background: @border@; }
 QSplitter::handle:hover { background: @accent@; }
@@ -19,6 +20,7 @@ QToolButton:focus { border-color: @accent@; }
 QToolButton::menu-indicator { image: none; }
 QToolButton#workspace { font-size: 15px; font-weight: 620; color: @heading@; }
 QToolButton#sidebarAction { font-size: 13px; font-weight: 500; }
+QToolButton#wordWrap { font-size: 13px; padding: 0 3px; }
 QToolButton#newFolder { border: 1px solid @border@; background: @surface@; border-radius: 8px; }
 QToolButton#newFolder:hover { border-color: @accent@; background: @hover@; }
 QToolButton#newNote { background: @accent@; color: @onAccent@; border-radius: 8px;

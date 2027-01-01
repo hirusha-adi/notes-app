@@ -30,6 +30,7 @@ struct MarkdownBlock final : QTextBlockUserData {
 class MarkdownLayout final : public QPlainTextDocumentLayout {
   public:
     explicit MarkdownLayout(QTextDocument *document);
+    QSizeF documentSize() const override;
     QRectF blockBoundingRect(const QTextBlock &block) const override;
     void updateTheme();
 

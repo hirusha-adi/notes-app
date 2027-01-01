@@ -325,6 +325,30 @@ class EditorTest : public QObject {
         QVERIFY(editor.viewport()->rect().intersects(end));
     }
 
+    void scrollUnwrappedPreview() {
+        Editor editor;
+        editor.resize(340, 220);
+        editor.setLineWrapMode(QPlainTextEdit::NoWrap);
+        editor.setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        const auto text = "Title\n- [ ] Task\n> " + QString("A long quote. ").repeated(12) + "End.";
+        editor.setPlainText(text);
+        editor.show();
+        auto *viewport = editor.viewport();
+        auto *bar = editor.horizontalScrollBar();
+        QTRY_VERIFY(bar->maximum() > viewport->width());
+        bar->setValue(bar->maximum());
+        const auto pixels = viewport->grab().toImage().scaled(viewport->size());
+        auto end = editor.textCursor();
+        end.movePosition(QTextCursor::End);
+        const auto caret = editor.cursorRect(end);
+        QVERIFY(viewport->rect().intersects(caret));
+        QVERIFY(pixels.pixelColor(1, caret.center().y()) != Ui::colors().accent);
+        // The checkbox and its hit target should both have scrolled out of view.
+        const auto task = editor.cursorRect(QTextCursor(editor.document()->findBlockByNumber(1)));
+        QTest::mouseClick(viewport, Qt::LeftButton, {}, QPoint(8, task.center().y()));
+        QCOMPARE(editor.toPlainText(), text);
+    }
+
     void markdownOnlyIsLiteralAndEditable() {
         Editor editor;
         editor.resize(850, 570);
