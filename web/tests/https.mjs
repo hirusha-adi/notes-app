@@ -1,4 +1,4 @@
-// Exercise the README proxy and production image on an isolated network.
+// Exercise the web guide's proxy and production image on an isolated network.
 // Only Caddy publishes a port, chosen by Docker and bound to loopback.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -29,7 +29,7 @@ try {
   const gh = join(temp,'gh')
   mkdirSync(gh,{mode:0o700})
   writeFileSync(join(gh,'marker'),'synthetic test file')
-  const docs = readFileSync(new URL('../../README.md',import.meta.url),'utf8')
+  const docs = readFileSync(new URL('../../docs/web.md',import.meta.url),'utf8')
   const example = docs.split('```caddy\n')[1].split('```')[0]
   assert.match(example, /^notes\.example\.org \{/)
   writeFileSync(caddy, '{\n  auto_https disable_redirects\n  admin off\n}\n' +

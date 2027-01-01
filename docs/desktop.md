@@ -1,8 +1,10 @@
-# Vesper
+# Vesper on Linux and Windows
 
-A personal Markdown notebook for Linux and Windows. Vesper uses native Qt Widgets, keeps your notes in ordinary folders and runs offline. There is no account, sync service, database or web runtime.
+[Build dependencies](#build-dependencies) · [Install and launch](#build-install-and-launch) · [Using Vesper](#using-vesper) · [Shortcuts](#shortcuts) · [Development](development.md#desktop-development)
 
-![Vesper on Linux with the file explorer, live Markdown editor and outline open](docs/preview.png)
+The Qt desktop app works offline with local Markdown files. You can open an existing folder or a Git checkout without creating an account.
+
+![Live Preview with a Markdown checklist, a code block and the note outline](screenshots/desktop.png)
 
 ## Build, install and launch
 
@@ -67,7 +69,7 @@ The launcher uses PowerShell and looks under `C:\Qt` and `$HOME\Qt`. If needed, 
 
 ## Development commands
 
-The original launch scripts remain available for development. Running `./run.sh` or `.\run.cmd` builds and launches directly from the checkout.
+Run these commands from the `desktop/` directory. Running `./run.sh` or `.\run.cmd` builds and launches directly from the checkout.
 
 | Action | Linux | Windows |
 | --- | --- | --- |
@@ -103,7 +105,7 @@ Without an argument, Vesper reopens the last workspace. On first launch it creat
 
 On Linux, Vesper checks `TERMINAL` first, then system launchers and common terminal emulators. To pick a specific terminal, set `TERMINAL` to its executable name or full path without arguments before starting Vesper. Windows opens a new Command Prompt console for local folders and uses Windows PowerShell for UNC network paths.
 
-When the [Docker container terminal](../README.md#container-terminal) is disabled, the browser offers **Open in local terminal**. This requires `notes install` on the computer running the browser and a local workspace with the same folder name as the server copy. The installer registers the `vesper-notes://` handler for your user. Allow the browser to open Vesper, select a local workspace if prompted, then check the full local path before confirming. Vesper uses the most recently opened matching workspace or a unique match from previous sessions. Hidden folders, links and paths outside that workspace are rejected. The terminal runs on your computer and receives only a working directory. This local action works independently of the container shell.
+When the [Docker container terminal](web.md#container-terminal) is disabled, the browser offers **Open in local terminal**. This requires `notes install` on the computer running the browser and a local workspace with the same folder name as the server copy. The installer registers the `vesper-notes://` handler for your user. Allow the browser to open Vesper, select a local workspace if prompted, then check the full local path before confirming. Vesper uses the most recently opened matching workspace or a unique match from previous sessions. Hidden folders, links and paths outside that workspace are rejected. The terminal runs on your computer and receives only a working directory. This local action works independently of the container shell.
 
 ### Tags
 
@@ -261,55 +263,6 @@ The underlying link remains usable in ordinary Markdown readers, which may ignor
 - Autosave starts after about 650 ms of inactivity, or 1.8 seconds for a paged note. Saves write a temporary file and replace the original atomically. Saving a large note streams unchanged bytes in bounded chunks and needs free space for the full replacement. Save time therefore scales with file size. Closing waits for pending imports and writes.
 - External changes reload clean notes. Conflicting edits require a choice before saving or closing. A changed large file cannot be overwritten with a stale section. Save the section separately to recover your work. Moving or renaming an item updates local tabs and bookmarks. Markdown links stay as written.
 
-## Development
-
-The application uses C++20, CMake and Qt 6. All fonts and icons are bundled. There is no network step during compilation.
-
-| Path | Responsibility |
-| --- | --- |
-| `src/workspace` | Folder enumeration, quick search, settings and first launch |
-| `src/search` | Tag metadata, shell patterns, content scanning and reversible replacement |
-| `src/backups` | Snapshot creation, verification, retention and reversible restore |
-| `src/history` | Git operations and per-workspace scheduling |
-| `src/storage` | UTF-8 page boundaries, conflict checks and atomic writes |
-| `src/editor` | Live layout, Markdown commands, drag and drop, image controls |
-| `src/images` | Hashing, deduplication, reference syntax and bounded decoding |
-| `src/reader` | Read-only GitHub Markdown rendering and safe local image resources |
-| `src/ui` | Native window, theme, file tree, commands, tabs and save coordination |
-| `tests` | Qt Test suites and a separate performance workload |
-
-For a direct CMake development build, use
-
-```sh
-cmake -S . -B build/dev -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-cmake --build build/dev --parallel 1
-ctest --test-dir build/dev --output-on-failure
-```
-
-Run the repeatable Linux benchmark after `./run.sh --test` with
-
-```sh
-cmake --build build/linux/Release --target vesper_benchmark --parallel 1
-QT_QPA_PLATFORM=offscreen build/linux/Release/vesper_benchmark
-```
-
-The harness creates a temporary workspace with a roughly 128 MiB active file and 5,000 additional directory entries backed by ten hard-linked groups of roughly 8 MiB each. It requires a temporary filesystem supporting hard links and about 500 MiB of free space. Corpus creation is excluded from timing. The workload measures startup through indexing and first paint, 100 keystrokes with repaint, a full local history checkpoint and atomic save, section navigation and reading view. Linux also reports resident and anonymous memory. This measures path-count scaling and active-note costs. Disk throughput when scanning unique files is a separate workload.
-
-### Observed Linux performance
-
-These are medians from five Release runs on an AMD Ryzen 7 5700X with Arch Linux, Qt 6.12.1, XCB under Xvfb and a memory-backed temporary directory. The read and write measurements will vary with storage, content and system load. Startup starts immediately before creating QApplication and excludes process loading.
-
-| Measurement | Median |
-| --- | ---: |
-| Index 5,001 paths and paint the first section | 149 ms |
-| Keystroke and forced repaint, median of each run | 0.69 ms |
-| Keystroke and forced repaint, 95th percentile of each run | 1.08 ms |
-| Save changes to the roughly 128 MiB note including local history | 201 ms |
-| Navigate to the next section | 35 ms |
-| Switch to rendered reading view | 75 ms |
-| Initial resident memory including shared mappings | 110 MiB |
-| Initial anonymous resident memory | 35 MiB |
-
 ## Credits
 
-Vesper is an independent project inspired by [Obsidian's editing views](https://obsidian.md/help/edit-and-read) and [workspace layout](https://obsidian.md/help/sidebar). The application code uses the [MIT license](LICENSE). The bundled [Inter font](resources/fonts/OFL.txt) and [Lucide icons](resources/icons/LICENSE) retain their own licenses.
+Vesper is an independent project inspired by [Obsidian's editing views](https://obsidian.md/help/edit-and-read) and [workspace layout](https://obsidian.md/help/sidebar). The application code uses the [MIT license](../LICENSE). The bundled [Inter font](https://github.com/hirusha-adi/notes-app/blob/main/desktop/resources/fonts/OFL.txt) and [Lucide icons](https://github.com/hirusha-adi/notes-app/blob/main/desktop/resources/icons/LICENSE) retain their own licenses.
