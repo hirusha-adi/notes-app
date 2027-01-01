@@ -9,46 +9,27 @@ Install the [build dependencies](docs/desktop.md#build-dependencies), then choos
 **Linux**
 
 ```sh
-# Build and install for your user
-./notes install
-
-# Build only
-./notes build
-
-# Build and run without installing
-./desktop/run.sh
-
-# Show launcher help
-./notes help
+./notes install # Build and install for your user
+./notes build # Build only
+./desktop/run.sh # Build and run without installing
+./notes help # Show launcher help
 ```
 
 **Windows (PowerShell)**
 
 ```sh
-# Build and install for your user
-.\notes.cmd install
-
-# Build only
-.\notes.cmd build
-
-# Build and run without installing
-.\desktop\run.cmd
-
-# Show launcher help
-.\notes.cmd help
+.\notes.cmd install # Build and install for your user
+.\notes.cmd build # Build only
+.\desktop\run.cmd # Build and run without installing
+.\notes.cmd help # Show launcher help
 ```
 
 After installation, open a new terminal and launch Vesper with `notes-app`. Run `notes install` again after updating the checkout.
 
 ```sh
-# Reopen the last workspace
-notes-app
-
-# Open a folder or Git clone
-notes-app "path/to/Notes"
-
-# Open a single note
-notes-app "path/to/Notes/Plan.md"
+notes-app # Reopen the last workspace
+notes-app "path/to/Notes" # Open a folder or Git clone
+notes-app "path/to/Notes/Plan.md" # Open a single note
 ```
 
 ## Web server
