@@ -147,7 +147,7 @@ export class Shell {
         if(!this.workspace||!this.node.isConnected)return
         const tabs=this.tabs.list.map(({path,mode,editing})=>({path,mode,editing}))
         remember('workspace:'+this.workspace.name,{
-            tabs,path:this.tabs.path,pins:[...this.explorer.bookmarks],
+            tabs,path:this.tabs.path,pins:[...this.explorer.bookmarks],wordWrap:this.tabs.wordWrap,
             hideLeft:this.explorer.node.hidden&&!narrow(),right:this.showDetails&&!narrow(),
             leftWidth:this.explorer.node.style.getPropertyValue('--left-width'),
             rightWidth:this.aside.style.getPropertyValue('--right-width'),
@@ -167,6 +167,7 @@ export class Shell {
             this.tabs.reset()
             this.search.reset()
             const state=stored('workspace:'+ws.name)??{}
+            this.tabs.setWordWrap(state.wordWrap!==false)
             const files=new Set(ws.notes)
             this.explorer.reset((Array.isArray(state.pins)?state.pins:[]).filter((p:string)=>files.has(p)))
             this.explorer.node.hidden=narrow()||!!state.hideLeft
@@ -388,6 +389,14 @@ export class Shell {
             const back=tool('arrow-left','Back  Alt+Left',()=>this.tabs.step(-1))
             const forward=tool('arrow-right','Forward  Alt+Right',()=>this.tabs.step(1))
             back.disabled=!this.tabs.back;forward.disabled=!this.tabs.forward
+            const wrap=tool('text-wrap','Word Wrap',()=>{
+                this.tabs.setWordWrap(!this.tabs.wordWrap)
+                pressed(wrap,this.tabs.wordWrap)
+                this.persist()
+                this.tabs.editor?.focus()
+            },'word-wrap')
+            wrap.append(el('span','','Word Wrap'))
+            pressed(wrap,this.tabs.wordWrap)
             const modeButtons=box('vrow modes')
             for(const [mode,label,glyph] of views){
                 const b=tool(glyph,label,()=>this.mode(mode))
@@ -397,7 +406,7 @@ export class Shell {
             const options=tool('ellipsis','More options',()=>this.actions(options))
             const display=[ws.name,...dir(path).split('/').filter(Boolean),title(path)].join('   /   ')
             const crumb=box('grow cut crumb',display);crumb.title=path
-            this.header.replaceChildren(back,forward,crumb,modeButtons,tool('tag','Edit tags  Ctrl+Alt+T',()=>this.tags()),options)
+            this.header.replaceChildren(back,forward,crumb,wrap,modeButtons,tool('tag','Edit tags  Ctrl+Alt+T',()=>this.tags()),options)
             const view=views.find(v=>v[0]===current.mode)!
             this.modeName.replaceChildren(icon(view[2]),view[1])
         }

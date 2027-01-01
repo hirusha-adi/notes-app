@@ -40,6 +40,7 @@ interface Hooks {
 export class Tabs {
     list:Tab[]=[]
     current?:Tab
+    wordWrap=true
     private history:string[]=[]
     private index=-1
     private navigation=0
@@ -74,6 +75,7 @@ export class Tabs {
             }
         })
         editor.configure(this.hooks.workspace().settings)
+        if(!this.wordWrap)editor.setWordWrap(false)
         const sections=new Sections(pane,forward=>this.adjacent(forward),offset=>this.section(offset))
         tab.loaded={pane,editor,saved:note,sections,dirty:false,used:0}
         this.display(tab,tab.loaded,note)
@@ -123,6 +125,10 @@ export class Tabs {
         if(!path)return
         this.index+=delta
         try{await this.open(path,false)}catch(e){this.index-=delta;throw e}
+    }
+    setWordWrap(enabled:boolean){
+        this.wordWrap=enabled
+        for(const tab of this.list)tab.loaded?.editor.setWordWrap(enabled)
     }
     setMode(mode:number){
         const tab=this.current

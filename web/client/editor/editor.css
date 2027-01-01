@@ -20,9 +20,9 @@
   caret-color: var(--heading);
   padding: 24px var(--ve-pad) max(72px, 25cqh);
   min-width: 0;
-  width: 100%;
   box-sizing: border-box;
 }
+.ve-editor .cm-content.cm-lineWrapping { width: 100% }
 .ve-editor .cm-content .cm-line { padding: 0; overflow-wrap: anywhere }
 .ve-editor ::selection { background: var(--selection); color: var(--heading) }
 .ve-editor[data-mode="3"] .cm-editor { font: var(--ve-mono-size)/1.55 var(--ve-mono) }
@@ -76,6 +76,7 @@
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
 }
+.ve-reader.no-wrap { white-space: nowrap }
 .ve-reader :is(h1,h2,h3,h4,h5,h6,p,blockquote,pre,ul,ol,table) { margin: 1em 0 .65em }
 .ve-reader > :first-child, .ve-reader :is(ol,ul) :is(ol,ul) { margin-top: 0 }
 .ve-reader :is(ol,ul) { padding-left: 1.5em }

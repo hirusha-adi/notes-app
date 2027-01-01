@@ -31,6 +31,8 @@ export class NoteEditor {
   private readonly shell = document.createElement("div")
   private readonly reader = document.createElement("article")
   private readonly appearance = new Compartment()
+  private readonly wrapping = new Compartment()
+  private lineWrapping: Extension = EditorView.lineWrapping
   private readonly figures = imageBlocks(path => this.callbacks.url(path))
   private mode = Live
   private firstLine = 1
@@ -80,7 +82,7 @@ export class NoteEditor {
 
   private state(doc: string, edges: SectionEdges = {}) {
     return EditorState.create({doc, extensions: [
-      history(), EditorView.lineWrapping,
+      history(), this.wrapping.of(this.lineWrapping),
       EditorView.contentAttributes.of({"aria-label": "Markdown editor", spellcheck: "false"}),
       this.appearance.of(this.extensions()),
       EditorView.domEventHandlers({
@@ -142,6 +144,19 @@ export class NoteEditor {
     if (first === this.firstLine) return
     this.firstLine = first
     this.view.dispatch({effects: this.appearance.reconfigure(this.extensions())})
+  }
+
+  setWordWrap(enabled: boolean) {
+    // Keep a visible caret in view without jumping back to it if the user scrolled away.
+    let scrollIntoView = false
+    if (this.view.inView) {
+      const caret = this.view.coordsAtPos(this.view.state.selection.main.head)
+      const {top, bottom} = this.view.scrollDOM.getBoundingClientRect()
+      scrollIntoView = !!caret && caret.bottom > top && caret.top < bottom
+    }
+    this.reader.classList.toggle("no-wrap", !enabled)
+    this.lineWrapping = enabled ? EditorView.lineWrapping : []
+    this.view.dispatch({effects: this.wrapping.reconfigure(this.lineWrapping), scrollIntoView})
   }
 
   setMode(mode: number) {

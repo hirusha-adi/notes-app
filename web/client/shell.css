@@ -87,6 +87,8 @@ select.vf{cursor:pointer}
 .vtab[aria-selected=true]>.vi{color:var(--accent)}
 .vheader{height:47px;gap:1px}
 .vheader .crumb{color:var(--muted);margin:0 10px}
+.vheader .word-wrap{width:auto;padding:0 9px;white-space:nowrap}
+.vheader .vb[aria-pressed=true]{background:var(--selection);color:var(--accent)}
 .vheader .modes{padding:2px;gap:2px;background:var(--sidebar);border:1px solid var(--border);border-radius:8px;margin:0 4px}
 .vheader .modes .vb{height:30px;min-height:0}
 .vstatus{height:32px;border-bottom:0;border-top:1px solid var(--border);background:var(--sidebar);font-size:12px;gap:11px;color:var(--muted);white-space:nowrap}
@@ -126,7 +128,11 @@ select.vf{cursor:pointer}
  .vstrip .sync{width:32px;justify-content:center;padding:0}
  .vstrip{padding-inline:4px;gap:1px}
  .vtab{min-width:110px;gap:6px;padding-left:6px}
- .vheader .modes{margin-left:auto}
+ .vheader .word-wrap{margin-left:auto}
+}
+@container (max-width:425px){
+ .vheader .word-wrap{width:32px;padding:0}
+ .vheader .word-wrap span{display:none}
 }
 @container (max-width:335px){
  .vstatus{gap:4px;padding-inline:4px}
